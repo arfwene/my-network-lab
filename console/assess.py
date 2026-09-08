@@ -59,13 +59,26 @@ def written_items(module, lab_id=None):
 
 
 def has_drill(module):
-    """이 모듈에 장애 시나리오가 있는가.
+    """이 모듈에 장애 실습이 **필수**인가.
 
-    있으면 **장애 실습이 필수**다. 검사만 통과하는 것으로는 부족하다 —
-    검사는 "랩이 정상인가" 를 보는데 그건 [이 모듈 적용] 직후에도 참이라
-    아무것도 안 해도 통과한다. 한 번은 망가뜨려 보고 되살려야 한다.
+    필수로 두는 이유 — 검사는 "랩이 정상인가" 를 보는데 그건 [이 모듈 적용]
+    직후에도 참이라 아무것도 안 해도 통과한다. 한 번은 망가뜨려 보고 되살려야
+    한다.
+
+    다만 **판정할 수 있는 시나리오가 있을 때만** 필수다. 판정은
+    drill_verdict 가 "주입한 채로 검사가 전부 통과했는가" 로 하는데,
+    site.yml 의 ungraded_scenarios 에 든 것은 검사에 잡히지 않아 아무리 고쳐도
+    통과가 나오지 않는다. 그것만 있는 모듈에 필수를 걸면 교육생은 퀴즈·과제·
+    검증을 다 하고도 「장애 실습이 남았습니다」에서 영영 못 넘어간다.
+    판정하는 쪽과 **같은 기준으로** 센다.
+
+    중간 점검이 걸린 단계(M3 · M7)는 판정 경로가 따로 있으므로 그대로 필수다.
     """
-    return bool(list((L.ROOT / "scenarios").glob(f"{module['id']}-*.yml")))
+    if _checkpoint_for(module.get("stage")):
+        return True
+    skip = set(L.SITE.get("console", {}).get("ungraded_scenarios") or [])
+    return any(p.stem not in skip
+               for p in (L.ROOT / "scenarios").glob(f"{module['id']}-*.yml"))
 
 
 def has_written(module):
