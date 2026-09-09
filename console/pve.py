@@ -348,14 +348,42 @@ def pool_id(lab_id):
     return f"lab{int(lab_id)}"
 
 
+def _pool_exists_error(e):
+    """Proxmox 가 "이미 있다" 고 답했는가.
+
+    만들려던 것이 이미 있으면 목적은 달성된 것이다. 실패로 치면 랩을 두 번째
+    배포할 때부터 첫 단계에서 죽는다.
+    """
+    txt = str(e)
+    try:
+        txt += " " + e.read().decode("utf-8", "replace")
+    except Exception:                                      # noqa: BLE001
+        pass
+    return "already exists" in txt.lower()
+
+
 def ensure_pool(lab_id, cfg=None):
-    """이 랩의 풀이 있는지 보고 없으면 만든다. (만들었는가, 풀 이름)"""
+    """이 랩의 풀이 있는지 보고 없으면 만든다. (만들었는가, 풀 이름)
+
+    목록을 못 읽어도 포기하지 않는다. `GET /pools` 는 **Pool.Audit 이 있는 풀만**
+    돌려준다 — 토큰에 그것이 없으면 풀이 멀쩡히 있어도 빈 목록이 온다. 그 말을
+    믿고 만들러 갔다가 "이미 있다" 로 죽는 자리였다.
+    그래서 목록은 참고로만 쓰고, 판단은 만들어 보고 나서 한다.
+    """
     cfg = cfg or config()
     pid = pool_id(lab_id)
-    pools = _api(cfg, "/api2/json/pools") or []
+    try:
+        pools = _api(cfg, "/api2/json/pools") or []
+    except Exception:                                      # noqa: BLE001
+        pools = []
     if any(p.get("poolid") == pid for p in pools):
         return False, pid
-    _api_write(cfg, "POST", "/api2/json/pools", poolid=pid)
+    try:
+        _api_write(cfg, "POST", "/api2/json/pools", poolid=pid)
+    except Exception as e:                                 # noqa: BLE001
+        if _pool_exists_error(e):
+            return False, pid
+        raise
     return True, pid
 
 
@@ -741,6 +769,14 @@ REQUIRED_PRIVS = [
     ("/pool",         "Pool.Allocate",           "랩 풀 생성·VM 편입"),
 ]
 
+# 없어도 배포는 되지만 있으면 콘솔이 눈을 뜬다. 없다고 막지는 않는다 —
+# 막으면 권한을 늘리러 Proxmox 호스트에 root 로 들어갈 때까지 랩을 못 만든다.
+ADVISED_PRIVS = [
+    # `GET /pools` 는 Pool.Audit 이 있는 풀만 돌려준다. 없으면 풀이 멀쩡히 있어도
+    # 빈 목록이 와서, 콘솔은 "이미 있다" 와 "방금 만들었다" 를 구분하지 못한다.
+    ("/pool",         "Pool.Audit",              "랩 풀 목록·구성원 조회"),
+]
+
 
 def _priv_lookup(perms, path, priv):
     """/access/permissions 응답에서 이 경로에 이 권한이 있는가.
@@ -775,6 +811,17 @@ def check_privileges(cfg=None):
                for path, priv, why in REQUIRED_PRIVS
                if not _priv_lookup(perms, path.format(node=cfg["node"], ds=cfg["datastore"]), priv)]
     if not missing:
+        thin = [(path.format(node=cfg["node"], ds=cfg["datastore"]), priv, why)
+                for path, priv, why in ADVISED_PRIVS
+                if not _priv_lookup(perms, path.format(node=cfg["node"],
+                                                       ds=cfg["datastore"]), priv)]
+        if thin:
+            return c.set("warn",
+                         "권한은 다 있다. 다만 "
+                         + "; ".join(f"{p} 의 {v} ({w})" for p, v, w in thin)
+                         + " 가 없다",
+                         "배포는 된다. Proxmox 호스트에서 "
+                         "./infra/proxmox-setup.sh 를 다시 실행하면 채워진다")
         return c.set("ok", f"필요한 권한 {len(REQUIRED_PRIVS)}개 모두 있다")
 
     lines = "; ".join(f"{p} 의 {v} ({w})" for p, v, w in missing[:4])
