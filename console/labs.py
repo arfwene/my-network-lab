@@ -16,6 +16,7 @@ from datetime import datetime
 import catalog
 import db
 import docs
+import fw
 import jobs
 import labdesign as L
 import pve
@@ -84,6 +85,14 @@ async def _room(stage, have=""):
         raise Busy("서버 메모리가 모자라 실습 환경을 더 만들 수 없습니다. 교육 담당자에게 알려 주세요")
 
 
+async def _firewall(stage, have=""):
+    """방화벽이 필요한 코스인데 그 템플릿이 아직 없으면 여기서 멈춘다."""
+    at = next(n["stage"] for n in L.TOPO["nodes"] if n["name"] == fw.NODE)
+    if L.stage_le(at, stage) and not (have and L.stage_le(at, have)) \
+            and await asyncio.to_thread(pve.firewall_template) is False:
+        raise Busy("방화벽 이미지가 아직 준비되지 않아 이 코스를 시작할 수 없습니다. 교육 담당자에게 알려 주세요")
+
+
 async def start(runner, user, module):
     """실습을 시작하거나, 이미 있으면 이 모듈의 시작 상태로 맞춘다."""
     async with _pick:
@@ -94,6 +103,7 @@ async def start(runner, user, module):
                 raise Busy("이미 준비하고 있습니다. 잠시만 기다려 주세요")
             if le["lab_id"] in _task or runner.busy(le["lab_id"]):
                 raise Busy("랩에서 다른 작업이 돌고 있습니다. 끝난 뒤 다시 눌러 주세요")
+            await _firewall(_later_stage(le["vms"], need), le["built"])
             await _room(_later_stage(le["vms"], need), le["built"])
             db.set_lease(le["lab_id"], status="creating", module=module["id"], note="",
                          vms=_later_stage(le["vms"], need),
@@ -105,6 +115,7 @@ async def start(runner, user, module):
                 ends = [x["expires_at"] for x in db.leases() if x["status"] == "ready"]
                 when = f" 가장 먼저 비는 시각은 {datetime.fromtimestamp(min(ends)):%H:%M} 입니다" if ends else ""
                 raise Busy("지금은 실습 자리가 모두 찼습니다." + when)
+            await _firewall(need)
             await _room(need)
             db.add_lease(lab, user["username"], module["id"], need, now, now + HOURS * 3600)
         _spawn(lab, _provision(runner, lab))
@@ -220,6 +231,7 @@ async def _destroy(runner, lab):
         db.set_lease(lab, note=why)
         _log(f"lab{lab} 삭제 실패, {RETRY}초 뒤 다시: {why}")
         return
+    fw.forget(lab)
     L.built_file(lab).unlink(missing_ok=True)
     db.drop_lease(lab)
     state.save(lab, {**state.fresh(lab), "provisioned": False})
@@ -266,6 +278,9 @@ def view(runner, user):
                left=max(0, round(le["expires_at"] - time.time())))
     if le["status"] == "ready" or le["ready_at"]:
         out["nodes"] = nodes
+    # 방화벽 화면은 방화벽을 쓰는 단계에서만 연다. 그 전에는 켜져 있어도 비어 있다.
+    at = next(n["stage"] for n in L.TOPO["nodes"] if n["name"] == fw.NODE)
+    out["fw"] = le["status"] == "ready" and fw.NODE in nodes and st.get("stage") in L.STAGES and L.stage_le(at, st["stage"])
     if le["status"] == "creating":
         j = runner.jobs.get(runner.active.get(lab_id))
         out["step"] = 2 if le["built"] == le["vms"] else 1

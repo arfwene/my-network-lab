@@ -104,7 +104,7 @@ IOS 와 다른 점은 [부록] → 벤더 CLI 매핑 에 있습니다.
 
 ---
 
-## 3. 연결이 안 될 때 (M7)
+## 3. 연결이 안 될 때 (「TCP 와 UDP」)
 
 | 보이는 것 | 걸린 시간 | 원인 |
 |---|---|---|
@@ -115,7 +115,7 @@ IOS 와 다른 점은 [부록] → 벤더 CLI 매핑 에 있습니다.
 
 포트는 `nc -vz {{ ip.web }} 80`, 서버가 연 포트는 `ss -ltn` 으로 봅니다.
 
-## 4. 이름이 안 될 때 (M9)
+## 4. 이름이 안 될 때 (「DNS 와 HTTP」)
 
 | 이름으로 접속 | IP 로 접속 | 원인 |
 |---|---|---|
@@ -123,7 +123,7 @@ IOS 와 다른 점은 [부록] → 벤더 CLI 매핑 에 있습니다.
 | 안 됨 | 안 됨 | 경로 · 방화벽 · 서비스 |
 | 엉뚱한 곳으로 감 | 됨 | DNS 레코드의 값이 틀렸습니다 |
 
-## 5. NAT 와 방화벽 (M10)
+## 5. NAT 와 방화벽
 
 ```labdiagram
 kind: path
@@ -157,10 +157,8 @@ cases:
 | `bridge vlan add … pvid untagged` | access port 로 만들거나 native VLAN 을 정합니다 |
 | `bridge vlan add dev … vid 10` | trunk 에서 VLAN 10 을 허용합니다 |
 | `bridge vlan show` | 포트마다 어떤 VLAN 이 있는지 봅니다 |
-| `nft -f /etc/nftables.conf` | 방화벽 · NAT 규칙을 적용합니다 |
-| `nft list ruleset` | 방화벽 · NAT 규칙을 봅니다 |
 
-## 7. 캡처 (M8)
+## 7. 캡처 (「패킷 분석」)
 
 ```bash
 sudo tcpdump -i eth1 -n -e 'not port 22'              # 기본형 (SSH 제외)

@@ -1,6 +1,6 @@
 <!-- 자동 생성. 원본: modules/m06-ipv6/README.md.j2  ·  생성: make modules -->
 
-# M6. IPv6 — 주소가 넉넉하면 무엇이 달라지는가
+# IPv6 — 주소가 넉넉하면 무엇이 달라지는가
 
 > **소요 시간** {{ meta.duration }} · **랩 단계** `{{ stage }}` · **역량** {{ meta.competencies | join(', ') }}
 
@@ -13,7 +13,7 @@
 {{ loop.index }}. {{ o }}
 {% endfor %}
 
-## 사전 지식 체크 (M2 · M4 복습)
+## 사전 지식 체크 (「IP 주소」 · 「OSPF」 복습)
 
 먼저 떠올려 보고 답을 펴서 맞춰 보세요. 기억나지 않아도 답을 읽고 넘어가면 됩니다.
 
@@ -33,7 +33,7 @@
 
 ## 1. 이 모듈에서 만들 것
 
-**[이 모듈 적용]** 을 누르면 M5 까지 마친 상태가 됩니다. IPv4 는 모두 동작하고 IPv6 설정은 하나도 없습니다.
+**[이 모듈 적용]** 을 누르면 「VRRP」까지 마친 상태가 됩니다. IPv4 는 모두 동작하고 IPv6 설정은 하나도 없습니다.
 
 ### 1.1 지금 랩에 있는 장비
 
@@ -41,7 +41,7 @@
 {{ topology }}
 ```
 
-M5 와 같습니다. 같은 케이블로 IPv6 도 오가게 만듭니다.
+「VRRP」와 같습니다. 같은 케이블로 IPv6 도 오가게 만듭니다.
 
 ```labdiagram
 kind: path
@@ -96,8 +96,8 @@ VLAN 번호를 주소에 그대로 넣어, 주소만 봐도 어느 VLAN 인지 �
 
 <details><summary>더 알고 싶다면 — IPv6 게이트웨이는 왜 한 대뿐인가</summary>
 
-IPv4 의 `{{ gw.vlan10 }}` 은 M5 에서 만든 VRRP 가상 주소입니다. IPv6 의 `{{ gw6.vlan10 }}` 은 `r1` 에만 넣습니다.
-주소 체계에 집중하려고 단순하게 만든 것입니다. 실무에서는 IPv6 에도 VRRPv3 를 설정해 이중화합니다.
+IPv4 의 `{{ gw.vlan10 }}` 은 「VRRP」에서 만든 VRRP 가상 주소입니다. IPv6 의 `{{ gw6.vlan10 }}` 은 `r1` 에만 넣습니다.
+주소 체계에 집중하려고 단순하게 만들었습니다. 실무에서는 IPv6 에도 VRRPv3 를 설정해 이중화합니다.
 
 </details>
 
@@ -228,7 +228,7 @@ cases:
 모든 장비가 GUA 를 가질 수 있으므로 NAT 가 기본적으로 필요 없습니다.
 
 NAT 는 보안 기능이 아닙니다. IPv4 에서 밖에서 사내 PC 로 접속하지 못한 것은 NAT 변환 표에 항목이 없어서 생긴 결과입니다.
-접속을 막는 일은 IPv4 와 IPv6 모두 방화벽이 합니다 (M10).
+접속을 막는 일은 IPv4 와 IPv6 모두 방화벽이 합니다 (「NAT 와 방화벽」).
 
 ULA 도 사설 IP 처럼 다른 조직과 겹칠 수 있습니다. 그래서 `fd` 뒤의 40비트는 난수로 만듭니다.
 이 랩은 읽기 쉽게 규칙적인 값을 썼습니다. 실무에서도 인터넷에 나가지 않는 관리망과 백업망에 ULA 를 씁니다.
@@ -283,7 +283,7 @@ rows:
 
 #### DAD — 주소가 겹치는지 확인
 
-**DAD**(Duplicate Address Detection)는 주소를 쓰기 전에 그 주소로 NS 를 보내 보는 것입니다.
+**DAD**(Duplicate Address Detection)는 주소를 쓰기 전에 그 주소로 NS 를 보내 겹치는지 확인하는 절차입니다.
 
 ```labdiagram
 kind: path
@@ -437,7 +437,7 @@ OSPFv3 는 link-local 로 맺으므로, ULA 를 빠뜨려 통신이 안 되는�
 | 지나는 경로 | `traceroute` | `traceroute6` | `traceroute` |
 | OSPF neighbor | `show ip ospf neighbor` | `show ipv6 ospf6 neighbor` | `show ipv6 ospf neighbor` |
 
-라우터 설정은 M3 · M4 와 같이 `sudo vtysh` 로 들어가서 합니다.
+라우터 설정은 「정적 라우팅」 · 「OSPF」와 같이 `sudo vtysh` 로 들어가서 합니다.
 
 ```bash
 # r1 - linux
@@ -478,7 +478,7 @@ PING ff02::1 (ff02::1) from :: eth1: 56 data bytes
 |---|---|
 | `…:fe11:1` | `pc1` 자신 |
 | `…:fe31:1` | `r1` |
-| `fe80::200:5eff:fe00:10a` | `r1` 의 VRRP 가상 MAC (M5) |
+| `fe80::200:5eff:fe00:10a` | `r1` 의 VRRP 가상 MAC (「VRRP」) |
 | `…:fe36:1` | `r5` |
 
 `pc2` 는 VLAN 이 달라 응답하지 않습니다. 목록에 없는 주소가 하나 더 보이면 가상화 서버의 것이니 넘어가도 됩니다.
@@ -542,7 +542,7 @@ ip -6 neigh show dev eth1
 {{ gw6.vlan10 }} lladdr {{ mac.r1 }} router REACHABLE
 ```
 
-IPv4 의 ARP 표에 해당합니다. `r1` 의 MAC 이 있으므로 NS 와 NA 가 오간 것입니다 (2.5).
+IPv4 의 ARP 표에 해당합니다. `r1` 의 MAC 이 있으므로 NS 와 NA 가 오갔습니다 (2.5).
 `router` 는 상대가 라우터라는 표시입니다.
 
 ### 3.3 `pc2` 와 `web` 에 주소 넣기
@@ -682,7 +682,7 @@ r1# show ipv6 route
 
 ### 3.5 OSPFv3 켜기
 
-M4 의 OSPFv2 설정과 같은 모양입니다. PC 와 서버 쪽 포트, loopback 은 passive 로 둡니다.
+「OSPF」의 OSPFv2 설정과 같은 모양입니다. PC 와 서버 쪽 포트, loopback 은 passive 로 둡니다.
 
 ```labdiagram
 kind: mini
@@ -729,7 +729,7 @@ r1(config-if)# end
 ```
 
 - router-id 는 OSPFv3 에서도 32비트라서 IPv4 주소 모양입니다. 여기서는 loopback 의 IPv4 주소를 씁니다.
-- 라우터가 둘뿐인 링크이므로 `point-to-point` 로 설정해 DR/BDR 선출을 생략합니다 (M4).
+- 라우터가 둘뿐인 링크이므로 `point-to-point` 로 설정해 DR/BDR 선출을 생략합니다 (「OSPF」).
 
 Cisco IOS 에서는 `ipv6 unicast-routing` 으로 IPv6 라우팅을 켠 뒤, 인터페이스에 `ipv6 ospf 1 area 0` 을 넣습니다.
 
@@ -969,7 +969,7 @@ cases:
       - { from: pc1, to: web, label: "목적지 IP: web" }
 ```
 
-M1 · M2 에서 본 ARP 와 같은 동작입니다. MAC 은 라우터를 지날 때마다 바뀌고, IP 는 목적지까지 그대로 갑니다.
+「스위칭 기초」 · 「IP 주소」에서 본 ARP 와 같은 동작입니다. MAC 은 라우터를 지날 때마다 바뀌고, IP 는 목적지까지 그대로 갑니다.
 
 ### 5.3 IPv4 와 IPv6 의 경로 비교
 
@@ -979,7 +979,7 @@ traceroute -n {{ ip.web }}
 traceroute6 -n {{ ip6.web }}
 ```
 
-IPv4 는 항상 `r2` 를 지납니다. M4 에서 OSPFv2 의 cost 를 정했기 때문입니다.
+IPv4 는 항상 `r2` 를 지납니다. 「OSPF」에서 OSPFv2 의 cost 를 정했기 때문입니다.
 IPv6 는 `r2` 와 `r3` 중 어느 쪽이든 나올 수 있습니다. 같은 경로로 보내려면 OSPFv3 의 cost 도 따로 정해야 합니다.
 
 ---
@@ -1046,7 +1046,7 @@ OSPFv3 쪽만 비어 있으면 3.5 의 `ipv6 ospf6 area` 나 router-id 가 빠�
 curl: (3) URL rejected: Bad hostname
 ```
 
-주소를 대괄호로 감싸지 않은 것입니다. `http://[주소]/` 로 씁니다. 포트까지 쓰면 `http://[주소]:8080/` 입니다.
+주소를 대괄호로 감싸지 않았습니다. `http://[주소]/` 로 씁니다. 포트까지 쓰면 `http://[주소]:8080/` 입니다.
 
 ---
 
@@ -1069,7 +1069,7 @@ curl: (3) URL rejected: Bad hostname
 
 | 오해 | 사실 |
 |---|---|
-| "IPv6 는 그 자체로 더 안전하다" | 주소가 많아진 것입니다. 접속을 막는 일은 방화벽이 합니다 |
+| "IPv6 는 그 자체로 더 안전하다" | 주소가 많아졌을 뿐입니다. 접속을 막는 일은 방화벽이 합니다 |
 | "ULA 는 겹치지 않는다" | 겹칠 수 있습니다. `fd` 뒤 40비트를 난수로 만들어 확률을 낮춥니다 |
 | "fe80 주소는 지워도 된다" | NDP 와 OSPFv3 가 이 주소를 씁니다 |
 | "ICMP 는 막아도 된다" | ICMPv6 를 전부 막으면 NDP 가 동작하지 않습니다 |

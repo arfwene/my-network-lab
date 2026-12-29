@@ -130,7 +130,7 @@ tcpdump tshark
 iproute2 bridge-utils vlan ethtool net-tools
 iputils-ping iputils-arping iputils-tracepath traceroute mtr-tiny
 telnet netcat-openbsd curl wget socat lsof
-dnsutils nftables conntrack iperf3
+dnsutils iperf3
 python3 python3-yaml
 PKG
 )

@@ -1,4 +1,4 @@
-# M6 평가 — 퀴즈(주소 · NDP · SLAAC · dual-stack) + 검사(dual-stack 이 실제로 되는가)
+# 「IPv6」 평가 — 퀴즈(주소 · NDP · SLAAC · dual-stack) + 검사(dual-stack 이 실제로 되는가)
 quiz:
   pass_score: 100
   questions:
@@ -58,7 +58,7 @@ quiz:
       answer: [1]
       explain: |
         NAT 는 부족한 공인 IP 를 여럿이 함께 쓰려고 만든 방법입니다. 주소가 충분하면 필요하지 않습니다.
-        NAT 는 보안 기능이 아닙니다. 접속을 막는 일은 방화벽이 합니다 (M10).
+        NAT 는 보안 기능이 아닙니다. 접속을 막는 일은 방화벽이 합니다 (「NAT 와 방화벽」).
 
     - id: q5
       see: "2.5"
@@ -241,7 +241,7 @@ checks:
       run: "curl -sS -m5 -i -6 'http://[{{ ip6.web }}]/health'"
       expect_all: ["200", "X-Lab-Node: web", "ok"]
       hint: |
-        ping6 은 되는데 이것만 안 되면 경로가 아니라 웹 서버를 봅니다.
+        ping6 은 되는데 이것만 안 되면 웹 서버를 봅니다.
         URL 의 IPv6 주소는 대괄호로 감쌉니다: http://[주소]/
 
     - id: dual-stack

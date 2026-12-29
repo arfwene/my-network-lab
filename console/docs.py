@@ -1,6 +1,7 @@
 """모듈 교재를 랩별로 렌더링하고 HTML 로 바꾼다. 다이어그램은 인라인 SVG 로 치환한다."""
 import importlib.util
 import re
+import struct
 import sys
 import yaml
 from pathlib import Path
@@ -156,7 +157,21 @@ def to_html(text, module=None):
                                          "sane_lists", "toc", "md_in_html"],
                        extension_configs={"toc": {"slugify": lambda s, sep: mdtoc.slug(s),
                                                   "permalink": False}})
-    return html
+    return IMG.sub(_sized, html)
+
+
+# 교재에 넣은 화면 그림. 크기를 미리 적어 두면 그림이 뜰 때 글이 밀리지 않고, 쪽을 나눌 때 높이도 잴 수 있다.
+IMG = re.compile(r'<img alt="([^"]*)" src="/static/doc/([\w-]+\.png)" ?/?>')
+
+
+def _sized(m):
+    f = Path(__file__).resolve().parent / "static/doc" / m.group(2)
+    w, h = struct.unpack(">II", f.read_bytes()[16:24])
+    # 세로로 긴 입력 화면은 줄여서 보여 준다. 다 보려고 여러 번 내리지 않게 한다.
+    if h > w:
+        w, h = w * 6 // 10, h * 6 // 10
+    return (f'<img class="shot" alt="{m.group(1)}" width="{w}" height="{h}" loading="lazy" '
+            f'src="/static/doc/{m.group(2)}?v={int(f.stat().st_mtime)}">')
 
 
 # ------------------------------------------------------------------ 쪽 나누기
@@ -172,6 +187,8 @@ def _weight(html):
     text = re.sub(r"<svg.*?</svg>", "", html, flags=re.S)
     px = sum(40 + float(h) * min(1, 780 / float(w)) for w, h in
              re.findall(r'<svg viewBox="0 0 ([\d.]+) ([\d.]+)"', html))
+    px += sum(30 + int(h) * min(1, 780 / int(w)) for w, h in
+              re.findall(r'<img class="shot"[^>]* width="(\d+)" height="(\d+)"', html))
     for pre in re.findall(r"<pre>.*?</pre>", text, re.S):
         px += 80 + 22 * pre.count("\n")
     text = re.sub(r"<pre>.*?</pre>", "", text, flags=re.S)

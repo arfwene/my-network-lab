@@ -56,7 +56,6 @@ variable "lab_password" {
 # --- gen-tfvars.py 가 채우는 값 ---
 variable "lab_id"        { type = number }
 variable "lab_stage"     { type = string }
-variable "template_vmid" { type = number }
 variable "mgmt_cidr"     { type = string }
 variable "mgmt_gateway"  { type = string }
 variable "bridges" {
@@ -64,7 +63,7 @@ variable "bridges" {
 }
 variable "nodes" {
   type = list(object({
-    name = string, vm_name = string, vmid = number, cores = number,
+    name = string, vm_name = string, vmid = number, template_vmid = number, agent = bool, cores = number,
     memory = number, disk = number, role = string, desc = string,
     mgmt_ip = string, mgmt_prefixlen = number, mgmt_mac = string,
     nics = list(object({ bridge = string, mac = string, purpose = string, vlan_id = number }))
@@ -76,7 +75,6 @@ module "lab" {
 
   lab_id        = var.lab_id
   lab_stage     = var.lab_stage
-  template_vmid = var.template_vmid
   mgmt_cidr     = var.mgmt_cidr
   mgmt_gateway  = var.mgmt_gateway
   bridges       = var.bridges

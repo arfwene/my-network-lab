@@ -1,4 +1,4 @@
-# M4 평가 — 퀴즈(만들면서 본 화면) + 검사(정적이 사라지고 O 로 학습하는가)
+# 「OSPF」 평가 — 퀴즈(만들면서 본 화면) + 검사(정적이 사라지고 O 로 학습하는가)
 quiz:
   pass_score: 100
   questions:
@@ -7,7 +7,7 @@ quiz:
       type: single
       text: |
         3.1 에서 아직 아무것도 안 켠 `r1` 에 `show ip ospf neighbor` 를 쳤더니
-        표가 아니라 이 한 줄이 나왔습니다.
+        표 대신 이 한 줄이 나왔습니다.
         `% OSPF is not enabled in vrf default.`
         이 화면이 뜻하는 것은?
       choices:
@@ -17,7 +17,7 @@ quiz:
         - "neighbor 를 맺는 중이라는 뜻입니다. 잠시 뒤에 다시 치면 표가 나옵니다"
       answer: [1]
       explain: |
-        OSPF 를 켜면 같은 명령에 표가 나옵니다. 그 표가 비어 있을 때가 neighbor 가 없는 것입니다.
+        OSPF 를 켜면 같은 명령에 표가 나옵니다. neighbor 가 없으면 그 표가 비어 있습니다.
         두 화면은 뜻이 다르므로 다음에 할 일도 다릅니다.
 
     - id: q2
@@ -59,9 +59,9 @@ quiz:
         `r1` 에서 `show ip ospf neighbor` 를 보니 State 가 `Full/Backup`, `r2` 에서 보니
         `Full/DR` 입니다. 통신은 됩니다. 이 화면이 뜻하는 것은?
       choices:
-        - "network type 이 broadcast 라서 DR 을 뽑은 것입니다. point-to-point 로 바꾸지 않았습니다"
-        - "둘 중 하나의 area 가 달라 한쪽만 DR 이 된 것입니다. area 부터 맞춰야 합니다"
-        - "cost 가 서로 달라 작은 쪽이 DR 이 된 것입니다. 양쪽 cost 를 같게 맞춰야 합니다"
+        - "network type 이 broadcast 라서 DR 을 뽑았습니다. point-to-point 로 바꾸지 않았습니다"
+        - "둘 중 하나의 area 가 달라 한쪽만 DR 이 됐습니다. area 부터 맞춰야 합니다"
+        - "cost 가 서로 달라 작은 쪽이 DR 이 됐습니다. 양쪽 cost 를 같게 맞춰야 합니다"
         - "adjacency 를 맺는 중간 상태입니다. 잠시 기다리면 양쪽 다 `Full/-` 이 됩니다"
       answer: [0]
       explain: |
@@ -124,7 +124,7 @@ quiz:
         **cost 는 양쪽 다 설계값 그대로입니다.** 가장 그럴듯한 이유는?
       choices:
         - "`r2` 와 `r4` 사이가 끊겨, `r2` 를 지나는 경로를 쓸 수 없게 됐습니다"
-        - "화면이 갱신되지 않은 것입니다. `show` 를 다시 치면 `r2` 로 나옵니다"
+        - "화면이 갱신되지 않았습니다. `show` 를 다시 치면 `r2` 로 나옵니다"
         - "`r2` 쪽 cost 가 자동으로 다시 계산돼, 백업 경로의 합이 더 작아졌습니다"
         - "`Full` 인 neighbor 로만 경로가 생기므로, 두 화면 중 하나가 잘못됐습니다"
       answer: [0]

@@ -49,7 +49,7 @@
       <thead><tr><th>랩</th><th>사용자</th><th>모듈</th><th>상태</th><th>남은 시간</th><th>작업</th></tr></thead>
       <tbody>
       {% for x in leases %}
-        <tr><td>lab{{ x.lab_id }}</td><td>{% if x.username %}<b>{{ x.username }}</b>{% else %}-{% endif %}</td><td>{{ x.module | mno or '-' }}</td>
+        <tr><td>lab{{ x.lab_id }}</td><td>{% if x.username %}<b>{{ x.username }}</b>{% else %}-{% endif %}</td><td>{{ x.module | mname or '-' }}</td>
           <td>{{ {'creating': '준비 중', 'ready': '사용 중', 'failed': '준비 실패', 'deleting': '지우는 중'}[x.status] }}
             {% if x.note %}<br><span class="muted">{{ x.note }}</span>{% endif %}</td>
           <td>{% if x.status == 'ready' %}{{ x.left // 60 }}시간 {{ x.left % 60 }}분{% else %}-{% endif %}</td>

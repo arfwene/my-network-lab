@@ -12,11 +12,6 @@ variable "lab_stage" {
   default     = "m11"
 }
 
-variable "template_vmid" {
-  description = "골든 템플릿 VMID (infra/template/build-golden-template.sh 로 생성)"
-  type        = number
-}
-
 variable "mgmt_cidr"    { type = string }
 variable "mgmt_gateway" { type = string }
 
@@ -34,6 +29,8 @@ variable "nodes" {
     name           = string
     vm_name        = string
     vmid           = number
+    template_vmid  = number
+    agent          = bool
     cores          = number
     memory         = number
     disk           = number

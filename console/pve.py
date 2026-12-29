@@ -548,6 +548,17 @@ def check(cfg=None):
     except Exception as e:                       # noqa: BLE001
         c_tpl.set("warn", f"{type(e).__name__}: {e}")
 
+    fid = L.SITE["labs"]["firewall"]["template_vmid"]
+    c_fw = Check("fw-template", f"방화벽 템플릿 VM {fid}")
+    cs.append(c_fw)
+    have = firewall_template(cfg)
+    if have:
+        c_fw.set("ok", f"VMID {fid} 있음")
+    else:
+        c_fw.set("warn", "확인하지 못했다" if have is None else f"VMID {fid} 가 아직 없다",
+                 "" if have is None else "콘솔이 스스로 만든다. 진행 상황과 막힌 이유는 [설치 상태] 에 나온다. "
+                 "없는 동안에는 방화벽을 쓰는 코스만 시작할 수 없다")
+
     # --- 콘솔 서버 자신이 랩 관리망에 닿는가 ------------------------------
     #  Terraform 은 Proxmox API 로 VM 을 만들지만, Ansible 은 각 랩 관리망으로 직접 붙는다.
     #  콘솔을 관리망 밖(사무실 노트북 등)에서 돌리면 VM 생성은 되는데
@@ -555,6 +566,18 @@ def check(cfg=None):
     cs.append(_mgmt_reach())
 
     return _wrap(cfg, cs, t0)
+
+
+def firewall_template(cfg=None):
+    """방화벽 템플릿이 있는가. 물어보지 못하면 None."""
+    cfg = cfg or config()
+    try:
+        c = _api(cfg, f"/api2/json/nodes/{cfg['node']}/qemu/{L.SITE['labs']['firewall']['template_vmid']}/config")
+        return bool((c or {}).get("template"))
+    except urllib.error.HTTPError as e:
+        return False if e.code in (400, 404, 500) else None
+    except Exception:                            # noqa: BLE001
+        return None
 
 
 def _local_ipv4s():

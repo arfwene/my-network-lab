@@ -130,7 +130,7 @@ def md_in_code(mod_dir):
 # "Operation not permitted" 를 만난다 — 실제로 M2 6.4 의 정리 명령이 그랬다.
 # vtysh 의 조회(`-c 'show ...'`)만은 예외다 — 랩 계정이 frrvty 그룹에 있다.
 NEEDS_ROOT = re.compile(
-    r"^(nft |tcpdump -i |conntrack |ip link set |ip link add |ip link del "
+    r"^(tcpdump -i |ip link set |ip link add |ip link del "
     r"|ip addr add |ip addr del |ip route add |ip route del |ip route flush "
     r"|bridge vlan add |bridge vlan del |sysctl -w |systemctl (start|stop|restart) "
     r"|vtysh(?! -c ['\"]show)|iptables )")
@@ -156,7 +156,7 @@ def sudo_missing(mod_dir):
 # 머리말에 `# r1 - vtysh` 또는 `# r1 - linux` 를 달기로 했다.
 #   라우터가 아닌 노드(pc1 · web · sw1 …)에는 vtysh 가 없으므로 붙이지 않는다 —
 #   구분할 것이 없는 자리에 표시를 달면 글자만 는다.
-ROUTERS = ("r1", "r2", "r3", "r4", "r5", "edge")
+ROUTERS = ("r1", "r2", "r3", "r4", "r5")
 ROUTER_PROMPT = re.compile(r"^(%s)(\([^)]*\))?[#>]\s*\S" % "|".join(ROUTERS))
 ROUTER_HDR = re.compile(r"^#\s*(%s)\b" % "|".join(ROUTERS))
 CTX_MARK = re.compile(r"^#\s*(%s) - (vtysh|linux)\b" % "|".join(ROUTERS))

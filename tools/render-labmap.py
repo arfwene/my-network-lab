@@ -158,7 +158,7 @@ def render(stage="m11", lab_id=None):
         if not st:
             continue
         add = ", ".join(f"`{x}`" for x in st["nodes"]) or "— (노드 추가 없음)"
-        A(f'| **{s.upper()}** | {add} | {st["desc"]} |')
+        A(f'| **{L.stage_name(s)}** | {add} | {st["desc"]} |')
     A("")
     A("## 3. 노드 일람")
     A("")
@@ -195,7 +195,7 @@ def render(stage="m11", lab_id=None):
                            for i in n.get("interfaces", []) if isinstance(i.get("vlan"), int)):
                         cidr = f'`{s["cidr"]}` (VLAN{s["vlan"]})'
                         break
-        A(f'| `{br["id"]}` | {br["alias"]} | {br["zone"]} | {br["stage"].upper()} | {br["desc"]} | {cidr} |')
+        A(f'| `{br["id"]}` | {br["alias"]} | {br["zone"]} | {L.stage_name(br["stage"])} | {br["desc"]} | {cidr} |')
     A("")
     A("## 5. 주소 설계 요약")
     A("")
@@ -265,7 +265,7 @@ def render(stage="m11", lab_id=None):
         nid = f'{n["id"]:02x}'
         A(f'| {n["name"]} | `0x{nid}` | `{mgmt_ip(n["name"], lab_id)}` | `52:54:00:{nid}:00:*` |')
     A("")
-    A("> M1 에서 `bridge fdb show` 결과를 볼 때, MAC 만 보고 어느 노드인지 바로 알 수 있습니다.")
+    A("> 「스위칭 기초」에서 `bridge fdb show` 결과를 볼 때, MAC 만 보고 어느 노드인지 바로 알 수 있습니다.")
     A("")
     return "\n".join(d) + "\n"
 

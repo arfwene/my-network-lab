@@ -234,7 +234,7 @@ nodes:
     stage: m9
     memory: 768
     services: [vsftpd]
-    desc: "FTP 서버 (21 + passive 데이터 포트) — M9/M10 Active vs Passive 실습"
+    desc: "FTP 서버 (21 + passive 데이터 포트)"
     interfaces:
       - {name: eth1, bridge: "303", peer: sw2, mac: "52:54:00:42:00:01", vlan: 40, mode: access}
 
@@ -255,11 +255,11 @@ nodes:
     role: edge
     zone: edge
     stage: m10
-    memory: 768
-    desc: "NAT / 방화벽 경계 장비. 사설 ↔ 공인 경계선."
+    memory: 1024
+    desc: "방화벽(OPNsense). 사설 ↔ 공인 경계선."
     interfaces:
-      - {name: eth1, bridge: "401", peer: r4,   mac: "52:54:00:35:00:01", desc: "inside (사설)"}
-      - {name: eth2, bridge: "402", peer: inet, mac: "52:54:00:35:00:02", desc: "outside (공인)"}
+      - {name: vtnet1, bridge: "401", peer: r4,   mac: "52:54:00:35:00:01", desc: "INSIDE (사설)"}
+      - {name: vtnet2, bridge: "402", peer: inet, mac: "52:54:00:35:00:02", desc: "OUTSIDE (공인)"}
       - {name: lo0,  type: loopback}
 
   - name: inet

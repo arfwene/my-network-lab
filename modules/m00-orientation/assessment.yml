@@ -1,4 +1,4 @@
-# M0 평가 — 퀴즈 중심. 이 모듈은 개념보다 "랩을 다루는 법"을 확인한다.
+# 「랩 둘러보기」 평가 — 퀴즈 중심. 이 모듈은 개념보다 "랩을 다루는 법"을 확인한다.
 quiz:
   pass_score: 100
   questions:
@@ -63,7 +63,7 @@ quiz:
       type: short
       text: "실제로 패킷이 오갔는지 눈으로 확인할 때 쓰는 명령은? (명령 이름만)"
       answer: ["tcpdump", "tcp dump", "tcpdump 명령"]
-      explain: "tcpdump 는 인터페이스를 지나가는 패킷을 그대로 보여 줍니다. M1 에서 ARP 를 볼 때 처음 씁니다."
+      explain: "tcpdump 는 인터페이스를 지나가는 패킷을 그대로 보여 줍니다. 「스위칭 기초」에서 ARP 를 볼 때 처음 씁니다."
 
 checks:
   required: true

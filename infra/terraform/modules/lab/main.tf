@@ -30,7 +30,7 @@ resource "proxmox_virtual_environment_vm" "node" {
   pool_id = "lab${var.lab_id}"
 
   clone {
-    vm_id = var.template_vmid
+    vm_id = each.value.template_vmid
     full  = false # linked clone — 디스크 사용량을 크게 줄인다
     # 여러 대를 한꺼번에 복제하면 pveproxy 가 연결을 끊는 일이 있다
     # (HTTP 596 Broken pipe). 한 번 더 시도하면 대개 넘어간다.
@@ -38,7 +38,9 @@ resource "proxmox_virtual_environment_vm" "node" {
     retries = 3
   }
 
-  agent { enabled = true }
+  # 방화벽에는 QEMU 게스트 에이전트가 없다. 켜 두면 응답을 15분까지 기다린다.
+  agent { enabled = each.value.agent }
+  stop_on_destroy = !each.value.agent
   cpu {
     cores = each.value.cores
     type  = "host"
@@ -60,7 +62,7 @@ resource "proxmox_virtual_environment_vm" "node" {
   }
 
   # cloud-init 은 관리망(net0)만 설정한다.
-  # 랩 인터페이스는 Ansible 이 netplan 으로 설정한다 — 그래야 AWS 로 그대로 옮겨진다.
+  # 랩 인터페이스는 Ansible 이 설정한다 — 그래야 AWS 로 그대로 옮겨진다.
   initialization {
     datastore_id = var.datastore_id
     ip_config {

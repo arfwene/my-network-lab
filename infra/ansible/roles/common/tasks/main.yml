@@ -171,7 +171,7 @@
     exclusive: true
     state: present
 
-- name: IP 포워딩 (라우터·경계 장비만)
+- name: IP 포워딩 (라우터만)
   ansible.posix.sysctl:
     name: "{{ item.k }}"
     value: "{{ item.v }}"
@@ -179,8 +179,8 @@
     state: present
     reload: true
   loop:
-    - {k: net.ipv4.ip_forward,             v: "{{ 1 if node_role in ['router','edge'] else 0 }}"}
-    - {k: net.ipv6.conf.all.forwarding,    v: "{{ 1 if node_role in ['router','edge'] else 0 }}"}
+    - {k: net.ipv4.ip_forward,             v: "{{ 1 if node_role == 'router' else 0 }}"}
+    - {k: net.ipv6.conf.all.forwarding,    v: "{{ 1 if node_role == 'router' else 0 }}"}
     # 역경로 검사(rp_filter)를 끈다. 우분투 기본값은 2(느슨) 인데, 그 상태에서는
     # **출발지로 가는 경로가 없는 패킷을 전달하기 전에 버린다.**
     #

@@ -2,6 +2,7 @@
 #
 #   modules   이 코스에서 배우는 모듈. 앞에서부터 하나씩 열린다. 비우면 「준비 중」 으로 나온다.
 #   requires  먼저 마쳐야 하는 코스나 모듈의 id. 없으면 처음부터 열려 있다.
+#   closed    분야 전체를 회색으로 두고 누구도 열지 못하게 한다. 열 때는 이 줄을 지운다.
 #   art       카드에 그릴 장비 (tools/devices.py 의 역할: host switch router server edge cloud)
 #
 # 모든 모듈은 한 코스에만 들어간다. make check 가 빠지거나 겹친 것을 찾는다.
@@ -72,6 +73,7 @@ tracks:
         requires: [firewall]
         modules: []
   - id: secops
+    closed: true
     title: 보안 관제
     en: Security Operations
     summary: 오가는 패킷과 기록을 보고 이상한 점을 찾습니다.
@@ -84,8 +86,8 @@ tracks:
         requires: [m04, m07]
         modules: [m08]
       - id: detection
-        title: 로그와 탐지
-        summary: 방화벽과 서버의 로그에서 공격 흔적을 찾습니다.
+        title: SIEM
+        summary: Wazuh 에 방화벽과 서버의 로그를 모으고, 공격 흔적을 찾아 원인을 추적합니다.
         art: server
         requires: [firewall]
         modules: []

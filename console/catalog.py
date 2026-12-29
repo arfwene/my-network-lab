@@ -7,6 +7,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import devices
+import labdesign as L
 
 SRC = ROOT / "modules/catalog.yml"
 
@@ -17,7 +18,8 @@ def tracks():
 
 def courses():
     """[코스]. 어느 카테고리에 속하는지를 함께 담는다."""
-    return [{**c, "track": {k: t[k] for k in ("id", "title")}}
+    return [{**c, "track": {k: t[k] for k in ("id", "title")},
+             "closed": bool(t.get("closed"))}
             for t in tracks() for c in t["courses"]]
 
 
@@ -31,6 +33,17 @@ def course(course_id):
 
 def course_of(module_id):
     return next((c for c in courses() if module_id in c["modules"]), None)
+
+
+def name(module_id):
+    """화면과 교재가 모듈을 부르는 이름. 제목에서 「 — 」 앞부분이다."""
+    return L.module_name(module_id)
+
+
+def number(module_id):
+    """코스 안에서 몇 번째인가."""
+    c = course_of(module_id)
+    return c["modules"].index(module_id) + 1 if c else ""
 
 
 def missing(c, done):

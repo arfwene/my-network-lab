@@ -3,7 +3,7 @@
 #   ansible-playbook -i inventory/lab1 playbooks/verify.yml -e lab_stage=m4
 # 각 모듈의 verify.sh 가 이 플레이북을 호출한다.
 - name: "my-network-lab :: 검증"
-  hosts: all
+  hosts: all:!edges
   become: true
   gather_facts: false
   vars:

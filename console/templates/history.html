@@ -23,11 +23,11 @@
       <select name="module" onchange="this.form.submit()">
         <option value="">전체</option>
         {% for mid, m in modules.items() %}
-        <option value="{{ mid }}" {{ 'selected' if mid == module_filter }}>{{ mid | mno }}. {{ m.title }}</option>
+        <option value="{{ mid }}" {{ 'selected' if mid == module_filter }}>{{ m.title }}</option>
         {% endfor %}
       </select>
     </label>
-    <span class="who-now">지금 보는 이력 — <b>{{ target }}</b>{% if module_filter %} · {{ module_filter | mno }}{% endif %}</span>
+    <span class="who-now">지금 보는 이력 — <b>{{ target }}</b>{% if module_filter %} · {{ module_filter | mname }}{% endif %}</span>
   </form>
 
   <section class="card">
@@ -38,7 +38,7 @@
       {% for mid, m in modules.items() if not module_filter or mid == module_filter %}
         {% set p = progress.get(mid) %}
         <tr>
-          <td><b>{{ mid | mno }}</b> {{ m.title }}</td>
+          <td>{{ m.title }}</td>
           <td>{% if p and p.quiz_passed %}<span class="badge ok">통과</span>{% else %}<span class="muted">-</span>{% endif %}</td>
           <td>{% if p and p.checks_passed %}<span class="badge ok">통과</span>{% else %}<span class="muted">-</span>{% endif %}</td>
           <td>{{ p.best_score if p else 0 }}%</td>
@@ -59,7 +59,7 @@
       {% for a in attempts %}
         <tr>
           <td class="muted">{{ a.created_at }}</td>
-          <td>{{ a.module_id | mno }}</td>
+          <td>{{ a.module_id | mname }}</td>
           <td>{{ '퀴즈' if a.kind == 'quiz' else '검증' }}</td>
           <td>
             <span class="badge {{ 'ok' if a.passed else 'off' }}">

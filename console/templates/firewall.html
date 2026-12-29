@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{# 방화벽 화면을 열 수 없을 때만 보인다. 열리면 방화벽의 화면이 그대로 나온다 (fw.py). #}
+{% block title %}방화벽 · {{ site_name }}{% endblock %}
+{% block body %}
+{% set page_name = '방화벽' %}
+{% include "_topbar.html" %}
+<main class="admin">
+  <section class="card">
+    <h3>방화벽 화면을 열 수 없습니다</h3>
+    <p>{{ text }}.</p>
+    <div class="row"><a class="btn primary" href="/firewall">다시 열기</a> <a class="btn" href="/">학습으로 돌아가기</a></div>
+  </section>
+</main>
+{% endblock %}

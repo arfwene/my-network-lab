@@ -1,0 +1,182 @@
+#!/usr/local/bin/python3
+"""랩 방화벽(OPNsense)의 설정 파일을 만든다. 장비 안에서 돈다.
+
+  lab-config boot            켜질 때. cloud-init 디스크가 바뀌었으면 관리 주소와 계정을 넣는다
+  lab-config apply <조각>    기본 설정에 조각을 얹어 /conf/config.xml 을 다시 쓴다
+                             정책과 NAT 만 달라졌으면 그 자리에서 적용하고 "policy" 를,
+                             다른 것이 달라졌으면 "reboot" 을 찍는다 (다시 켜는 것은 부른 쪽이 한다)
+  lab-config settle          다시 켜진 뒤. 지금 설정을 비교 기준으로 남긴다
+"""
+import copy
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+BASE = "/usr/local/etc/lab/base.xml"
+CONF = "/conf/config.xml"
+KEEP = "/conf/lab"
+SEED = KEEP + "/seed.sha256"
+SETTLED = KEEP + "/settled.xml"
+POLICY = ("nat", "filter", "OPNsense/Firewall")         # 다시 켜지 않고 바꿀 수 있는 것
+
+
+def sh(*a):
+    return subprocess.run(a, capture_output=True, text=True, timeout=60)
+
+
+def seed():
+    """cloud-init 디스크의 (network-config, user-data). 없으면 None."""
+    with tempfile.TemporaryDirectory() as d:
+        if sh("/sbin/mount", "-t", "cd9660", "-o", "ro", "/dev/cd0", d).returncode:
+            return None
+        try:
+            return tuple(open(f"{d}/{n}", encoding="utf-8").read() for n in ("network-config", "user-data"))
+        except OSError:
+            return None
+        finally:
+            sh("/sbin/umount", d)
+
+
+def put(node, path, text):
+    for tag in path.split("/"):
+        nxt = node.find(tag)
+        node = nxt if nxt is not None else ET.SubElement(node, tag)
+    node.text = text
+    return node
+
+
+def built(fragment=None):
+    """기본 설정 + 이 장비의 주소와 계정 + 조각."""
+    root = ET.parse(BASE).getroot()
+    got = seed()
+    if got:
+        net, user = got
+        addr = re.search(r"^\s*address: '?([\d.]+)", net, re.M)
+        mask = re.search(r"netmask: '?([\d.]+)", net)
+        bits = sum(bin(int(x)).count("1") for x in mask.group(1).split("."))
+        put(root, "interfaces/lan/ipaddr", addr.group(1))
+        put(root, "interfaces/lan/subnet", str(bits))
+        lab = next(u for u in root.iter("user") if u.findtext("name") == "lab")
+        pw = re.search(r"^password: *(\S+)", user, re.M)
+        if pw:
+            put(lab, "password", pw.group(1).strip("'\""))
+        keys = re.findall(r"^ *- *((?:ssh|ecdsa|sk)-\S+ \S+.*)$", user, re.M)
+        import base64
+        put(lab, "authorizedkeys", base64.b64encode("\n".join(keys).encode()).decode())
+    if fragment:
+        overlay(root, ET.parse(fragment).getroot())
+    return root
+
+
+def overlay(into, part):
+    """replace="1" 이 붙은 자리는 통째로 바꾸고, 나머지는 안으로 들어가 합친다."""
+    for p in part:
+        old = into.find(p.tag)
+        if p.attrib.pop("replace", None) or old is None:
+            if old is not None:
+                into.remove(old)
+            into.append(p)
+        elif len(p):
+            overlay(old, p)
+        else:
+            old.text = p.text
+
+
+def policy_out(root):
+    """정책 부분을 떼어 낸 나머지. 저장할 때마다 바뀌는 표시도 뺀다."""
+    r = copy.deepcopy(root)
+    for path in (*POLICY, "revision"):
+        *up, tag = path.split("/")
+        parent = r.find("/".join(up)) if up else r
+        for x in parent.findall(tag) if parent is not None else []:
+            parent.remove(x)
+    for x in r.iter():
+        x.attrib.pop("persisted_at", None)
+        x.text = (x.text or "").strip() or None
+        x.tail = None
+    return ET.tostring(r)
+
+
+def write(root, path=CONF):
+    ET.indent(root)
+    tmp = path + ".lab"
+    with open(tmp, "wb") as f:
+        os.fchmod(f.fileno(), 0o640)
+        f.write(b'<?xml version="1.0"?>\n' + ET.tostring(root) + b"\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    if path == CONF and os.path.exists("/tmp/config.cache"):
+        os.unlink("/tmp/config.cache")
+
+
+def boot():
+    got = seed()
+    if not got:
+        return
+    now = hashlib.sha256("\0".join(got).encode()).hexdigest()
+    if os.path.exists(SEED) and open(SEED).read() == now:
+        return
+    os.makedirs(KEEP, exist_ok=True)
+    write(built())
+    if os.path.exists(SETTLED):
+        os.unlink(SETTLED)
+    with open(SEED, "w") as f:
+        f.write(now)
+
+
+def apply(fragment):
+    want = built(fragment)
+    mark = KEEP + "/want.sha256"
+    base = hashlib.sha256(policy_out(want)).hexdigest()
+    same = (os.path.exists(SETTLED) and os.path.exists(mark) and open(mark).read() == base
+            and policy_out(ET.parse(CONF).getroot()) == policy_out(ET.parse(SETTLED).getroot()))
+    if not same:
+        os.makedirs(KEEP, exist_ok=True)
+        if os.path.exists(SETTLED):
+            os.unlink(SETTLED)
+        write(want)
+        with open(mark, "w") as f:
+            f.write(base)
+        print("reboot")
+        return
+    root = ET.parse(SETTLED).getroot()
+    for path in POLICY:
+        *up, tag = path.split("/")
+        parent, new = (root.find("/".join(up)) if up else root), want.find(path)
+        for x in parent.findall(tag) if parent is not None else []:
+            parent.remove(x)
+        if new is not None:
+            (parent if parent is not None else put(root, "/".join(up), None)).append(new)
+    write(root)
+    r = sh("/usr/local/sbin/configctl", "filter", "reload")
+    if "OK" not in r.stdout:
+        sys.exit(f"정책을 적용하지 못했다: {r.stdout} {r.stderr}")
+    # 앞에서 맺은 연결이 새 정책을 건너뛰지 않게 끊는다. 관리망의 연결은 그대로 둔다.
+    for i in root.find("interfaces"):
+        net = i.findtext("ipaddr")
+        if i.tag != "lan" and net:
+            sh("/sbin/pfctl", "-i", i.findtext("if"), "-F", "states")
+    mine = root.findtext("interfaces/lan/ipaddr")
+    for line in sh("/sbin/pfctl", "-ss").stdout.splitlines():
+        hosts = re.findall(r"([\d.]+):\d+", line)
+        if len(hosts) >= 2 and mine not in hosts:
+            sh("/sbin/pfctl", "-k", hosts[0], "-k", hosts[-1])
+            sh("/sbin/pfctl", "-k", hosts[-1], "-k", hosts[0])
+    print("policy")
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "boot":
+        boot()
+    elif cmd == "apply":
+        apply(sys.argv[2])
+    elif cmd == "settle":
+        write(ET.parse(CONF).getroot(), SETTLED)
+    else:
+        sys.exit(__doc__)

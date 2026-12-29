@@ -123,6 +123,8 @@ def main(lab_id, stage, config_stage=None):
         c["edge_routing"] = L.edge_routes(c["node"])
         c["ospf_enabled"] = c["node"] in L.ROUTING["ospf"]["routers"]
         c["ospf_passive"] = L.ROUTING["ospf"].get("passive_interfaces", {}).get(c["node"], [])
+        if c["node_role"] == "edge":
+            c["ansible_python_interpreter"] = "/usr/local/bin/python3"      # FreeBSD
         (base / f"host_vars/{c['node']}.yml").write_text(
             "# 자동 생성 (tools/gen-inventory.py). 직접 수정하지 말 것.\n"
             + yaml.safe_dump(c, allow_unicode=True, sort_keys=False), encoding="utf-8")

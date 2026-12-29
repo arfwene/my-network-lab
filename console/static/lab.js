@@ -100,6 +100,7 @@
     }[S.status] || '';
     put(el, t + (S.status === 'ready' ? `
       <button type="button" class="btn block primary" data-lab="term">터미널 열기</button>
+      ${S.fw ? '<a class="btn block" href="/firewall" target="fw">방화벽 화면 열기</a>' : ''}
       <button type="button" class="btn block" data-lab="start">이 모듈 적용</button>
       <p class="note">장비를 이 모듈의 시작 상태로 맞춥니다. 처음부터 다시 하고 싶을 때도 누르세요.</p>
       <div class="row"><button type="button" class="btn" data-lab="extend">연장</button>

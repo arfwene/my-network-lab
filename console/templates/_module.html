@@ -4,7 +4,7 @@
 {% set K = kind | default('README') %}
 
 <div class="module-head">
-  <p class="crumb">{{ module.id | mno }} · {{ module.duration }}
+  <p class="crumb">{{ course.title }} {{ module.id | mno }}/{{ course.modules | length }} · {{ module.duration }}
     {% if mstate.complete %}<span class="badge ok">통과</span>{% endif %}</p>
   <h2>{{ module.title }}</h2>
   {% if K == 'README' %}<p class="lead">{{ module.summary }}</p>{% endif %}
@@ -114,8 +114,8 @@
   <div class="assess" id="assess">
     {% if mstate.complete %}
     <div class="verdict ok">
-      <div><b>{{ module.id | mno }} 을 마쳤습니다</b>
-        <p>{% if next_module %}다음은 {{ next_module.id | mno }}. {{ next_module.title }}입니다.
+      <div><b>「{{ module.id | mname }}」 모듈을 마쳤습니다</b>
+        <p>{% if next_module %}다음은 「{{ next_module.id | mname }}」입니다.
            {% else %}「{{ course.title }}」 코스를 모두 마쳤습니다. 수고하셨습니다.{% endif %}</p></div>
       {% if next_module %}<button class="btn primary" data-goto="{{ next_module.id }}">다음 모듈로</button>
       {% else %}<a class="btn primary" href="/">다음 코스 고르기</a>{% endif %}
@@ -150,7 +150,7 @@
             <div class="after">
               {% if c.see %}<button type="button" class="see" data-see="{{ c.see }}"
                 {% if c.see_module %}data-see-module="{{ c.see_module }}"{% endif %}>{{
-                (c.see_module | mno ~ ' ') if c.see_module }}교재 {{ c.see }} 다시 보기</button>{% endif %}
+                ('「' ~ (c.see_module | mname) ~ '」 ') if c.see_module }}교재 {{ c.see }} 다시 보기</button>{% endif %}
               <details><summary>직접 확인하는 명령</summary><pre><code>{{ c.run }}</code></pre></details>
             </div>
             {% endif %}

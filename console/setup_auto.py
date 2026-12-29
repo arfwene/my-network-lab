@@ -4,6 +4,7 @@
 모자란 것만 채운다. 순서가 곧 의존 관계다.
   ① 관리망 브리지  Proxmox 에 없으면 만든다
   ② 관리망 연결    이 서버를 그 브리지에 붙인다
+  ③ 방화벽 템플릿  OPNsense 이미지를 받아 템플릿으로 등록한다
 
 무엇을 **안** 하는가
   · Proxmox 호스트에 **적용되지 않은 네트워크 변경**이 남아 있으면 ① 을 건너뛴다.
@@ -30,10 +31,11 @@ FIRST = 10.0            # 콘솔이 뜨고 이만큼 뒤에 첫 바퀴 (기동 �
 EVERY = 300.0           # 그 뒤 주기
 MAX_TRIES = 3           # 한 단계를 이만큼 시도하고 그만둔다 — 안 그러면 영원히 돈다
 
-STEPS = ("mgmt-bridge", "mgmt-net")
-LABEL = {"mgmt-bridge": "관리망 브리지", "mgmt-net": "이 서버를 관리망에 연결"}
+STEPS = ("mgmt-bridge", "mgmt-net", "fw-template")
+LABEL = {"mgmt-bridge": "관리망 브리지", "mgmt-net": "이 서버를 관리망에 연결",
+         "fw-template": "방화벽 템플릿"}
 # 막힌 단계에 남길 버튼. 없는 단계는 손으로도 할 것이 없다는 뜻이다.
-BUTTON = {"mgmt-bridge": "setup-mgmt", "mgmt-net": "setup-mgmt-net"}
+BUTTON = {"mgmt-bridge": "setup-mgmt", "mgmt-net": "setup-mgmt-net", "fw-template": "setup-fw"}
 
 _done: dict = {}        # 단계 -> 끝낸 시각
 _blocked: dict = {}     # 단계 -> 왜 못 했는가
@@ -122,11 +124,11 @@ async def once(runner):
     try:
         await asyncio.to_thread(_close_jump)
         if not pve.confirmed():
-            for s in ("mgmt-bridge", "mgmt-net"):
+            for s in STEPS:
                 _mark(s, False, "Proxmox 연결이 아직 확인되지 않았다", button=False)
         else:
             await _step_mgmt(runner)
-
+            await _step_fw(runner)
     finally:
         _running = False
 
@@ -182,6 +184,19 @@ async def _step_mgmt(runner):
               "./install.sh --no-apt 를 한 번 실행할 것", button=False)
     elif not _spent("mgmt-net"):
         await _run(runner, "mgmt-net", "setup-mgmt-net")
+
+
+async def _step_fw(runner):
+    if not _done.get("mgmt-net"):
+        _mark("fw-template", False, "이 서버를 관리망에 연결하는 것이 먼저다", button=False)
+        return
+    have = await asyncio.to_thread(pve.firewall_template)
+    if have:
+        _mark("fw-template", True)
+    elif have is None:
+        _mark("fw-template", False, "Proxmox 를 읽지 못했다", button=False)
+    elif not _spent("fw-template"):
+        await _run(runner, "fw-template", "setup-fw")
 
 
 async def worker(runner):

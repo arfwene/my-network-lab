@@ -198,7 +198,7 @@ p2p:
     index: 4
     bridge: "401"
     offsets: {r4: 1, edge: 2}
-    desc: "인터넷 경계 (M10)"
+    desc: "인터넷 경계"
     ipv6_subnet_id: "4005"
     ipv6_suffix: {r4: "4", edge: "5"}
 
@@ -283,7 +283,7 @@ management:
 # =============================================================================
 stage_overrides:
   m1:
-    desc: "L2 학습 단계 — 두 PC 를 같은 대역에 둔다. VLAN 분리는 M2 에서."
+    desc: "L2 학습 단계 — 두 PC 를 같은 대역에 둔다. VLAN 분리는 「IP 주소」에서."
     host_segment_override:
       pc2: {segment: vlan10, offset: 12}   # 정규 주소는 vlan20 의 .11. M2 에서 원복된다.
     switch_vlan_filtering: false           # VLAN 없는 단순 브리지 = 브로드캐스트 도메인 1개

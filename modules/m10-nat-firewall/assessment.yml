@@ -1,5 +1,5 @@
-# M10 평가 — 퀴즈(NAT 종류 · stateful · ACL) + 검사(양방향 NAT · 막혀야 하는 통신)
-#   검사 순서가 중요하다. pc1 의 SNAT 검사가 먼저 돌아야 edge 의 conntrack 검사에
+# 「NAT 와 방화벽」 평가 — 퀴즈(NAT 종류 · stateful · ACL) + 검사(양방향 NAT · 막혀야 하는 통신)
+#   검사 순서가 중요하다. pc1 의 SNAT 검사가 먼저 돌아야 방화벽의 연결 검사에
 #      볼 만한 세션이 남는다. 항목 순서를 바꾸지 말 것.
 quiz:
   pass_score: 100
@@ -71,13 +71,13 @@ quiz:
       see: "2.6"
       type: single
       text: |
-        외부에서 공인 IP 의 **공개하지 않은 포트**로 접속하니 `Connection refused` 가 아니라
+        외부에서 공인 IP 의 **공개하지 않은 포트**로 접속하니 `Connection refused` 대신
         한참 뒤 `timed out` 이 나왔습니다. 무엇을 뜻하나요?
       choices:
-        - "서버가 거부했습니다 — 서버까지 갔다가 RST 가 돌아온 것입니다"
+        - "서버가 거부했습니다 — 서버까지 갔다가 RST 가 돌아왔습니다"
         - "방화벽이 버렸습니다 — DROP 은 응답을 보내지 않습니다"
-        - "포트가 닫혀 있습니다 — 그 포트를 연 프로그램이 없는 것입니다"
-        - "경로가 없습니다 — 출발지에서 패킷을 보내지 못한 것입니다"
+        - "포트가 닫혀 있습니다 — 그 포트를 연 프로그램이 없습니다"
+        - "경로가 없습니다 — 출발지에서 패킷을 보내지 못했습니다"
       answer: [1]
       explain: |
         방화벽이 DROP 하면 응답이 없어 timeout 까지 기다립니다.
@@ -91,7 +91,7 @@ quiz:
         차단이 되지 않는 이유는?
       choices:
         - "차단 규칙은 ACL 에서 한 줄만 쓸 수 있어 두 번째 줄이 무시됩니다"
-        - "ACL 은 장비를 재시작해야 적용되므로 새 규칙이 아직 없는 것입니다"
+        - "ACL 은 장비를 재시작해야 적용되므로 새 규칙이 아직 없습니다"
         - "위에서부터 보고 처음 맞는 규칙에서 끝나므로 아랫줄을 보지 않습니다"
         - "ACL 끝의 implicit deny 가 앞에 쓴 차단 규칙을 취소하기 때문입니다"
       answer: [2]
@@ -196,7 +196,7 @@ quiz:
 checks:
   required: true
   items:
-    # --- SNAT 계열 (이 검사가 먼저 돌아야 아래 conntrack 검사에 세션이 남는다) ---
+    # --- SNAT 계열 (이 검사가 먼저 돌아야 아래 연결 검사에 세션이 남는다) ---
     - id: snat-outbound
       see: "3.5"
       kind: connectivity
@@ -207,7 +207,7 @@ checks:
       hint: |
         r1 에서 show ip route 0.0.0.0/0 을 칩니다.
         default route 가 없으면 교재 3.2 의 경로를 다시 넣습니다.
-        있으면 edge 의 NAT 규칙입니다. 교재 3.6 의 블록을 다시 붙이고 적용합니다.
+        있으면 방화벽입니다. INSIDE 의 허용 규칙(교재 3.3)과 Source NAT 규칙(교재 3.5)이 있는지, Apply 를 눌렀는지 봅니다.
 
     - id: default-via-ospf
       see: "3.2"
@@ -217,7 +217,7 @@ checks:
       run: "vtysh -c 'show ip route ospf'"
       expect: "0.0.0.0/0"
       hint: |
-        r4 의 `default-information originate` 가 사내에 default route 를 알립니다 (M4).
+        r4 의 `default-information originate` 가 사내에 default route 를 알립니다 (「OSPF」).
         교재 3.2 의 r4 블록을 다시 칩니다.
 
     # --- DNAT 계열 (외부에서 들어오는 방향) ---
@@ -229,8 +229,8 @@ checks:
       run: "curl -sS -m5 -i http://{{ (public.nat_pool.dnat | selectattr('node','equalto','web') | first).public }}/health"
       expect_all: ["200", "X-Lab-Node: web", "ok"]
       hint: |
-        DNAT 와 방화벽 허용 규칙이 둘 다 있어야 합니다.
-        교재 3.6 의 블록을 다시 붙이고 적용합니다.
+        Destination NAT 규칙과 OUTSIDE 의 허용 규칙이 둘 다 있어야 합니다 (교재 3.6).
+        두 화면에서 각각 Apply 를 눌러야 적용됩니다.
 
     - id: dnat-ftp-passive
       see: "3.6"
@@ -248,7 +248,7 @@ checks:
       expect: "my-network-lab"
       hint: |
         21번은 되는데 파일만 안 오면 두 가지를 봅니다.
-          ① FTP 서버가 공인 주소를 알려 주는가 (M9 3.4 의 pasv_address)
+          ① FTP 서버가 공인 주소를 알려 주는가 (「DNS 와 HTTP」 3.4 의 pasv_address)
           ② 데이터 포트 범위({{ services.ftp.passive_range }})가 DNAT 와 방화벽 규칙에 있는가 (교재 3.6)
 
     # --- 막혀야 하는 통신이 막히는가 ---
@@ -276,31 +276,30 @@ checks:
       hint: |
         `timed out` 이 나와야 정상입니다. 방화벽이 버렸다는 뜻입니다 (교재 2.6).
         `Connection refused` 나 `succeeded` 가 나오면 방화벽이 그 포트를 통과시킨 것입니다.
-        교재 3.6 의 블록을 다시 붙이고 적용합니다.
+        OUTSIDE 의 규칙이 교재 3.6 의 두 줄보다 넓지 않은지 봅니다.
 
     # --- 설정 · 상태 ---
     - id: nat-rules
       see: "3.6"
       kind: config
-      title: "edge 에 SNAT · DNAT 규칙이 모두 있는가"
+      title: "방화벽에 Source NAT 와 Destination NAT 규칙이 모두 있는가"
       host: edge
       become: true
-      run: "nft list ruleset"
+      run: "pfctl -sn"
       expect_all:
-        - "snat to {{ public.nat_pool.snat_address }}"
-        - "{{ (public.nat_pool.dnat | selectattr('node','equalto','web') | first).public }}"
-        - "{{ (public.nat_pool.dnat | selectattr('node','equalto','ftp') | first).public }}"
-        - "ct state established,related accept"
+        - "-> {{ public.nat_pool.snat_address }}"
+        - "to {{ (public.nat_pool.dnat | selectattr('node','equalto','web') | first).public }}"
+        - "to {{ (public.nat_pool.dnat | selectattr('node','equalto','ftp') | first).public }}"
       hint: |
-        교재 3.6 의 블록을 다시 붙이고, 그 아래의 적용 명령까지 칩니다.
+        Source NAT 는 교재 3.5, Destination NAT 는 교재 3.6 입니다. 규칙을 저장한 뒤 Apply 를 눌러야 적용됩니다.
 
     - id: conntrack-session
       see: "3.5"
       kind: state
-      title: "edge 가 방금 나간 연결을 기억하고 있는가"
+      title: "방화벽이 방금 나간 연결을 기억하고 있는가"
       host: edge
       become: true
-      run: "conntrack -L 2>/dev/null | grep -c '{{ public.external_site.inet_loopback }}' || true"
+      run: "pfctl -ss | grep -c '{{ public.external_site.inet_loopback }}' || true"
       expect_regex: "^[1-9]"
       hint: |
         앞의 SNAT 검사에서 만든 연결을 봅니다. SNAT 검사가 실패했다면 그것부터 고칩니다.
@@ -315,4 +314,4 @@ checks:
       expect: "1"
       hint: |
         `pasv_address` 가 없으면 `227` 응답에 사설 IP 가 들어가 외부에서 파일을 받을 수 없습니다.
-        M9 3.4 의 설정 블록을 ftp 에 다시 붙이고 sudo systemctl restart vsftpd 를 칩니다.
+        「DNS 와 HTTP」 3.4 의 설정 블록을 ftp 에 다시 붙이고 sudo systemctl restart vsftpd 를 칩니다.

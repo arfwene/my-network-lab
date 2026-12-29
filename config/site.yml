@@ -103,6 +103,12 @@ labs:
   vmid_start: 900000
   vmid_base: 100
   template_vmid: 9000               # 골든 템플릿. 관리자가 미리 만들어 둔다
+  # 경계 방화벽(edge)의 템플릿. 콘솔 [설치] 화면의 버튼이 이 이미지를 받아 만든다.
+  firewall:
+    template_vmid: 9001
+    version: "26.7"
+    image: "https://pkg.opnsense.org/releases/{version}/OPNsense-{version}-nano-amd64.img.bz2"
+    sha256: 28d5e2f37e40d87468a924e3006ef10e2ddc6de485b85333d9e3958c84d0cb9d
   naming:
     bridge:   "vmbr{lab_id}{bridge_id}"
     # 관리망(OOB)은 **전 랩 공용 브리지 하나**를 VLAN 으로 나눠 쓴다.

@@ -20,6 +20,7 @@ from xml.sax.saxutils import escape
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import topolayout as T
 import devices
+import labdesign as L
 
 #  모양 · 색은 장비 프리셋(tools/devices.py)이 정한다. 교재 안의 작은 구성도도
 #  같은 프리셋을 보므로, 랩 지도의 r1 과 교재의 r1 은 같은 그림이다.
@@ -34,7 +35,7 @@ def render(stage="m11", highlight=None, show_labels=True, standalone=False):
     # 되므로, 줄이는 대신 감싼 상자가 가로로 넘긴다 (눌러서 크게도 볼 수 있다).
     out = [f'<svg viewBox="0 0 {d["w"]} {d["h"]}" width="{d["w"]}" height="{d["h"]}" '
            f'class="topo" xmlns="http://www.w3.org/2000/svg" role="img" '
-           f'aria-label="랩 토폴로지 ({stage.upper()} 단계)">']
+           f'aria-label="랩 토폴로지 ({L.stage_name(stage)} 단계)">']
     if standalone:                       # 파일로 열면 콘솔 CSS 가 없다
         out.append(devices.style_tag())
 

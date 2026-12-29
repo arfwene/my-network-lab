@@ -626,6 +626,7 @@ table.users td b,table.users td strong{color:var(--ink)}
 /* 교재 본문 — 오래 읽는 글이라 크게, 줄 사이를 넉넉히 */
 .doc{color:var(--ink);font-size:16px;line-height:1.75;word-break:keep-all;overflow-wrap:break-word}
 .doc img{max-width:100%;height:auto}
+.doc img.shot{display:block;margin:16px 0;border:1px solid var(--line);border-radius:var(--r-md);background:#fff}
 .doc h1{display:none}
 .doc h2{font-size:22px;line-height:32px;margin:56px 0 14px;padding-top:24px;border-top:1px solid var(--line)}
 .doc h3{font-size:18px;line-height:28px;margin:36px 0 10px;letter-spacing:-.3px}
@@ -838,7 +839,7 @@ svg.dia.art{max-width:100%;height:auto;margin:0}
 .tracks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
 .track{display:flex;flex-direction:column;height:100%;padding:0 24px 22px;background:var(--panel);
   border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;transition:border-color .12s,box-shadow .12s}
-.track:hover,a.course:hover,.resume:hover{border-color:var(--muted);box-shadow:var(--shadow-2)}
+a.track:hover,a.course:hover,.resume:hover{border-color:var(--muted);box-shadow:var(--shadow-2)}
 .track .pic{display:grid;place-items:center;height:132px;margin:0 -24px 20px;background:var(--tint)}
 .track .pic svg{height:60px;width:auto}
 .track .en{font-size:13px;line-height:20px;color:var(--body)}
@@ -851,6 +852,10 @@ svg.dia.art{max-width:100%;height:auto;margin:0}
 .track.secure{--tint:color-mix(in srgb,var(--n-edge) 60%,var(--panel))}
 .track.secops{--tint:color-mix(in srgb,var(--n-server) 60%,var(--panel))}
 :root[data-theme="dark"] .track{--tint:var(--sunken)}
+.track.closed{--tint:var(--sunken);background:var(--sunken);cursor:not-allowed}
+.track.closed .pic{filter:grayscale(1);opacity:.45}
+.track.closed>b,.track.closed .names i{color:var(--body)}
+.track.closed .names i{background:var(--line)}
 
 .courses{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .course{display:flex;gap:20px;align-items:flex-start;height:100%;padding:22px;background:var(--panel);

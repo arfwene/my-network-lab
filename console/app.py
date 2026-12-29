@@ -37,7 +37,7 @@ sys.path.insert(0, str(HERE.parent / "tools"))
 import labdesign as L          # noqa: E402
 import preflight              # noqa: E402  (tools/ — make doctor 와 같은 검사)
 import assess, auth, db, docs, jobs, passwords, pve, state, topology_svg  # noqa: E402
-import catalog, labs, term      # noqa: E402
+import catalog, fw, labs, term  # noqa: E402
 import topodrawio, diagramdrawio  # noqa: E402  (tools/ — topology_svg 가 경로를 먼저 넣는다)
 import setup_auto          # noqa: E402  (설치 절차 자동 진행기)
 
@@ -110,12 +110,13 @@ def _labtext(value):
 
 
 tpl.env.filters["labtext"] = _labtext
-# 모듈 id(m00)를 교재가 부르는 이름(M0)으로.
 # 화면 파일이 바뀌면 주소도 바뀌게 한다. 그래야 업데이트한 뒤 브라우저가 묵은 것을 쓰지 않는다.
 #   휴대폰에는 강력 새로고침(Ctrl+F5)이 없다.
 tpl.env.globals["asset"] = lambda f: f"/static/{f}?v={int((HERE / 'static' / f).stat().st_mtime)}"
 tpl.env.globals["art"] = catalog.art
-tpl.env.filters["mno"] = lambda s: re.sub(r"^m0*(?=\d)", "M", str(s or ""))
+# 모듈 id(m00)는 안에서만 쓴다. 화면에는 코스 안의 순서나 이름으로 보여 준다.
+tpl.env.filters["mno"] = lambda s: catalog.number(s) if s else ""
+tpl.env.filters["mname"] = lambda s: catalog.name(s) if s else ""
 
 
 # ------------------------------------------------------------------ 헬퍼
@@ -375,13 +376,13 @@ def _home(request, view, **pick):
                                   "done": sum(c["done"] for c in cs)})
     elif view == "track":
         t = catalog.track(pick["track"])
-        if not t:
+        if not t or t.get("closed"):
             return RedirectResponse("/", status_code=303)
         ctx["track"] = {**t, "courses": [_course_view(c, ctx) for c in t["courses"]]}
         ctx["page_name"] = t["title"]
     else:
         c = catalog.course(pick["course"])
-        if not c or not c["modules"]:
+        if not c or c["closed"] or not c["modules"]:
             return RedirectResponse("/", status_code=303)
         ctx["course"] = _course_view(c, ctx)
         ctx["page_name"] = c["title"]
@@ -643,7 +644,7 @@ async def diagram_drawio(request: Request, module: str = "", n: int = 0):
     if not 0 <= n < len(specs):
         return PlainTextResponse("없는 구성도입니다", status_code=404)
     return PlainTextResponse(
-        diagramdrawio.drawio(specs[n], f"{mod['id'].upper()} 구성도 {n + 1}"),
+        diagramdrawio.drawio(specs[n], f"{catalog.name(mod['id'])} 구성도 {n + 1}"),
         media_type="application/xml",
         headers={"Content-Disposition":
                  f'attachment; filename="{mod["id"]}-diagram-{n + 1}.drawio"'})
@@ -873,6 +874,65 @@ async def term_send(request: Request, sid: str, op: str):
     return Response(status_code=204)
 
 
+# ------------------------------------------------------------------ 방화벽 화면
+def _fw_lab(user):
+    """이 사람의 랩에 방화벽이 있으면 그 번호."""
+    v = labs.view(runner, user)
+    return v["lab"] if v.get("fw") else None
+
+
+def _fw_note(request, user, text, status=503):
+    return tpl.TemplateResponse(request, "firewall.html", {
+        **nav_ctx(user, "firewall"), "request": request, "user": user, "text": text,
+        "site_name": L.SITE["site"]["name"], "health": pve.last(), "pve": pve.public(),
+    }, status_code=status)
+
+
+@app.get("/firewall", response_class=HTMLResponse)
+async def firewall(request: Request, to: str = fw.HOME):
+    """로그인을 대신 하고 방화벽 화면으로 보낸다."""
+    user, redir = require(request)
+    if redir:
+        return redir
+    lab = _fw_lab(user)
+    if lab is None:
+        return _fw_note(request, user, "지금은 열 수 있는 방화벽이 없습니다. "
+                        "방화벽을 쓰는 모듈에서 [실습 시작] 을 누르고, 준비가 끝나면 다시 열어 주세요", 409)
+    try:
+        await fw.ready(lab)
+    except fw.Down as e:
+        return _fw_note(request, user, str(e))
+    return RedirectResponse(to if to.startswith("/ui/") else fw.HOME, status_code=303)
+
+
+@app.api_route("/ui/{path:path}", methods=["GET", "POST"])
+@app.api_route("/api/{path:path}", methods=["GET", "POST"])
+@app.api_route("/{path}.php", methods=["GET", "POST"])
+async def firewall_page(request: Request, path: str):
+    here = request.url.path
+    if here == "/index.php":                    # 방화벽의 로그인 · 로그아웃 화면. 콘솔이 대신한다
+        return RedirectResponse("/firewall", status_code=303)
+    page = here.startswith("/ui/") and "text/html" in request.headers.get("accept", "")
+    user, no = _api_user(request, touch=page or request.method == "POST")
+    if no:
+        return RedirectResponse("/login", status_code=303) if page else no
+    lab = _fw_lab(user)
+    if lab is None:
+        return RedirectResponse("/firewall", status_code=303) if page else \
+            JSONResponse({"error": "열 수 있는 방화벽이 없습니다"}, status_code=404)
+    if int(request.headers.get("content-length") or 0) > fw.LIMIT:
+        return JSONResponse({"error": "너무 큽니다"}, status_code=413)
+    raw = request.scope["raw_path"].decode("latin-1") + (f"?{request.url.query}" if request.url.query else "")
+    try:
+        status, headers, body = await fw.forward(lab, request.method, raw, request.headers.items(),
+                                                 await request.body())
+    except fw.Down as e:
+        return _fw_note(request, user, str(e)) if page else JSONResponse({"error": str(e)}, status_code=503)
+    out = StreamingResponse(body, status_code=status)
+    out.raw_headers = [(k.encode("latin-1"), v.encode("latin-1")) for k, v in headers] + [(b"x-accel-buffering", b"no")]
+    return out
+
+
 # ------------------------------------------------------------------ 부록
 @app.get("/terminal", response_class=HTMLResponse)
 async def terminal(request: Request):
@@ -963,6 +1023,8 @@ BLOCKED_BUTTON = {
                     "what": "Proxmox 에 VLAN 브리지 1개를 만듭니다. 전 랩 공용이라 최초 1회면 됩니다."},
     "mgmt-net": {"action": "setup-mgmt-net", "label": "이 서버를 관리망에 연결",
                  "what": "관리망 트렁크 NIC 을 붙이고 랩별 VLAN 주소를 올립니다."},
+    "fw-template": {"action": "setup-fw", "label": "방화벽 템플릿 만들기",
+                    "what": "OPNsense 이미지(약 470MB)를 내려받아 템플릿으로 등록합니다. 5분쯤 걸립니다. 최초 1회."},
 }
 
 

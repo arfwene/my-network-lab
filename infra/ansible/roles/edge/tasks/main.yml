@@ -1,17 +1,36 @@
 ---
-# 인터넷 경계: NAT + stateful 방화벽 (M10)
-- name: nftables 규칙 배포
+# 인터넷 경계의 방화벽 (OPNsense). 규칙의 원본은 design/ 이고, 여기서 설정 조각을 만들어 보낸다.
+#
+# 장비 안의 lab-config 가 기본 설정에 이 조각을 얹어 config.xml 을 **통째로** 다시 쓴다.
+# 그래서 화면에서 무엇을 바꿨든 처음 상태로 돌아온다. 정책과 NAT 만 달라졌으면
+# 1초 안에 적용되고, 주소나 경로까지 달라졌으면 다시 켠다.
+- name: 설정 조각 보내기
   ansible.builtin.template:
-    src: nftables.conf.j2
-    dest: /etc/nftables.conf
-    mode: "0644"
-    validate: "nft -c -f %s"
-  notify: reload nftables
-  when: stages.index(config_stage | default(lab_stage)) >= stages.index('m10')
+    src: lab.xml.j2
+    dest: /conf/lab.xml
+    mode: "0600"
 
-- name: nftables 활성화
-  ansible.builtin.systemd:
-    name: nftables
-    enabled: true
-    state: started
-  when: stages.index(config_stage | default(lab_stage)) >= stages.index('m10')
+- name: 설정 적용
+  ansible.builtin.command: /usr/local/sbin/lab-config apply /conf/lab.xml
+  register: fw_apply
+  changed_when: true
+
+- name: 다시 켜기 (주소나 경로가 달라졌을 때만)
+  ansible.builtin.reboot:
+    reboot_timeout: 240
+    post_reboot_delay: 5
+    test_command: test -S /var/run/configd.socket
+  when: "'reboot' in fw_apply.stdout"
+
+- name: 정책이 올라올 때까지 기다리기
+  ansible.builtin.shell: pfctl -sr | grep -q vtnet2 && sockstat -4l | grep -q ':443'
+  register: fw_up
+  until: fw_up.rc == 0
+  retries: 60
+  delay: 1
+  changed_when: false
+
+- name: 지금 설정을 비교 기준으로 남기기
+  ansible.builtin.command: /usr/local/sbin/lab-config settle
+  changed_when: false
+  when: "'reboot' in fw_apply.stdout"

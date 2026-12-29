@@ -1,4 +1,4 @@
-# M1 평가 — 퀴즈(개념) + 검사(따라 한 것이 맞는가)
+# 「스위칭 기초」 평가 — 퀴즈(개념) + 검사(따라 한 것이 맞는가)
 quiz:
   pass_score: 100
   questions:
@@ -81,7 +81,7 @@ quiz:
       answer: ["1", "1개", "1 개", "한개", "한 개", "하나"]
       explain: |
         스위치는 broadcast 를 그대로 전달하므로 몇 대를 이어도 하나입니다.
-        나누려면 VLAN 이나 라우터가 필요합니다 (M2).
+        나누려면 VLAN 이나 라우터가 필요합니다 (「IP 주소」).
 
     # ── MAC 테이블로 다음 홉 예측 ────────────────────────────────────
     #    답이 포트 이름 하나로 정해지는 것들이다.
@@ -161,8 +161,8 @@ quiz:
         (영문 약자 세 글자)
       answer: ["DAD", "Duplicate Address Detection", "중복 주소 확인"]
       explain: |
-        Duplicate Address Detection 의 약자입니다. 그 주소로 물었을 때 답이 오면 이미 쓰는 장비가 있는 것입니다.
-        IPv6 에서는 주소를 넣을 때마다 기본으로 합니다 (M6).
+        Duplicate Address Detection 의 약자입니다. 그 주소로 물었을 때 답이 오면 이미 쓰는 장비가 있습니다.
+        IPv6 에서는 주소를 넣을 때마다 기본으로 합니다 (「IPv6」).
 
 checks:
   required: true

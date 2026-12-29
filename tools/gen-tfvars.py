@@ -31,7 +31,6 @@ def main(lab_id, stage, vms=None):
         "lab_user": A["lab_user"],
         "ssh_public_keys": A["ssh_public_keys"],
         "lab_stage": stage,
-        "template_vmid": L.IPAM["labs"]["template_vmid"],
         # mgmt_bridge · mgmt_vlan 을 여기 최상위로 내보내지 않는다.
         #   루트 모듈이 선언하지 않는 값이라 apply 마다 "undeclared variable" 경고가
         #   두 줄씩 붙었다. 실제로 쓰이는 값은 아래 nodes[].nics[] 안에 이미 있다 —
@@ -47,6 +46,8 @@ def main(lab_id, stage, vms=None):
                 "name": c["node"],
                 "vm_name": c["vm_name"],
                 "vmid": c["vmid"],
+                "template_vmid": L.template_vmid(c["node_role"]),
+                "agent": c["node_role"] != "edge",
                 "cores": c["cores"],
                 "memory": c["memory"],
                 "disk": c["disk"],

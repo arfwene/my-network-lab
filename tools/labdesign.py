@@ -282,6 +282,23 @@ def vmid(lab_id, node):
     return vmid_range(lab_id)[0] + idx - 1
 
 
+def module_name(module_id):
+    """모듈의 짧은 이름. 제목에서 「 — 」 앞부분이다. 교육생에게는 id 대신 이것을 보여 준다."""
+    f = next((ROOT / "modules").glob(f"{module_id}-*/meta.yml"), None)
+    return yaml.safe_load(f.read_text(encoding="utf-8"))["title"].split(" — ")[0] if f else str(module_id)
+
+
+def stage_name(stage):
+    """단계(m4)를 그 단계의 모듈 이름으로."""
+    return module_name(f"m{int(str(stage)[1:]):02d}")
+
+
+def template_vmid(role):
+    """이 역할의 VM 을 복제해 올 템플릿. 방화벽만 OPNsense 다."""
+    labs = SITE["labs"]
+    return labs["firewall"]["template_vmid"] if role == "edge" else labs["template_vmid"]
+
+
 def built_file(lab_id):
     """이 랩에 만들기로 한 장비의 목록 (gen-tfvars.py 가 쓰고 Terraform 이 읽는다)."""
     return ROOT / f"infra/terraform/envs/lab{lab_id}/lab.auto.tfvars.json"

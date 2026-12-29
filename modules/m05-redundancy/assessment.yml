@@ -1,4 +1,4 @@
-# M5 평가 — 퀴즈(이중화 판단) + 검사(둘이 하나로 도는가)
+# 「VRRP」 평가 — 퀴즈(이중화 판단) + 검사(둘이 하나로 도는가)
 quiz:
   pass_score: 100
   questions:
@@ -6,7 +6,7 @@ quiz:
       see: "2.1"
       type: single
       text: |
-        M4 에서 Site-A ↔ Site-B 경로를 둘로 만들었습니다. 그런데도 `r1` 을 끄면
+        「OSPF」에서 Site-A ↔ Site-B 경로를 둘로 만들었습니다. 그런데도 `r1` 을 끄면
         `pc1` 은 다른 대역과 통신하지 못합니다. 왜인가요?
       choices:
         - "OSPF 가 경로를 다시 계산하는 동안에만 잠시 끊깁니다"
@@ -232,7 +232,7 @@ checks:
       run: "vtysh -c 'show vrrp' | grep -c 'Status (v4) *Backup'"
       expect: "2"
       hint: |
-        둘 다 MASTER 이면 서로의 광고를 받지 못하는 것입니다 (6.2). r5 의 priority 가 200 으로 남아 있는지도 봅니다 (4.2).
+        둘 다 MASTER 이면 서로의 광고를 받지 못합니다 (6.2). r5 의 priority 가 200 으로 남아 있는지도 봅니다 (4.2).
 
     - id: vip-up-on-master
       see: "3.5"
@@ -253,7 +253,7 @@ checks:
       run: "ping -c 1 -W 2 {{ gw.vlan10 }} >/dev/null 2>&1; ip neigh show {{ gw.vlan10 }}"
       expect_all: ["{{ vrrp.vlan10.virtual_mac }}"]
       hint: |
-        r1 의 실제 MAC 이 나오면 서브인터페이스에 게이트웨이 주소가 남아 있는 것입니다 (6.3).
+        r1 의 실제 MAC 이 나오면 서브인터페이스에 게이트웨이 주소가 남아 있습니다 (6.3).
         주소가 맞다면 pc1 의 ARP 표를 비웁니다: sudo ip neigh flush dev eth1
 
     - id: gw-reachable

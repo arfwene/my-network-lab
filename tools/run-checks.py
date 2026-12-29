@@ -79,7 +79,7 @@ def _included(module_id, block):
                 continue
             c = dict(c)
             c["id"] = f"{src}.{c['id']}"
-            c["title"] = f"{src.upper()} · {c['title']}"
+            c["title"] = f"{L.module_name(src)} · {c['title']}"
             c["see_module"] = src
             out.append(c)
     return out
@@ -124,11 +124,14 @@ def build_playbook(checks, result_dir):
     plays = []
     for host, items in by_host.items():
         tasks = []
+        # 방화벽은 FreeBSD 라 bash 가 없다.
+        role = next(n["role"] for n in L.TOPO["nodes"] if n["name"] == host)
+        shell = "/bin/sh" if role == "edge" else "/bin/bash"
         for c in items:
             tasks.append({
                 "name": f"run::{c['id']}",
                 "ansible.builtin.shell": c["run"],
-                "args": {"executable": "/bin/bash"},
+                "args": {"executable": shell},
                 # 검사는 대부분 읽기 전용이다. root 가 필요한 검사만 become: true 를 적는다.
                 "become": bool(c.get("become", False)),
                 "register": "chk",

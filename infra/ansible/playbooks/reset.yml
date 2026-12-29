@@ -6,20 +6,15 @@
 # 실습 중 손으로 만든 것(정적 ARP, 임시 브리지 포트, 추가 주소)까지 지워야
 # "초기화했는데 왜 그대로죠?" 가 생기지 않는다.
 - name: "my-network-lab :: 초기화"
-  hosts: all
+  # 방화벽은 뒤따르는 site.yml 의 edge 역할이 설정을 통째로 다시 써서 되돌린다.
+  hosts: all:!edges
   become: true
   gather_facts: false
 
   tasks:
     - name: 실행 중 설정 제거 (FRR)
       ansible.builtin.file: {path: /etc/frr/frr.conf, state: absent}
-      when: node_role in ['router', 'edge']
-
-    - name: 방화벽 규칙 비우기
-      ansible.builtin.command: nft flush ruleset
-      changed_when: true
-      failed_when: false
-      when: node_role == 'edge'
+      when: node_role == 'router'
 
     - name: 스위치 브리지 삭제 (임시로 꽂은 포트까지 함께 사라진다)
       ansible.builtin.command: "ip link del {{ bridge_name_local }}"
@@ -139,9 +134,7 @@
     - name: 되살릴 것이 깔려 있는가
       ansible.builtin.stat: {path: "{{ item }}"}
       register: reset_files
-      loop:
-        - /etc/systemd/system/lab-switch.service
-        - /etc/nftables.conf
+      loop: [/etc/systemd/system/lab-switch.service]
 
     - name: 링크로컬(fe80::)이 없는 인터페이스 되살리기
       # 예전 초기화가 지워 버린 노드를 고친다. disable_ipv6 을 껐다 켜면
@@ -164,27 +157,6 @@
       # 아무것도 하지 않는다 — 포트 없는 랩이 그대로 남는다.
       ansible.builtin.systemd: {name: lab-switch, state: restarted}
       when: node_role == 'switch' and reset_files.results[0].stat.exists
-
-    - name: 방화벽 규칙 다시 넣기 (그 단계에서 있어야 할 때만)
-      # 위에서 `nft flush ruleset` 을 했다. nftables.conf 가 그대로면
-      # site.yml 은 그냥 지나간다.
-      #
-      # 단계를 봐야 한다. 예전에 M10 까지 갔던 랩은 파일이 남아 있어서,
-      # 그냥 다시 읽으면 **M10 시작 상태인데 방화벽이 이미 다 서 있다.**
-      # 교재 3.1 은 `nft list ruleset` 이 비어 있다고 말하는 자리다.
-      ansible.builtin.command: nft -f /etc/nftables.conf
-      changed_when: true
-      failed_when: false
-      when:
-        - node_role == 'edge'
-        - reset_files.results[1].stat.exists
-        - stages.index(config_stage | default(lab_stage)) >= stages.index('m10')
-
-    - name: 아직 M10 이 아니면 경계 규칙 파일도 지운다
-      ansible.builtin.file: {path: /etc/nftables.conf, state: absent}
-      when:
-        - node_role == 'edge'
-        - stages.index(config_stage | default(lab_stage)) < stages.index('m10')
 
 - name: 설정 재적용
   ansible.builtin.import_playbook: site.yml

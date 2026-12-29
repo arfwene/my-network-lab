@@ -12,7 +12,7 @@
   {% if resume %}
   <a class="resume" href="/learn?m={{ resume.module.id }}">
     <div><small>{{ '첫 모듈' if resume.fresh else '이어서 학습' }} · {{ resume.course.title }}</small>
-      <b>{{ resume.module.id | mno }}. {{ resume.module.title }}</b>
+      <b>{{ resume.module.title }}</b>
       {% if resume.reading %}<span class="pbar" aria-hidden="true"><i style="width:{{ (resume.reading.no * 100 / resume.reading.total) | round }}%"></i></span>
       <span class="at">{{ resume.reading.total }}쪽 중 {{ resume.reading.no }}쪽</span>{% endif %}</div>
     <span class="btn primary">{{ '시작하기' if resume.fresh else '이어서 하기' }}</span>
@@ -21,14 +21,14 @@
 
   <ul class="tracks">
     {% for t in tracks %}
-    <li><a class="track {{ t.id }}" href="/t/{{ t.id }}">
+    <li>{% if t.closed %}<div class="track {{ t.id }} closed">{% else %}<a class="track {{ t.id }}" href="/t/{{ t.id }}">{% endif %}
       <span class="pic">{{ art(t.art) | safe }}</span>
       <span class="en">{{ t.en }}</span>
       <b>{{ t.title }}</b>
       <span class="sum">{{ t.summary }}</span>
       <span class="names">{% for c in t.courses if c.modules %}<i>{{ c.title }}</i>{% endfor %}</span>
-      <span class="foot">{% if t.total %}<span class="pbar" aria-hidden="true"><i style="width:{{ (t.done * 100 / t.total) | round }}%"></i></span>{{ t.total }}개 모듈 중 {{ t.done }}개 완료{% endif %}</span>
-    </a></li>
+      <span class="foot">{% if t.closed %}준비 중입니다{% elif t.total %}<span class="pbar" aria-hidden="true"><i style="width:{{ (t.done * 100 / t.total) | round }}%"></i></span>{{ t.total }}개 모듈 중 {{ t.done }}개 완료{% endif %}</span>
+    {% if t.closed %}</div>{% else %}</a>{% endif %}</li>
     {% endfor %}
   </ul>
 
@@ -73,5 +73,5 @@
     {% endfor %}
   </ol>
 {% endif %}
-{% if is_admin %}<p class="legend">관리자에게는 모든 모듈이 열려 있습니다.</p>{% endif %}
+{% if is_admin %}<p class="legend">관리자에게는 준비 중인 분야를 뺀 모든 모듈이 열려 있습니다.</p>{% endif %}
 {% endblock %}

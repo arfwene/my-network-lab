@@ -1,12 +1,12 @@
 id: m01
-title: "랜선 한 가닥부터 — L1/L2와 스위칭"
+title: "스위칭 기초 — 랜선부터 스위치까지"
 stage: m1
 duration: "3시간"
 competencies: [B1, B2, B4, B6, A3]
 summary: "링크 상태를 읽는 것부터 시작해, ARP 와 스위치의 MAC 주소 테이블, flooding 을 직접 확인합니다."
 objectives:
-  - "인터페이스 상태와 오류 개수를 읽고 L1 에 문제가 있는지 판단할 수 있습니다 (B1)"
-  - "스위치의 learning · flooding · aging 을 설명하고, MAC 주소 테이블을 보고 프레임이 나갈 포트를 말할 수 있습니다 (B2)"
-  - "ARP 동작을 설명하고 ARP 테이블로 같은 LAN 의 상대와 통신되는지 판단할 수 있습니다 (B4)"
+  - "인터페이스 상태와 오류 개수를 읽고 L1 에 문제가 있는지 판단할 수 있습니다"
+  - "스위치의 learning · flooding · aging 을 설명하고, MAC 주소 테이블을 보고 프레임이 나갈 포트를 말할 수 있습니다"
+  - "ARP 동작을 설명하고 ARP 테이블로 같은 LAN 의 상대와 통신되는지 판단할 수 있습니다"
   - "broadcast domain 과 collision domain 을 구분할 수 있습니다"
-  - "L2 루프가 왜 위험한지 설명하고 STP 의 역할을 말할 수 있습니다 (B6)"
+  - "L2 루프가 왜 위험한지 설명하고 STP 의 역할을 말할 수 있습니다"

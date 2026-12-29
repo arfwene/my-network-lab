@@ -19,6 +19,7 @@ from xml.sax.saxutils import escape, quoteattr
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import topolayout as T
 import devices
+import labdesign as L
 
 S = 2.2                       # 화면용 좌표 -> draw.io 좌표
 
@@ -104,7 +105,7 @@ def drawio(stage="m11"):
     body = "\n        ".join(cells)
     return (f'<?xml version="1.0" encoding="UTF-8"?>\n'
             f'<mxfile host="my-network-lab">\n'
-            f'  <diagram name={quoteattr(stage.upper() + " 랩 토폴로지")}>\n'
+            f'  <diagram name={quoteattr(L.stage_name(stage) + " 랩 토폴로지")}>\n'
             f'    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" page="1" '
             f'pageWidth="1169" pageHeight="826" math="0" shadow="0">\n'
             f'      <root>\n'

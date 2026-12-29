@@ -2,7 +2,7 @@
 
 {% set ftp_pub = public.nat_pool.dnat | selectattr('node','equalto','ftp') | map(attribute='public') | first %}
 {% set pasv = services.ftp.passive_range.split('-') %}
-# M9. 응용 계층 — HTTP · DNS · FTP
+# DNS 와 HTTP — 이름, 웹, 파일 전송
 
 > **소요 시간** {{ meta.duration }} · **랩 단계** `{{ stage }}` · **역량** {{ meta.competencies | join(', ') }}
 
@@ -16,7 +16,7 @@
 {{ loop.index }}. {{ o }}
 {% endfor %}
 
-## 사전 지식 체크 (M7 복습)
+## 사전 지식 체크 (「TCP 와 UDP」 복습)
 
 - 접속이 안 될 때 나타나는 네 가지 경우를 구분할 수 있나요?
 - `Connection refused` 가 나오면 패킷은 어디까지 간 것인가요?
@@ -48,7 +48,7 @@ DNS 서버와 FTP 서버를 올리고, PC 가 이름으로 접속하게 만듭�
 
 | 노드 | 주소 | 올릴 서비스 | 포트 |
 |---|---|---|---|
-| `web` | `{{ ip.web }}` | nginx (M3 부터 실행 중) | {{ services.web.tcp[0] }} |
+| `web` | `{{ ip.web }}` | nginx (「정적 라우팅」부터 실행 중) | {{ services.web.tcp[0] }} |
 | `dns` | `{{ ip.dns }}` | bind9 | {{ services.dns.udp | join(', ') }} (UDP) · {{ services.dns.tcp | join(', ') }} (TCP) |
 | `ftp` | `{{ ip.ftp }}` | vsftpd | {{ services.ftp.tcp | join(', ') }} + passive `{{ services.ftp.passive_range }}` |
 
@@ -183,7 +183,7 @@ cases:
 
 ### 2.2 DNS 문제인가 네트워크 문제인가
 
-"인터넷이 안 돼요" 라는 신고를 받으면 이름 대신 IP 로 접속해 봅니다. DNS 를 건너뛰어 보는 것입니다.
+"인터넷이 안 돼요" 라는 신고를 받으면 이름 대신 IP 로 접속해 봅니다. DNS 를 건너뛰고 확인하는 방법입니다.
 
 ```labdiagram
 kind: path
@@ -193,13 +193,13 @@ cases:
     hops:
       - { from: pc1, stop: dns, label: "이름 질의" }
       - { from: pc1, to: web, label: "IP 로 접속", tone: ok }
-    result: "이름을 주소로 바꾸지 못한 것입니다"
+    result: "이름을 주소로 바꾸지 못했습니다"
   - title: "네트워크 · 서비스 문제 — IP 로도 안 됩니다"
     hops:
       - { from: pc1, to: dns, label: "이름 질의" }
       - { from: dns, to: pc1, label: "{{ ip.web }}" }
       - { from: pc1, stop: web, label: "IP 로 접속" }
-    result: "DNS 는 정상입니다. M7 의 2.6 표로 원인을 찾습니다"
+    result: "DNS 는 정상입니다. 「TCP 와 UDP」의 2.6 표로 원인을 찾습니다"
 ```
 
 두 명령이면 됩니다.
@@ -237,7 +237,7 @@ rows:
 |---|---|---|
 | `NXDOMAIN` | 그런 이름이 없다는 확정된 답입니다. 서버는 정상입니다 | 오타 · 등록하지 않은 레코드 |
 | `SERVFAIL` | 서버가 답을 만들지 못했습니다 | 존 파일의 문법 · 읽기 실패 |
-| 응답 없음 | DNS 서버까지 가지 못했습니다. UDP 라 대개 timeout 으로 끝납니다 | M7 의 2.6 표 |
+| 응답 없음 | DNS 서버까지 가지 못했습니다. UDP 라 대개 timeout 으로 끝납니다 | 「TCP 와 UDP」의 2.6 표 |
 
 ### 2.3 HTTP — 글자로 된 요청과 응답
 
@@ -309,7 +309,7 @@ cases:
 
 ### 2.4 HTTPS 가 추가하는 것
 
-**HTTPS** 는 HTTP 를 암호화한 것입니다. 암호화는 **TLS** 가 맡고, 연결한 다음 HTTP 요청 전에 TLS handshake 를 합니다.
+**HTTPS** 는 암호화한 HTTP 입니다. 암호화는 **TLS** 가 맡고, 연결한 다음 HTTP 요청 전에 TLS handshake 를 합니다.
 
 ```labdiagram
 kind: path
@@ -422,7 +422,7 @@ parts:
 
 ### 2.7 Active 가 NAT · 방화벽에서 실패하는 이유
 
-방화벽은 정해 둔 통신만 통과시키는 장비입니다 (M10). 보통 안에서 시작한 연결과 그 응답은 통과시키고,
+방화벽은 정해 둔 통신만 통과시키는 장비입니다 (「NAT 와 방화벽」). 보통 안에서 시작한 연결과 그 응답은 통과시키고,
 밖에서 새로 들어오는 연결은 막습니다. Active 의 데이터 채널이 바로 밖에서 들어오는 연결입니다.
 
 ```labdiagram
@@ -455,7 +455,7 @@ NAT(사설 주소를 공인 주소로 바꾸는 기능)가 있어도 Active 는 
 
 그래서 대부분 Passive 를 씁니다. 서버는 데이터 포트로 쓸 범위를 정해 두어야 합니다.
 정하지 않으면 매번 다른 포트를 써서 방화벽 규칙을 만들 수 없습니다.
-이 랩은 `{{ services.ftp.passive_range }}` 로 정하고, M10 의 방화벽 규칙에도 같은 범위를 씁니다.
+이 랩은 `{{ services.ftp.passive_range }}` 로 정하고, 「NAT 와 방화벽」의 방화벽 규칙에도 같은 범위를 씁니다.
 
 ### 2.8 `curl` 한 번에 일어나는 일
 
@@ -471,22 +471,22 @@ kind: path
 nodes: [dns, pc1, 게이트웨이, web]
 shapes: { 게이트웨이: router }
 cases:
-  - title: "① 이름을 주소로 바꿉니다 (DNS · M9)"
+  - title: "① 이름을 주소로 바꿉니다 (DNS · 「DNS 와 HTTP」)"
     hops:
       - { from: pc1, to: dns, label: "주소는?" }
       - { from: dns, to: pc1, label: "web 의 IP" }
-  - title: "② 어디로 보낼지 정합니다 (라우팅 · M2)"
+  - title: "② 어디로 보낼지 정합니다 (라우팅 · 「IP 주소」)"
     result: "다른 네트워크이므로 게이트웨이로 보냅니다"
-  - title: "③ 게이트웨이의 MAC 을 찾습니다 (ARP · M1)"
+  - title: "③ 게이트웨이의 MAC 을 찾습니다 (ARP · 「스위칭 기초」)"
     hops:
       - { from: pc1, to: 게이트웨이, label: "MAC 은?" }
       - { from: 게이트웨이, to: pc1, label: "MAC 주소" }
-  - title: "④ 연결합니다 (TCP · M7)"
+  - title: "④ 연결합니다 (TCP · 「TCP 와 UDP」)"
     hops:
       - { from: pc1, to: web, label: SYN }
       - { from: web, to: pc1, label: SYN-ACK }
       - { from: pc1, to: web, label: ACK }
-  - title: "⑤ 요청하고 응답받습니다 (HTTP · M9)"
+  - title: "⑤ 요청하고 응답받습니다 (HTTP · 「DNS 와 HTTP」)"
     hops:
       - { from: pc1, to: web, label: "GET /" }
       - { from: web, to: pc1, label: "200 OK" }
@@ -618,7 +618,7 @@ cases:
 
 ### 3.3 2단계 — PC 에 DNS 서버 알려 주기 (할 일 ②)
 
-두 PC 에 DNS 서버의 주소를 설정합니다. 앞의 두 줄은 기존 설정을 치우는 것입니다.
+두 PC 에 DNS 서버의 주소를 설정합니다. 앞의 두 줄은 기존 설정을 치웁니다.
 
 ```bash
 # pc1
@@ -705,7 +705,7 @@ EOF
 |---|---|
 | `pasv_enable=YES` | Passive 를 씁니다 |
 | `pasv_min_port` · `pasv_max_port` | 데이터 채널이 쓸 포트의 처음과 끝 |
-| `pasv_address` | `227` 응답에 넣을 주소. M10 에서 쓸 공인 주소를 미리 적습니다 |
+| `pasv_address` | `227` 응답에 넣을 주소. 「NAT 와 방화벽」에서 쓸 공인 주소를 미리 적습니다 |
 | `port_enable` · `connect_from_port_20` | Active 도 받고, 그때 20번 포트에서 연결합니다 |
 
 로그인할 계정과 받아 볼 파일을 만들고 FTP 서버를 다시 시작합니다.

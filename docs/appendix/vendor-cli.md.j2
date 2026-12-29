@@ -15,7 +15,7 @@ Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적
 |---|---|
 | 라우터의 IOS CLI | `r1` ~ `r5` 의 `vtysh` (FRR) |
 | Catalyst 스위치의 IOS CLI | `sw1` · `sw2` 의 `bridge` (Linux) |
-| ACL · NAT · 방화벽 | `edge` 의 `nftables` |
+| ACL · NAT · 방화벽 | `edge` 의 OPNsense 웹 화면 |
 | SPAN (포트 미러링)과 분석기 | `tcpdump` |
 
 `vtysh` 는 IOS 와 명령 형식이 비슷합니다. `configure terminal` · `interface` · `show ip route` 를 그대로 씁니다.
@@ -55,7 +55,7 @@ Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적
 
 #### serial 포트
 
-이 랩에는 없습니다. 지점과 지점을 잇는 WAN 회선에 쓰던 포트이고 `Serial0/0/0` 처럼 나옵니다 (M3 2.2).
+이 랩에는 없습니다. 지점과 지점을 잇는 WAN 회선에 쓰던 포트이고 `Serial0/0/0` 처럼 나옵니다 (「정적 라우팅」 2.2).
 
 | 무엇 | 이더넷 | serial |
 |---|---|---|
@@ -76,7 +76,7 @@ Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적
 | VLAN 확인 | `show vlan brief` · `show interfaces trunk` | `bridge vlan show` |
 | router-on-a-stick | `interface Gi0/0.10` + `encapsulation dot1q 10` | `ip link add link eth1 name eth1.10 type vlan id 10` |
 
-> 주의 — trunk 양쪽의 native VLAN 이 다르면 링크는 UP 인데 그 VLAN 만 통신이 안 됩니다. 벤더가 달라도 증상은 같습니다 (M2 2.5).
+> 주의 — trunk 양쪽의 native VLAN 이 다르면 링크는 UP 인데 그 VLAN 만 통신이 안 됩니다. 벤더가 달라도 증상은 같습니다 (「IP 주소」 2.5).
 
 ## 4. 라우팅
 
@@ -143,15 +143,15 @@ neighbor 조건(area · 서브넷 · MTU · timer · 인증)은 양쪽이 같습
 
 ## 7. ACL · NAT
 
-| 하는 일 | Cisco IOS | nftables (edge) |
+| 하는 일 | Cisco IOS | OPNsense (edge) |
 |---|---|---|
-| 규칙 보기 | `show access-lists` | `nft list ruleset` |
-| 막기 | `access-list 100 deny …` | 규칙 끝에 `drop` |
-| 허용 | `access-list 100 permit …` | 규칙 끝에 `accept` |
-| 인터페이스에 적용 | `ip access-group 100 in` | 규칙에 `iifname` · `oifname` 으로 적습니다 |
-| PAT (NAT overload) | `ip nat inside source list 1 interface Gi0/0 overload` | `snat to {{ public.nat_pool.snat_address }}` |
-| 포트 포워딩 (DNAT) | `ip nat inside source static tcp <사설> 80 <공인> 80` | `dnat to <사설 주소>` |
-| NAT 표 | `show ip nat translations` | `conntrack -L` |
+| 규칙 보기 | `show access-lists` | Firewall → Rules |
+| 막기 | `access-list 100 deny …` | Action 을 Block 으로 |
+| 허용 | `access-list 100 permit …` | Action 을 Pass 로 |
+| 인터페이스에 적용 | `ip access-group 100 in` | 규칙의 Interface 와 Direction |
+| PAT (NAT overload) | `ip nat inside source list 1 interface Gi0/0 overload` | Firewall → NAT → Source NAT |
+| 포트 포워딩 (DNAT) | `ip nat inside source static tcp <사설> 80 <공인> 80` | Firewall → NAT → Destination NAT |
+| NAT 표 | `show ip nat translations` | Firewall → Diagnostics → States |
 
 두 쪽 모두 규칙을 위에서부터 보고, 먼저 맞는 규칙을 적용합니다.
 막는 규칙이 듣지 않으면 그 위에 더 넓은 허용 규칙이 있는지 봅니다.
@@ -167,7 +167,7 @@ IOS 의 ACL 은 끝에 보이지 않는 `deny any` 가 있어서, 허용하지 �
 | 캡처 | SPAN 으로 복사해 분석기에서 봅니다 | `tcpdump -i eth1 -n` |
 
 실장비에서는 보통 한 포트의 트래픽을 다른 포트로 복사해(SPAN) 분석기로 봅니다.
-어느 포트를 볼지 정하는 방법은 M8 과 같습니다.
+어느 포트를 볼지 정하는 방법은 「패킷 분석」과 같습니다.
 
 ## 9. 저장과 되돌리기
 

@@ -308,13 +308,14 @@ def unlocked_modules(username, is_admin=False):
     """코스가 열려 있으면 그 안에서 앞 모듈을 통과할 때마다 다음 모듈이 열린다.
 
     한 번 통과한 모듈은 늘 열려 있다. 관리자는 전부 열려 있다.
+    닫아 둔 분야(catalog.yml 의 closed)는 관리자를 포함해 아무도 열 수 없다.
     """
     done = {m["id"] for m in docs.modules() if module_state(username, m)["complete"]}
     out = {}
     for c in catalog.courses():
         prev = not catalog.missing(c, done)
         for m in c["modules"]:
-            out[m] = is_admin or prev or m in done
+            out[m] = not c["closed"] and (is_admin or prev or m in done)
             prev = prev and m in done
     return out
 

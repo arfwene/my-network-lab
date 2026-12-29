@@ -477,7 +477,7 @@ M0 [퀴즈 ✔ + 검사 ✔] ──열림──> M1 [퀴즈 ? + 검사 ?] ──
 | 스위치 | sw1, sw2 | Ubuntu 24.04 + **Linux Bridge (VLAN filtering)** | `bridge fdb show`, `bridge vlan show` |
 | PC | pc1, pc2 | Ubuntu 24.04 (desktop tools) | `ping`, `traceroute`, `ss`, `tcpdump`, `curl`, `dig` |
 | 서버 | web / ftp / dns | Ubuntu 24.04 + nginx / vsftpd / bind9 | 서비스별 |
-| 경계 | edge (M10) | Ubuntu 24.04 + **nftables/iptables + FRR** | NAT · 방화벽 |
+| 경계 | edge (M10) | **OPNsense** (웹 화면으로 설정) | NAT · 방화벽 |
 
 **선택 근거**
 - Proxmox · AWS 양쪽에서 **동일 이미지 · 동일 설정**으로 동작 → 이식성 목표에 직결

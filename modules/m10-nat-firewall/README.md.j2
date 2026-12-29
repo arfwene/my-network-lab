@@ -2,12 +2,12 @@
 {% set dftp = public.nat_pool.dnat | selectattr('node','equalto','ftp') | first %}
 <!-- 자동 생성. 원본: modules/m10-nat-firewall/README.md.j2  ·  생성: make modules -->
 
-# M10. NAT 와 방화벽 — 사설과 공인의 경계
+# NAT 와 방화벽 — 사설과 공인의 경계
 
 > **소요 시간** {{ meta.duration }} · **랩 단계** `{{ stage }}` · **역량** {{ meta.competencies | join(', ') }}
 
 회사 안에서 쓰는 사설 IP 는 인터넷에서 통하지 않습니다. 밖과 통신하려면 공인 IP 로 바꿔야 하고, 그 일을 **NAT** 가 합니다.
-이번에는 회사와 인터넷 사이에 있는 `edge` 에 NAT 와 방화벽을 설정합니다.
+이번에는 회사와 인터넷 사이에 있는 방화벽 `edge` 를 웹 화면에서 설정합니다. 실제 회사에서도 쓰는 방화벽인 **OPNsense** 입니다.
 
 ## 학습 목표
 
@@ -15,7 +15,7 @@
 {{ loop.index }}. {{ o }}
 {% endfor %}
 
-## 사전 지식 체크 (M2 · M7 · M9 복습)
+## 사전 지식 체크 (「IP 주소」 · 「TCP 와 UDP」 · 「DNS 와 HTTP」 복습)
 
 - 사설 IP 대역 세 개를 말할 수 있나요?
 - 접속이 한참 뒤 `timed out` 으로 끝나면 무엇을 뜻하나요?
@@ -38,8 +38,8 @@
 
 ### 1.1 지금 랩에 있는 장비
 
-**[이 모듈 적용]** 을 누르면 M9 을 마친 상태에 `edge` 와 `inet` 이 연결됩니다.
-주소는 있지만 바깥으로 가는 경로, NAT, 방화벽 규칙은 아직 없습니다.
+**[이 모듈 적용]** 을 누르면 「DNS 와 HTTP」를 마친 상태에 `edge` 와 `inet` 이 연결됩니다.
+`edge` 의 주소와 경로는 미리 넣어 두었습니다. 방화벽 규칙과 NAT 는 비어 있어서, 지금은 아무것도 통과하지 못합니다.
 
 ```mermaid
 {{ topology }}
@@ -48,8 +48,8 @@
 | 장비 | 역할 | 주소 |
 |---|---|---|
 | `r4` `{{ port.r4.edge }}` | 사내망의 끝 | `{{ p2p['r4-edge'].addresses.r4 }}` |
-| `edge` `{{ port.edge.r4 }}` | 경계의 안쪽 (inside) | `{{ p2p['r4-edge'].addresses.edge }}` |
-| `edge` `{{ port.edge.inet }}` | 경계의 바깥쪽 (outside) | `{{ public.transit.addresses.edge }}` |
+| `edge` `{{ port.edge.r4 }}` | 방화벽의 안쪽. 화면에는 `INSIDE` 로 나옵니다 | `{{ p2p['r4-edge'].addresses.edge }}` |
+| `edge` `{{ port.edge.inet }}` | 방화벽의 바깥쪽. 화면에는 `OUTSIDE` 로 나옵니다 | `{{ public.transit.addresses.edge }}` |
 | `inet` `eth1` | ISP 라우터 역할 | `{{ public.transit.addresses.inet }}` |
 | `inet` `lo0` | 인터넷의 웹사이트 역할 | `{{ public.external_site.inet_loopback }}` |
 
@@ -78,10 +78,12 @@ cases:
 
 | 순서 | 할 일 | 달라지는 것 |
 |---|---|---|
-| ① | 바깥으로 가는 경로를 만듭니다 | 사내 패킷이 `inet` 까지 갑니다 |
-| ② | 방화벽 규칙을 넣습니다 | 허용한 방향만 통과합니다 |
+| ① | 바깥으로 가는 경로를 만듭니다 | 사내 패킷이 방화벽까지 갑니다 |
+| ② | 안에서 밖으로 나가는 규칙을 넣습니다 | 사내 패킷이 방화벽을 통과합니다 |
 | ③ | PAT 를 설정합니다 | 사내 PC 가 인터넷과 통신합니다 |
 | ④ | 두 서버를 공개합니다 | 인터넷에서 웹과 FTP 에 접속합니다 |
+
+단계마다 방화벽의 로그를 열어, 통과한 통신과 막힌 통신을 확인합니다.
 
 ### 1.3 쓸 값
 
@@ -260,7 +262,7 @@ rows:
 | invalid | 어느 연결에도 맞지 않는 패킷 | 버립니다 |
 
 방화벽이 연결의 한쪽 방향만 보면 나머지를 invalid 로 판단해 끊을 수 있습니다.
-가는 길과 오는 길이 다른 asymmetric routing(M4)에서 한쪽 경로에만 방화벽이 있을 때 생깁니다.
+가는 길과 오는 길이 다른 asymmetric routing(「OSPF」)에서 한쪽 경로에만 방화벽이 있을 때 생깁니다.
 
 라우터의 일반 ACL 은 연결을 기억하지 않는 **stateless** 방식입니다. 패킷을 하나씩 따로 판단하므로 응답도 직접 허용해야 합니다.
 
@@ -291,20 +293,21 @@ cases:
 
 어느 규칙에도 맞지 않으면 버립니다. 목록 끝에 보이지 않는 `deny any` 가 있다고 해서 **implicit deny** 라고 합니다.
 
-#### 방향 — 어느 인터페이스로 들어와 어디로 나가는가
+#### 방향 — 어느 인터페이스로 들어오는가
 
 ```labdiagram
 kind: path
 nodes: [사내, edge, inet]
 cases:
-  - title: "in {{ port.edge.r4 }} → out {{ port.edge.inet }}"
+  - title: "INSIDE 의 규칙이 판단합니다"
     hops:
-      - { from: 사내, to: inet, label: "안 → 밖" }
-  - title: "in {{ port.edge.inet }} → out {{ port.edge.r4 }}"
+      - { from: 사내, to: inet, label: "INSIDE 로 들어옴" }
+  - title: "OUTSIDE 의 규칙이 판단합니다"
     hops:
-      - { from: inet, to: 사내, label: "밖 → 안" }
+      - { from: inet, to: 사내, label: "OUTSIDE 로 들어옴" }
 ```
 
+OPNsense 는 패킷이 **처음 들어온 인터페이스**의 규칙으로 판단합니다. 안에서 밖으로 나가는 통신은 `INSIDE` 에, 밖에서 안으로 들어오는 통신은 `OUTSIDE` 에 규칙을 씁니다.
 Cisco 라우터에서는 인터페이스마다 들어오는 쪽(`in`)과 나가는 쪽(`out`)에 ACL 을 하나씩 적용합니다.
 
 #### Standard 와 Extended
@@ -352,11 +355,11 @@ cases:
 ```
 
 NAT 만 쓸 때 밖에서 못 들어오는 것은 NAT 테이블에 맞는 줄이 없어서 생기는 부수 효과입니다.
-IPv6 는 보통 NAT 없이 공인 주소를 쓰지만(M6), 방화벽으로 똑같이 막을 수 있습니다.
+IPv6 는 보통 NAT 없이 공인 주소를 쓰지만(「IPv6」), 방화벽으로 똑같이 막을 수 있습니다.
 
 ### 2.5 FTP 가 NAT 에서 실패하는 이유
 
-FTP 는 접속할 주소를 패킷의 내용(payload)에 넣어 보냅니다 (M9). NAT 는 보통 헤더의 주소만 바꿉니다.
+FTP 는 접속할 주소를 패킷의 내용(payload)에 넣어 보냅니다 (「DNS 와 HTTP」). NAT 는 보통 헤더의 주소만 바꿉니다.
 
 ```labdiagram
 kind: nest
@@ -386,14 +389,14 @@ cases:
     tone: ok
 ```
 
-M9 에서 넣은 `pasv_address` 가 공인 주소를 알려 주게 하는 설정입니다.
+「DNS 와 HTTP」에서 넣은 `pasv_address` 가 공인 주소를 알려 주게 하는 설정입니다.
 데이터 포트 범위 `{{ services.ftp.passive_range }}` 도 NAT 와 방화벽 규칙에 함께 넣어야 합니다.
 
 FTP 내용의 주소까지 고쳐 주는 ALG(Application Layer Gateway) 기능을 가진 장비도 있습니다. 암호화된 FTPS 에서는 쓸 수 없습니다.
 
 ### 2.6 경계에서 접속이 안 되는 네 가지 경우
 
-M7 의 2.6 에서 본 방법을 `edge` 에 적용합니다. 걸린 시간과 메시지로 어디서 멈췄는지 압니다.
+「TCP 와 UDP」의 2.6 에서 본 방법을 `edge` 에 적용합니다. 걸린 시간과 메시지로 어디서 멈췄는지 압니다.
 
 ```labdiagram
 kind: path
@@ -441,10 +444,10 @@ cases:
 
 | 해결 방법 | 내용 | 단점 |
 |---|---|---|
-| Split DNS | 사내 DNS 가 같은 이름에 사설 IP 를 알려 줍니다 (M9) | DNS 를 안팎으로 따로 관리합니다 |
+| Split DNS | 사내 DNS 가 같은 이름에 사설 IP 를 알려 줍니다 (「DNS 와 HTTP」) | DNS 를 안팎으로 따로 관리합니다 |
 | Hairpin NAT | `edge` 가 출발지도 자기 주소로 바꿔 응답을 돌아오게 합니다 | 서버 로그에 실제 접속자가 남지 않습니다 |
 
-이 랩의 `edge` 는 안에서 들어와 다시 안으로 나가는 통신을 허용하지 않습니다. 그래서 `pc1` 에서 공인 주소로 접속하면 `timed out` 이 나옵니다.
+이 랩에는 두 방법을 모두 넣지 않았습니다. 그래서 `pc1` 에서 공인 주소로 접속하면 `timed out` 이 나옵니다.
 
 ---
 
@@ -452,13 +455,20 @@ cases:
 
 ### 3.0 준비
 
-터미널을 네 개 엽니다 — `pc1` `r4` `edge` `inet`. `r1` 은 확인할 때 잠깐 씁니다.
+터미널을 세 개 엽니다 — `pc1` `r4` `inet`. `r1` 은 확인할 때 잠깐 씁니다.
 
-`edge` 의 방화벽과 NAT 규칙은 파일 하나에 적어 적용합니다. 단계마다 **전체를 새로 쓰는** 블록을 드리니 통째로 복사해 붙이면 됩니다.
-문법은 외우지 않아도 됩니다. 각 줄이 어떤 통신을 허용하고 어떤 주소를 바꾸는지만 보세요.
-잘못 붙였으면 그 단계의 블록을 다시 붙입니다.
+`edge` 는 웹 화면에서 설정합니다. [내 랩] 의 **[방화벽 화면 열기]** 를 누르면 새 탭에 열립니다. 로그인은 콘솔이 대신 합니다.
 
-> 주의 — `iifname "{{ mgmt_if }}" accept` 줄을 지우면 지금 쓰는 SSH 도 끊깁니다. 블록을 그대로 붙여 주세요.
+![방화벽의 Rules 화면](/static/doc/fw-screen.png)
+
+| 번호 | 무엇 |
+|---|---|
+| ① | 메뉴. 이 모듈에서는 Firewall 아래의 `Rules` · `NAT` · `Log Files` 를 씁니다 |
+| ② | 규칙 목록. 지금은 방화벽이 스스로 만든 규칙만 있습니다 |
+| ③ | 규칙을 추가하는 버튼 |
+| ④ | 저장한 규칙을 실제로 적용하는 버튼 |
+
+> 주의 — 규칙은 **Save** 로 저장하고 **Apply** 를 눌러야 적용됩니다. Apply 를 빠뜨리면 목록에는 보이는데 동작하지 않습니다.
 
 ### 3.1 시작 상태 확인하기
 
@@ -467,7 +477,7 @@ cases:
 curl -sS -m 5 http://{{ public.external_site.inet_loopback }}/
 ```
 
-실패합니다. `edge` 에 막는 규칙이 없는데도 안 됩니다. 바깥으로 가는 경로가 없기 때문입니다.
+바로 실패합니다. 사내 라우터에 바깥으로 가는 경로가 없습니다.
 
 ```
 # r1 - vtysh
@@ -478,7 +488,7 @@ r1# show ip route 0.0.0.0/0
 
 ### 3.2 1단계 — 바깥으로 가는 경로 만들기 (할 일 ①)
 
-세 장비에 경로를 넣습니다. 나머지 사내 라우터는 OSPF 로 배웁니다.
+`r4` 와 `inet` 에 경로를 넣습니다. 나머지 사내 라우터는 OSPF 로 배웁니다.
 
 ```labdiagram
 kind: path
@@ -487,12 +497,12 @@ cases:
   - title: "나가는 경로"
     hops:
       - { from: r4, to: edge, label: "default" }
-      - { from: edge, to: inet, label: "default" }
+      - { from: edge, to: inet, label: "미리 넣어 둠" }
       - { from: r4, to: r1, label: "OSPF", tone: ok }
   - title: "들어오는 경로"
     hops:
       - { from: inet, to: edge, label: "공인 대역" }
-      - { from: edge, to: r4, label: "사내 대역" }
+      - { from: edge, to: r4, label: "미리 넣어 둠" }
 ```
 
 **`r4`** — default route 를 `edge` 로 두고 OSPF 로 사내에 알립니다.
@@ -504,16 +514,6 @@ r4(config)# ip route 0.0.0.0/0 {{ p2p['r4-edge'].addresses.edge }}
 r4(config)# router ospf
 r4(config-router)# default-information originate
 r4(config-router)# end
-```
-
-**`edge`** — 바깥은 `inet` 으로, 사내 대역은 `r4` 로 보냅니다.
-
-```
-# edge - vtysh
-edge# configure terminal
-edge(config)# ip route 0.0.0.0/0 {{ public.transit.addresses.inet }}
-edge(config)# ip route {{ lab_block }} {{ p2p['r4-edge'].addresses.r4 }}
-edge(config)# end
 ```
 
 **`inet`** — ISP 가 우리 공인 대역을 `edge` 로 보내게 합니다. 이 장비에는 `vtysh` 가 없어 리눅스 명령으로 넣습니다.
@@ -533,19 +533,64 @@ r1# show ip route 0.0.0.0/0
 ```
 Routing entry for 0.0.0.0/0
   Known via "ospf", distance 110, metric 10, best
-  Last update 00:00:16 ago
+  Last update 00:00:05 ago
   * {{ p2p['r1-r2'].addresses.r2 }}, via {{ port.r1.r2 }}, weight 1
 ```
 
-#### 어디까지 가는지 봅니다
+> 주의 — `inet` 에 사내 대역(`{{ lab_block }}`)으로 가는 경로는 넣지 않습니다. 실제 ISP 에도 고객의 사설 대역 경로는 없습니다.
+
+### 3.3 2단계 — 막힌 기록을 보고 규칙 넣기 (할 일 ②)
+
+#### 로그에서 막힌 통신 찾기
+
+방화벽 화면에서 `Firewall` → `Log Files` → `Live View` 를 엽니다. 지나가는 통신이 실시간으로 쌓입니다.
+
+위쪽 검색 칸(`Quick search`)에 `{{ public.external_site.inet_loopback }}` 을 적어 우리가 볼 것만 남깁니다. 그대로 두고 `pc1` 에서 접속합니다.
 
 ```bash
 # pc1
-traceroute -n -m 8 {{ public.external_site.inet_loopback }}
+curl -sS -m 5 http://{{ public.external_site.inet_loopback }}/
 ```
 
-`edge` 의 주소 `{{ p2p['r4-edge'].addresses.edge }}` 까지 나오고 그다음 줄은 `* * *` 입니다.
-패킷은 `inet` 까지 가지만 응답이 돌아오지 못합니다.
+이번에는 5초를 기다리다 `Connection timed out` 으로 끝납니다. 그동안 로그에는 빨간 줄이 쌓입니다.
+
+![규칙이 없을 때의 로그. 모두 block 입니다](/static/doc/fw-log-block.png)
+
+| 열 | 읽는 법 |
+|---|---|
+| `Interface` · `In` | `INSIDE` 로 **들어온** 패킷입니다 |
+| `Source` · `Destination` | `pc1` 이 바깥 웹사이트의 80번으로 보냈습니다 |
+| `Action` | `block`. 버렸습니다 |
+| `Label` | 이 판단을 내린 규칙의 이름. `Default deny` 가 2.3 의 implicit deny 입니다 |
+
+경로를 만든 덕분에 패킷은 `edge` 까지 왔습니다. 허용하는 규칙이 없어서 여기서 버려집니다.
+
+#### 안에서 밖으로 나가는 규칙 추가하기
+
+`Firewall` → `Rules` 에서 추가 버튼(③)을 누릅니다. **표시한 칸만** 바꾸고 나머지는 그대로 둡니다.
+
+![안에서 밖으로 나가는 규칙](/static/doc/fw-rule-out.png)
+
+| 칸 | 넣을 값 | 뜻 |
+|---|---|---|
+| Description | `사내에서 밖으로` | 규칙의 이름. 로그의 `Label` 에 나옵니다 |
+| Interface | `INSIDE` | 이쪽으로 들어오는 패킷에 적용합니다 |
+| Source | `Single host or Network` 를 고르고 `{{ lab_block }}` | 출발지가 사내인 것만 |
+| Log | 체크 | 통과한 것도 로그에 남깁니다 |
+
+**Save** 를 누르고, 목록으로 돌아오면 **Apply** 를 누릅니다.
+
+응답을 허용하는 규칙은 만들지 않습니다. 방화벽이 연결을 기억해 두었다가 통과시킵니다 (2.2).
+
+### 3.4 규칙이 동작하는지 로그로 보기
+
+`Live View` 를 다시 열어 검색 칸에 `{{ public.external_site.inet_loopback }}` 을 적고, `pc1` 에서 3.3 의 `curl` 을 한 번 더 칩니다.
+
+![규칙을 넣은 뒤의 로그. pass 로 바뀌었습니다](/static/doc/fw-log-pass.png)
+
+아래 줄이 먼저 일어난 일입니다. `INSIDE` 로 들어올 때 방금 만든 규칙 이름과 함께 `pass` 가 찍혔고, 이어서 `OUTSIDE` 로 나갔습니다.
+
+그런데 `curl` 은 여전히 `Connection timed out` 입니다. 위쪽 줄의 `Source` 를 보세요. 사설 주소 `{{ ip.pc1 }}` 그대로 인터넷에 나갔습니다.
 
 ```labdiagram
 kind: path
@@ -558,141 +603,24 @@ cases:
     tone: warn
 ```
 
-사설 IP 가 인터넷에서 통하지 않는다는 것이 이 뜻입니다. 3.5 에서 출발지를 공인 주소로 바꿔 해결합니다.
-
-> 주의 — `inet` 에 사내 대역(`{{ lab_block }}`)으로 가는 경로는 넣지 않습니다. 실제 ISP 에도 고객의 사설 대역 경로는 없습니다.
-
-### 3.3 2단계 — 방화벽 규칙 넣기 (할 일 ②)
-
-규칙 목록은 둘입니다. `edge` 가 목적지인 패킷은 `input`, `edge` 를 지나가는 패킷은 `forward` 에서 판단합니다.
-
-```labdiagram
-kind: path
-nodes: [사내, edge, inet]
-cases:
-  - title: "input — edge 자신에게 오는 것"
-    hops:
-      - { from: 사내, to: edge, label: "허용" }
-      - { from: inet, to: edge, label: "ping 만 허용" }
-  - title: "forward — edge 를 지나가는 것"
-    hops:
-      - { from: 사내, to: inet, label: "허용", tone: ok }
-      - { from: inet, stop: edge, label: "새 연결" }
-```
-
-```bash
-# edge - linux
-sudo tee /etc/nftables.conf > /dev/null <<'EOF'
-flush ruleset
-
-table inet filter {
-    chain input {
-        type filter hook input priority 0; policy drop;
-        iif lo accept
-        ct state established,related accept
-        ct state invalid drop
-        iifname "{{ mgmt_if }}" accept
-        iifname "{{ port.edge.r4 }}" accept
-        iifname "{{ port.edge.inet }}" icmp type echo-request limit rate 5/second accept
-    }
-
-    chain forward {
-        type filter hook forward priority 0; policy drop;
-        ct state established,related accept
-        ct state invalid drop
-        iifname "{{ port.edge.r4 }}" oifname "{{ port.edge.inet }}" accept
-        limit rate 5/second log prefix "[edge-drop] "
-    }
-}
-EOF
-```
-
-| 줄 | 하는 일 |
-|---|---|
-| `policy drop` | 어느 줄에도 맞지 않으면 버립니다 (implicit deny) |
-| `ct state established,related accept` | 기억한 연결의 응답을 허용합니다 (2.2) |
-| `ct state invalid drop` | 어느 연결에도 맞지 않는 패킷을 버립니다 |
-| `iifname "{{ port.edge.r4 }}" oifname "{{ port.edge.inet }}" accept` | 안에서 밖으로 나가는 것을 허용합니다 |
-| `iifname "{{ port.edge.inet }}" icmp … accept` | 바깥에서 `edge` 로 오는 ping 만 허용합니다 |
-| `log prefix …` | 버리기 전에 기록합니다 |
-
-밖에서 안으로 들어오는 것을 허용하는 줄은 아직 없습니다. 규칙을 적용합니다. 아무 말이 없으면 성공입니다.
-
-```bash
-# edge - linux
-sudo nft -c -f /etc/nftables.conf && sudo nft -f /etc/nftables.conf
-```
-
-### 3.4 방화벽이 동작하는지 보기
-
-바깥에서 `edge` 로 ping 을 보내고, 공개할 웹 주소로도 접속해 봅니다.
-
-```bash
-# inet
-ping -c 2 {{ public.transit.addresses.edge }}
-curl -sS -m 5 http://{{ dweb.public }}/
-```
-
-`ping` 은 됩니다. `curl` 은 5초를 기다리다 이렇게 끝납니다.
-
-```
-curl: (28) Connection timed out after 5001 milliseconds
-```
-
-허용 규칙이 없어 버려진 것입니다. 바로 거부되지 않고 시간이 걸리는 것이 방화벽 DROP 의 모습입니다 (2.6).
-`pc1` 에서 바깥으로 나가는 접속도 아직 안 됩니다. 방화벽은 통과하지만 응답이 돌아오지 못합니다.
+사설 IP 가 인터넷에서 통하지 않는다는 것이 이 뜻입니다. 출발지를 공인 주소로 바꿔야 응답이 돌아옵니다.
 
 ### 3.5 3단계 — PAT 설정하기 (할 일 ③)
 
-사내에서 바깥으로 나가는 패킷의 출발지를 `{{ public.nat_pool.snat_address }}` 로 바꿉니다. 맨 아래 `table ip nat` 이 새로 더한 부분입니다.
+`Firewall` → `NAT` → `Source NAT` 에서 추가 버튼을 누릅니다.
 
-```bash
-# edge - linux
-sudo tee /etc/nftables.conf > /dev/null <<'EOF'
-flush ruleset
+![Source NAT 규칙](/static/doc/fw-snat.png)
 
-table inet filter {
-    chain input {
-        type filter hook input priority 0; policy drop;
-        iif lo accept
-        ct state established,related accept
-        ct state invalid drop
-        iifname "{{ mgmt_if }}" accept
-        iifname "{{ port.edge.r4 }}" accept
-        iifname "{{ port.edge.inet }}" icmp type echo-request limit rate 5/second accept
-    }
-
-    chain forward {
-        type filter hook forward priority 0; policy drop;
-        ct state established,related accept
-        ct state invalid drop
-        iifname "{{ port.edge.r4 }}" oifname "{{ port.edge.inet }}" accept
-        limit rate 5/second log prefix "[edge-drop] "
-    }
-}
-
-# --- 이번 단계에서 더한 부분 ---
-table ip nat {
-    chain postrouting {
-        type nat hook postrouting priority 100;
-        ip saddr {{ lab_block }} oifname "{{ port.edge.inet }}" snat to {{ public.nat_pool.snat_address }}
-    }
-}
-EOF
-```
-
-```bash
-# edge - linux
-sudo nft -c -f /etc/nftables.conf && sudo nft -f /etc/nftables.conf
-```
-
-| 부분 | 하는 일 | Cisco IOS 라면 |
+| 칸 | 넣을 값 | 뜻 |
 |---|---|---|
-| `ip saddr {{ lab_block }}` | 출발지가 사내인 패킷을 | `access-list 1 permit …` |
-| `oifname "{{ port.edge.inet }}"` | 바깥쪽으로 나갈 때 | `ip nat outside` 인터페이스 |
-| `snat to {{ public.nat_pool.snat_address }}` | 이 주소로 바꿉니다 | `ip nat inside source list 1 …` `overload` |
+| Description | `사내에서 밖으로` | 이름 |
+| Interface | `OUTSIDE` | 바깥쪽으로 나갈 때 바꿉니다 |
+| Source Address | `Single host or Network` 를 고르고 `{{ lab_block }}` | 출발지가 사내인 패킷을 |
+| Translate Source IP | `Single host or Network` 를 고르고 `{{ public.nat_pool.snat_address }}` | 이 공인 주소로 바꿉니다 |
 
-`pc1` 에서 접속합니다.
+> 주의 — Interface 에는 처음에 `MGMT` 가 골라져 있습니다. `OUTSIDE` 로 바꿨는지 확인하세요.
+
+**Save** 와 **Apply** 를 누르고 `pc1` 에서 접속합니다.
 
 ```bash
 # pc1
@@ -703,82 +631,117 @@ curl -sS -m 5 -o /dev/null -w '%{http_code}\n' http://{{ public.external_site.in
 200
 ```
 
-이제 응답이 돌아옵니다. `inet` 에게는 `{{ public.nat_pool.snat_address }}` 에서 온 요청으로 보이기 때문입니다.
+응답이 돌아왔습니다. `Live View` 에서 같은 주소로 찾아봅니다.
+
+![Source NAT 를 넣은 뒤의 로그](/static/doc/fw-log-snat.png)
+
+`INSIDE` 로 들어올 때의 출발지는 `{{ ip.pc1 }}` 인데 `OUTSIDE` 로 나갈 때는 `{{ public.nat_pool.snat_address }}` 입니다.
+콜론 뒤의 포트 번호도 함께 바뀝니다. 여러 PC 가 공인 주소 하나를 나눠 쓰는 PAT 입니다 (2.1).
+
+Cisco IOS 에서는 `ip nat inside source list 1 interface <바깥쪽> overload` 가 같은 일을 합니다.
 
 ### 3.6 4단계 — 웹과 FTP 서버 공개하기 (할 일 ④)
 
-서버를 공개하려면 두 가지가 필요합니다. 목적지를 바꾸는 DNAT 와, 통과시키는 방화벽 규칙입니다.
-`edge` 는 패킷을 이 순서로 처리합니다.
+서버를 공개하려면 두 가지가 필요합니다. 목적지를 바꾸는 **Destination NAT** 와, 통과시키는 방화벽 규칙입니다.
+바깥에서 들어온 패킷은 이 순서로 처리됩니다.
 
 ```labdiagram
 kind: flow
-title: edge 가 패킷을 처리하는 순서
+title: edge 가 바깥에서 온 패킷을 처리하는 순서
 rows:
-  - [ { shape: start, title: "패킷 도착" } ]
-  - [ { title: "① prerouting", lines: ["목적지를 바꿉니다 (DNAT)"], tone: ok } ]
-  - [ { title: "② forward", lines: ["통과시킬지 판단합니다"], tone: ok } ]
-  - [ { title: "③ postrouting", lines: ["출발지를 바꿉니다 (SNAT)"] } ]
-  - [ { shape: end, title: "나갑니다" } ]
+  - [ { shape: start, title: "OUTSIDE 로 도착", lines: ["목적지 {{ dweb.public }}"] } ]
+  - [ { title: "① Destination NAT", lines: ["목적지를 {{ dweb.private }} 로"], tone: ok } ]
+  - [ { title: "② Rules", lines: ["통과시킬지 판단합니다"], tone: ok } ]
+  - [ { shape: end, title: "INSIDE 로 나갑니다" } ]
 ```
 
-`forward` 가 볼 때는 목적지가 이미 사설 주소입니다. 그래서 방화벽 규칙에는 **사설 주소**를 적습니다.
-새로 더한 부분은 두 군데이고, 이것이 최종 파일입니다.
+#### web 의 목적지 바꾸기
+
+`Firewall` → `NAT` → `Destination NAT` 에서 추가 버튼을 누릅니다.
+
+![web 의 Destination NAT 규칙](/static/doc/fw-dnat-web.png)
+
+| 칸 | 넣을 값 |
+|---|---|
+| Description | `web 공개` |
+| Interface | `OUTSIDE` |
+| Version | `IPv4` |
+| Protocol | `TCP` |
+| Destination Address | `Single host or Network` 를 고르고 `{{ dweb.public }}` |
+| Destination Port | `WEB_PORTS` |
+| Redirect Target IP | `Single host or Network` 를 고르고 `{{ dweb.private }}` |
+
+`WEB_PORTS` 는 {{ dweb.ports | map('string') | join('번과 ') }}번 포트를 묶어 둔 이름(alias)입니다. 랩에 미리 만들어 두었습니다.
+
+**Save** 와 **Apply** 를 누르고 바깥에서 접속합니다.
 
 ```bash
-# edge - linux
-sudo tee /etc/nftables.conf > /dev/null <<'EOF'
-flush ruleset
-
-table inet filter {
-    chain input {
-        type filter hook input priority 0; policy drop;
-        iif lo accept
-        ct state established,related accept
-        ct state invalid drop
-        iifname "{{ mgmt_if }}" accept
-        iifname "{{ port.edge.r4 }}" accept
-        iifname "{{ port.edge.inet }}" icmp type echo-request limit rate 5/second accept
-    }
-
-    chain forward {
-        type filter hook forward priority 0; policy drop;
-        ct state established,related accept
-        ct state invalid drop
-        iifname "{{ port.edge.r4 }}" oifname "{{ port.edge.inet }}" accept
-        # --- 이번 단계에서 더한 부분 ---
-        iifname "{{ port.edge.inet }}" oifname "{{ port.edge.r4 }}" ip daddr {{ dweb.private }} tcp dport { {{ dweb.ports | map('string') | join(', ') }} } accept
-        iifname "{{ port.edge.inet }}" oifname "{{ port.edge.r4 }}" ip daddr {{ dftp.private }} tcp dport { {{ dftp.ports | map('string') | join(', ') }} } accept
-        # --- 여기까지 ---
-        limit rate 5/second log prefix "[edge-drop] "
-    }
-}
-
-table ip nat {
-    # --- 이번 단계에서 더한 부분 ---
-    chain prerouting {
-        type nat hook prerouting priority -100;
-        ip daddr {{ dweb.public }} tcp dport { {{ dweb.ports | map('string') | join(', ') }} } dnat to {{ dweb.private }}
-        ip daddr {{ dftp.public }} tcp dport { {{ dftp.ports | map('string') | join(', ') }} } dnat to {{ dftp.private }}
-    }
-    # --- 여기까지 ---
-
-    chain postrouting {
-        type nat hook postrouting priority 100;
-        ip saddr {{ lab_block }} oifname "{{ port.edge.inet }}" snat to {{ public.nat_pool.snat_address }}
-    }
-}
-EOF
+# inet
+curl -sS -m 5 http://{{ dweb.public }}/
 ```
+
+`Connection timed out` 입니다. `Live View` 의 검색 칸에 `{{ dweb.private }}` 을 적어 봅니다.
+
+![허용 규칙이 없을 때의 로그](/static/doc/fw-log-web-block.png)
+
+`Destination` 이 이미 사설 주소 `{{ dweb.private }}` 입니다. 목적지는 바뀌었는데 허용하는 규칙이 없어 막혔습니다.
+규칙이 판단할 때는 주소가 바뀐 뒤이므로 규칙에도 **사설 주소**를 적습니다.
+
+#### web 을 허용하는 규칙 추가하기
+
+`Firewall` → `Rules` 에서 추가 버튼을 누릅니다.
+
+![web 을 허용하는 규칙](/static/doc/fw-rule-web.png)
+
+| 칸 | 넣을 값 |
+|---|---|
+| Description | `web 공개` |
+| Interface | `OUTSIDE` |
+| Protocol | `TCP` |
+| Destination | `Single host or Network` 를 고르고 `{{ dweb.private }}` |
+| Destination Port | `WEB_PORTS` |
+| Log | 체크 |
+
+Source 는 `any` 로 둡니다. 누가 접속할지 미리 알 수 없는 공개 서버이기 때문입니다. **Save** 와 **Apply** 를 누르고 다시 접속합니다.
 
 ```bash
-# edge - linux
-sudo nft -c -f /etc/nftables.conf && sudo nft -f /etc/nftables.conf
+# inet
+curl -sS -m 5 -o /dev/null -w '%{http_code}\n' http://{{ dweb.public }}/
 ```
 
-FTP 줄에는 제어 채널 21번과 데이터 채널의 포트 범위 `{{ services.ftp.passive_range }}` 가 함께 들어 있습니다.
-Cisco IOS 에서는 `ip nat inside source static tcp <사설> 80 <공인> 80` 이 이 DNAT 와 같은 일을 합니다.
+```
+200
+```
 
-#### 바깥에서 접속해 봅니다
+![web 을 공개한 뒤의 로그](/static/doc/fw-log-web-pass.png)
+
+#### ftp 도 같은 방법으로 공개하기
+
+web 과 똑같이 두 화면에 하나씩 추가합니다. 달라지는 값만 적었습니다.
+
+| 화면 | 칸 | 넣을 값 |
+|---|---|---|
+| Destination NAT | Description | `ftp 공개` |
+| | Destination Address | `{{ dftp.public }}` |
+| | Destination Port | `FTP_PORTS` |
+| | Redirect Target IP | `{{ dftp.private }}` |
+| Rules | Description | `ftp 공개` |
+| | Destination | `{{ dftp.private }}` |
+| | Destination Port | `FTP_PORTS` |
+
+`FTP_PORTS` 에는 제어 채널 21번과 데이터 채널의 포트 범위 `{{ services.ftp.passive_range }}` 가 함께 들어 있습니다 (2.5).
+두 화면에서 모두 **Apply** 를 눌렀는지 확인하고 파일을 받아 봅니다.
+
+```bash
+# inet
+curl -sS -m 10 -u {{ services.ftp.test_user }}:{{ services.ftp.test_password }} ftp://{{ dftp.public }}/hello.txt
+```
+
+```
+my-network-lab FTP test file
+```
+
+#### 열지 않은 포트로 접속해 보기
 
 ```labdiagram
 kind: path
@@ -797,23 +760,10 @@ cases:
 
 ```bash
 # inet
-curl -sS -m 5 -o /dev/null -w '%{http_code}\n' http://{{ dweb.public }}/
-curl -sS -m 10 -u {{ services.ftp.test_user }}:{{ services.ftp.test_password }} ftp://{{ dftp.public }}/hello.txt
-```
-
-```
-200
-my-network-lab FTP test file
-```
-
-공개하지 않은 22번으로도 연결해 봅니다.
-
-```bash
-# inet
 curl -sS -m 5 http://{{ dweb.public }}:22/
 ```
 
-3.4 와 같은 `Connection timed out` 이 나옵니다. 방화벽이 버린 것이므로 정상입니다.
+`Connection timed out` 이 나옵니다. 22번은 열지 않았으므로 방화벽이 버렸습니다. 정상입니다.
 
 ---
 
@@ -834,56 +784,39 @@ curl -sS -m 10 -u {{ services.ftp.test_user }}:{{ services.ftp.test_password }} 
 
 `200` · `200` · `my-network-lab FTP test file` 이 나오면 정상입니다.
 
-결과가 다르면 이 순서로 봅니다.
+결과가 다르면 `Live View` 부터 봅니다. 접속하는 주소로 찾으면 어디서 멈췄는지 나옵니다.
 
 ```labdiagram
 kind: flow
 title: 결과가 다를 때
 rows:
-  - [ { shape: decision, title: "r1 에 default route 가 있나" } ]
-  - [ { label: 아니오, title: "경로 문제", lines: ["3.2 의 r4 · edge"] },
-      { label: 예, title: "규칙 문제", lines: ["3.6 의 블록을", "다시 붙이고 적용"] } ]
+  - [ { shape: decision, title: "로그에 줄이 나오나" } ]
+  - [ { label: 안 나옴, title: "경로 문제", lines: ["edge 까지 오지 못함", "3.2 를 봅니다"] },
+      { label: block, title: "규칙 문제", lines: ["Rules 의 값과", "Apply 를 봅니다"] },
+      { label: pass, title: "NAT 문제", lines: ["출발지 · 목적지가", "바뀌었는지 봅니다"] } ]
 ```
 
 ---
 
 ## 5. 더 살펴보기
 
-설정은 바꾸지 않습니다. `edge` 터미널을 하나 더 엽니다. 캡처는 그대로 붙여 넣고 끝낼 때 `Ctrl`+`C` 를 누릅니다.
+설정은 바꾸지 않습니다.
 
-### 5.1 출발지가 바뀌는 모습 보기
+### 5.1 NAT 테이블 보기
 
-`edge` 의 안쪽과 바깥쪽을 동시에 캡처합니다.
-
-```bash
-# edge - linux — 창 1. 안쪽(사설)
-sudo tcpdump -i {{ port.edge.r4 }} -nn 'host {{ public.external_site.inet_loopback }}'
-```
-
-```bash
-# edge - linux — 창 2. 바깥쪽(공인)
-sudo tcpdump -i {{ port.edge.inet }} -nn 'host {{ public.external_site.inet_loopback }}'
-```
+방화벽이 기억하고 있는 연결을 봅니다. `pc1` 에서 한 번 접속합니다.
 
 ```bash
 # pc1
 curl -sS -o /dev/null -w '%{http_code}\n' http://{{ public.external_site.inet_loopback }}/
 ```
 
-창 1 의 첫 줄입니다.
+방화벽 화면에서 `Firewall` → `Diagnostics` → `States` 를 열고 검색 칸에 `{{ public.external_site.inet_loopback }}` 을 적습니다. 연결은 몇 분 뒤 목록에서 사라집니다.
 
-```
-{{ ip.pc1 }}.41000 > {{ public.external_site.inet_loopback }}.80: Flags [S]
-```
+![States 화면. 연결 하나가 두 줄로 나옵니다](/static/doc/fw-states.png)
 
-창 2 의 첫 줄입니다.
-
-```
-{{ public.nat_pool.snat_address }}.41000 > {{ public.external_site.inet_loopback }}.80: Flags [S]
-```
-
-같은 패킷인데 출발지가 inside local 에서 inside global 로 바뀌었습니다.
-포트는 다른 PC 와 겹치지 않으면 그대로 둡니다. 겹칠 때만 바꿉니다 (2.1).
+연결 하나가 두 줄입니다. 윗줄은 `INSIDE` 로 들어올 때, 아랫줄은 `OUTSIDE` 로 나갈 때의 모습입니다.
+아랫줄의 `Source` 가 바뀐 공인 주소(inside global)이고 `Nat` 열이 원래 주소(inside local)입니다 (2.1). 응답이 오면 이 표를 보고 되돌립니다.
 
 ### 5.2 사설 주소로는 들어올 수 없습니다
 
@@ -896,7 +829,7 @@ ping -c 2 {{ ip.web }}
 ```
 
 경로 목록에 사내 대역(`{{ lab_block }}`)이 없고, `ping` 은 바로 `Network is unreachable` 로 끝납니다.
-`edge` 의 방화벽까지 가기도 전에 보낼 경로가 없는 것입니다 (2.4).
+보낼 경로가 없어 `edge` 까지 가지도 못합니다 (2.4).
 
 ### 5.3 FTP 가 알려 주는 주소 보기
 
@@ -910,10 +843,10 @@ curl -v --disable-epsv -u {{ services.ftp.test_user }}:{{ services.ftp.test_pass
 이 줄을 찾습니다. 뒤의 두 숫자(포트)는 할 때마다 다릅니다.
 
 ```
-227 Entering Passive Mode ({{ dftp.public.replace('.', ',') }},195,80).
+227 Entering Passive Mode ({{ dftp.public.replace('.', ',') }},195,133).
 ```
 
-서버의 실제 주소는 `{{ dftp.private }}` 인데 공인 주소를 알려 줍니다. M9 에서 넣은 `pasv_address` 때문입니다 (2.5).
+서버의 실제 주소는 `{{ dftp.private }}` 인데 공인 주소를 알려 줍니다. 「DNS 와 HTTP」에서 `pasv_address` 를 넣어 두었습니다 (2.5).
 
 ---
 
@@ -921,13 +854,15 @@ curl -v --disable-epsv -u {{ services.ftp.test_user }}:{{ services.ftp.test_pass
 
 | 증상 | 이유 | 할 일 |
 |---|---|---|
-| `nft` 가 `syntax error` 를 냅니다 | 블록이 덜 복사됐습니다 | 블록을 처음부터 `EOF` 까지 다시 붙입니다 |
+| [방화벽 화면 열기] 가 안 보입니다 | 랩이 다른 모듈의 상태입니다 | **[이 모듈 적용]** 을 누릅니다 |
+| 규칙이 목록에 있는데 동작하지 않습니다 | 저장만 하고 적용하지 않았습니다 | 그 화면에서 **Apply** 를 누릅니다 |
+| `Live View` 에 아무것도 안 나옵니다 | 검색 칸의 주소가 다르거나 패킷이 `edge` 까지 못 왔습니다 | 검색 칸을 지워 보고, 3.2 의 경로를 봅니다 |
 | `r1` 에 default route 가 없습니다 | `r4` 의 설정이 빠졌습니다 | 3.2 의 `r4` 블록을 다시 칩니다 |
 | `RTNETLINK answers: File exists` | 이미 있는 경로입니다 | 그대로 진행합니다 |
-| `pc1` 에서 나가는 접속이 `timed out` 입니다 | 출발지가 바뀌지 않아 응답이 못 옵니다 | 3.5 까지 했는지 봅니다 |
-| 공인 주소로 접속이 안 됩니다 | DNAT 나 방화벽 규칙이 빠졌습니다 | 3.6 의 블록을 다시 붙이고 적용합니다 |
-| FTP 만 안 됩니다 | 데이터 채널의 주소나 포트입니다 | 3.6 의 블록과 M9 3.4 의 FTP 설정을 다시 붙입니다 |
-| `edge` 의 SSH 가 끊겼습니다 | 관리망을 허용하는 줄이 빠졌습니다 | **[이 모듈 적용]** 을 누릅니다. 안 되면 교육 담당자에게 알립니다 |
+| 로그는 `pass` 인데 `timed out` 입니다 | 출발지가 바뀌지 않아 응답이 못 옵니다 | 3.5 의 Interface 가 `OUTSIDE` 인지 봅니다 |
+| 공인 주소로 접속이 안 됩니다 | Destination NAT 나 규칙이 빠졌습니다 | 규칙의 Destination 에 사설 주소를 적었는지 봅니다 (3.6) |
+| FTP 만 안 됩니다 | 데이터 채널의 주소나 포트입니다 | 두 화면의 포트가 `FTP_PORTS` 인지 봅니다 |
+| 어디가 틀렸는지 모르겠습니다 | | **[이 모듈 적용]** 을 누르면 시작 상태로 돌아갑니다 |
 
 ---
 
@@ -948,8 +883,8 @@ kind: flow
 title: 경계에서 확인하는 순서
 rows:
   - [ { title: "① 경로가 있는가", lines: ["show ip route · traceroute"] } ]
-  - [ { title: "② 방화벽이 허용하는가", lines: ["규칙의 순서와 방향"] } ]
-  - [ { title: "③ 주소가 바뀌는가", lines: ["NAT 테이블"] } ]
+  - [ { title: "② 방화벽이 허용하는가", lines: ["Live View 의 block · pass"] } ]
+  - [ { title: "③ 주소가 바뀌는가", lines: ["Live View · States"] } ]
   - [ { title: "④ 응답이 돌아오는가", lines: ["돌아오는 경로"] } ]
 ```
 
@@ -969,7 +904,8 @@ rows:
 
 - 서버를 공개할 때는 필요한 포트만 엽니다.
 - 규칙을 추가할 때는 넓은 규칙보다 위에 넣습니다.
-- 방화벽과 NAT 의 처리 순서는 장비마다 다릅니다. 이 랩은 DNAT 를 먼저 하므로 규칙에 사설 주소를 적습니다.
+- 규칙의 Description 은 꼭 적습니다. 로그에 그 이름이 나와서 어느 규칙이 판단했는지 바로 압니다.
+- 방화벽과 NAT 의 처리 순서는 장비마다 다릅니다. OPNsense 는 Destination NAT 를 먼저 하므로 규칙에 사설 주소를 적습니다.
   Cisco IOS 는 바깥쪽 인터페이스의 `in` ACL 을 NAT 보다 먼저 보므로 공인 주소를 적습니다.
 - Cisco IOS 의 확인 명령:
 

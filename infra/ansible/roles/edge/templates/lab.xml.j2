@@ -1,0 +1,84 @@
+{% set wan = lab_interfaces | selectattr('peer', 'equalto', 'inet') | first %}
+{% set lan = lab_interfaces | selectattr('peer', 'equalto', 'r4') | first %}
+{% set done = stages.index(config_stage | default(lab_stage)) >= stages.index('m10') %}
+{% macro uuid(x) %}{{ ('edge.' ~ x) | to_uuid }}{% endmacro %}
+{% macro yes(tag) %}<{{ tag }}>1</{{ tag }}>{% endmacro %}
+<?xml version="1.0"?>
+<opnsense>
+  <interfaces>
+    <wan replace="1">
+      {{ yes('enable') }}<descr>OUTSIDE</descr><if>{{ wan.name }}</if>
+      <ipaddr>{{ wan.ipv4 | split('/') | first }}</ipaddr><subnet>{{ wan.ipv4 | split('/') | last }}</subnet><gateway>ISP</gateway>
+    </wan>
+    <opt1 replace="1">
+      {{ yes('enable') }}<descr>INSIDE</descr><if>{{ lan.name }}</if>
+      <ipaddr>{{ lan.ipv4 | split('/') | first }}</ipaddr><subnet>{{ lan.ipv4 | split('/') | last }}</subnet>
+    </opt1>
+  </interfaces>
+  <staticroutes replace="1">
+    <route uuid="{{ uuid('route') }}"><network>{{ ipv4.lab_block }}</network><gateway>R4</gateway><descr>사내 대역</descr>{{ yes('enabled') }}</route>
+  </staticroutes>
+  <nat replace="1">
+    <outbound><mode>advanced</mode></outbound>
+{% if done %}
+{% for d in public.ipv4.nat_pool.dnat %}
+    <rule uuid="{{ uuid('dnat.' ~ d.node) }}">
+      <sequence>{{ loop.index }}</sequence><interface>wan</interface><ipprotocol>inet</ipprotocol><protocol>tcp</protocol>
+      <source><network>any</network></source>
+      <destination><network>{{ d.public }}</network><port>{{ d.node | upper }}_PORTS</port></destination>
+      <target>{{ d.private }}</target><descr>{{ d.node }} 공개</descr>
+    </rule>
+{% endfor %}
+{% endif %}
+  </nat>
+  <OPNsense>
+    <Gateways replace="1">
+      <gateway_item uuid="{{ uuid('gw.isp') }}">
+        <disabled>0</disabled><name>ISP</name><interface>wan</interface><ipprotocol>inet</ipprotocol>
+        <gateway>{{ public.ipv4.transit.addresses.inet }}</gateway>{{ yes('defaultgw') }}{{ yes('monitor_disable') }}<priority>255</priority><weight>1</weight>
+      </gateway_item>
+      <gateway_item uuid="{{ uuid('gw.r4') }}">
+        <disabled>0</disabled><name>R4</name><interface>opt1</interface><ipprotocol>inet</ipprotocol>
+        <gateway>{{ ipv4.p2p['r4-edge'].addresses.r4 }}</gateway>{{ yes('monitor_disable') }}<priority>255</priority><weight>1</weight>
+      </gateway_item>
+    </Gateways>
+    <Firewall replace="1">
+      <Alias>
+        <aliases>
+{% for d in public.ipv4.nat_pool.dnat %}
+          <alias uuid="{{ uuid('alias.' ~ d.node) }}">
+            {{ yes('enabled') }}<name>{{ d.node | upper }}_PORTS</name><type>port</type>
+            <content>{{ d.ports | map('string') | map('replace', '-', ':') | join('\n') }}</content><description>{{ d.node }} 서버가 쓰는 포트</description>
+          </alias>
+{% endfor %}
+        </aliases>
+      </Alias>
+{% if done %}
+      <Filter>
+        <rules>
+          <rule uuid="{{ uuid('rule.out') }}">
+            {{ yes('enabled') }}<statetype>keep</statetype><sequence>100</sequence><action>pass</action>{{ yes('quick') }}
+            <interface>opt1</interface><direction>in</direction><ipprotocol>inet</ipprotocol><protocol>any</protocol>
+            <source_net>{{ ipv4.lab_block }}</source_net><destination_net>any</destination_net>{{ yes('log') }}<description>사내에서 밖으로</description>
+          </rule>
+{% for d in public.ipv4.nat_pool.dnat %}
+          <rule uuid="{{ uuid('rule.' ~ d.node) }}">
+            {{ yes('enabled') }}<statetype>keep</statetype><sequence>{{ 100 + loop.index * 100 }}</sequence><action>pass</action>{{ yes('quick') }}
+            <interface>wan</interface><direction>in</direction><ipprotocol>inet</ipprotocol><protocol>TCP</protocol>
+            <source_net>any</source_net><destination_net>{{ d.private }}</destination_net><destination_port>{{ d.node | upper }}_PORTS</destination_port>
+            {{ yes('log') }}<description>{{ d.node }} 공개</description>
+          </rule>
+{% endfor %}
+        </rules>
+        <snatrules>
+          <rule uuid="{{ uuid('snat') }}">
+            {{ yes('enabled') }}<nonat>0</nonat><sequence>1</sequence><interface>wan</interface><ipprotocol>inet</ipprotocol><protocol>any</protocol>
+            <source_net>{{ ipv4.lab_block }}</source_net><destination_net>any</destination_net>
+            <target>{{ public.ipv4.nat_pool.snat_address }}</target><description>사내에서 밖으로</description>
+          </rule>
+        </snatrules>
+      </Filter>
+{% endif %}
+    </Firewall>
+  </OPNsense>
+</opnsense>
