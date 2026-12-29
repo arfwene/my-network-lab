@@ -677,7 +677,32 @@ def _nest(spec, S):
     return S
 
 
-KINDS = {"path": _path, "nest": _nest, "zones": _zones, "fields": _fields, "seq": _seq, "steps": _steps,
+def _stacks(spec, S):
+    """층 모델을 나란히 쌓는다. span 은 옆 기둥의 몇 칸 높이를 차지하는가."""
+    cols, GAP = spec["columns"], 6
+    cells = [c for col in cols for c in col["cells"]]
+    # 한 칸짜리 중 줄이 가장 많은 것에 칸 높이를 맞춘다.
+    unit = 30 + LH * max(len(_lines(c.get("lines"))) for c in cells if c.get("span", 1) == 1)
+    x = PAD
+    for col in cols:
+        w = max([_tw(col["title"], FS) + 8]
+                + [_boxw(c["title"], _lines(c.get("lines")), 24) for c in col["cells"]])
+        S.text(x + w / 2, PAD + 14, col["title"], cls="t b", anchor="middle")
+        y = PAD + 28
+        for c in col["cells"]:
+            n, rows = c.get("span", 1), _lines(c.get("lines"))
+            h = n * unit + (n - 1) * GAP
+            S.box(x, y, w, h, tone=c.get("tone", ""))
+            ty = y + (h - LH * (len(rows) + 1)) / 2 + 13
+            S.text(x + w / 2, ty, c["title"], cls="t b", anchor="middle")
+            for j, r in enumerate(rows):
+                S.text(x + w / 2, ty + LH * (j + 1), r, cls="t m", anchor="middle", size=FS_SM)
+            y += h + GAP
+        x += w + 12
+    return S
+
+
+KINDS = {"path": _path, "stacks": _stacks, "nest": _nest, "zones": _zones, "fields": _fields, "seq": _seq, "steps": _steps,
          "branch": _branch, "mini": _mini, "spans": _spans, "checks": _checks,
          "flow": _flow}
 
