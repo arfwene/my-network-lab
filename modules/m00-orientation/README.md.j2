@@ -33,18 +33,34 @@
 #### 통신은 층으로 나뉩니다
 
 통신을 역할별로 일곱 층(layer)으로 나눈 것을 **OSI 7계층**이라 하고, 층마다 L1 ~ L7 로 부릅니다.
-아래층이 되어야 위층이 됩니다. 이 과정에서 쓰는 다섯 층을 택배에 빗대면 이렇습니다.
+보낼 때는 L7 에서 L1 로 내려가고, 받는 쪽은 L1 에서 L7 로 올라갑니다. 택배에 빗대면 이렇습니다.
 
 ```labdiagram
 kind: flow
-title: 통신의 층과 배우는 모듈
+title: OSI 7계층 — 보내는 쪽의 순서
 rows:
-  - [ { title: "L1 — 선이 이어져 있다", lines: ["도로가 깔려 있다 · 「스위칭 기초」"] } ]
-  - [ { title: "L2 — 같은 네트워크 안에서 전달한다", lines: ["동네 배달 기사 · 「스위칭 기초」"] } ]
-  - [ { title: "L3 — 다른 네트워크까지 전달한다", lines: ["지역 물류센터 · 「IP 주소」 ~ 「IPv6」"] } ]
-  - [ { title: "L4 — 장비 안의 프로그램을 고른다", lines: ["받는 사람 이름 · 「TCP 와 UDP」"] } ]
-  - [ { title: "L7 — 프로그램끼리 내용을 주고받는다", lines: ["상자 안의 물건 · 「DNS 와 HTTP」"] } ]
+  - [ { title: "L7 Application", lines: ["프로그램끼리 내용을 주고받는다", "상자 안의 물건 · 「DNS 와 HTTP」"], tone: ok } ]
+  - [ { title: "L6 Presentation", lines: ["데이터 형식을 맞추고 암호화한다", "물건을 싸는 포장"] } ]
+  - [ { title: "L5 Session", lines: ["대화를 시작하고 끝낸다", "접수부터 배송 완료까지의 한 건"] } ]
+  - [ { title: "L4 Transport", lines: ["장비 안의 프로그램을 고른다", "받는 사람 이름 · 「TCP 와 UDP」"], tone: ok } ]
+  - [ { title: "L3 Network", lines: ["다른 네트워크까지 전달한다", "지역 물류센터 · 「IP 주소」 ~ 「IPv6」"], tone: ok } ]
+  - [ { title: "L2 Data Link", lines: ["같은 네트워크 안에서 전달한다", "동네 배달 기사 · 「스위칭 기초」"], tone: ok } ]
+  - [ { title: "L1 Physical", lines: ["선이 이어져 있다", "도로가 깔려 있다 · 「스위칭 기초」"], tone: ok } ]
 ```
+
+아래층이 되어야 위층이 됩니다. 그래서 통신이 안 되면 L1 부터 올라가며 확인합니다.
+
+초록색은 이 과정에서 실습하는 층입니다. L5 와 L6 은 따로 실습하지 않습니다.
+인터넷이 실제로 쓰는 **TCP/IP 모델**은 L5 ~ L7 을 Application 하나로 묶고, 그 일을 프로그램이 맡아서 합니다.
+
+| OSI 7계층 | TCP/IP 모델 | 예 |
+|---|---|---|
+| L7 · L6 · L5 | Application | HTTP · DNS · FTP · SSH |
+| L4 | Transport | TCP · UDP |
+| L3 | Internet | IP · ICMP |
+| L2 · L1 | Link | Ethernet · 케이블 |
+
+실무에서도 「L4 까지는 되는데 L7 이 안 된다」처럼 L4 다음에 바로 L7 을 말하는 경우가 많습니다.
 
 ---
 
