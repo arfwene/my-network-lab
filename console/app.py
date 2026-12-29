@@ -297,13 +297,15 @@ def base_ctx(request, user, lab_id):
     is_admin = auth.can(user, "lab.all")
     unlocked = assess.unlocked_modules(user["username"], is_admin)
     owner = progress_owner(user, lab_id)
+    reading = db.get_reading(owner)
     return {
         **nav_ctx(user, "lab", lab_id),
         "request": request, "user": user, "lab_id": lab_id,
         "labs": auth.allowed_labs(user),
         "modules": [{**m, "status": state.module_status(lab_id, m),
                      "unlocked": unlocked.get(m["id"], False),
-                     "progress": assess.module_state(owner, m)}
+                     "progress": assess.module_state(owner, m),
+                     "reading": reading.get(m["id"])}
                     for m in mods],
         "unlocked": unlocked,
         "is_admin": is_admin,
@@ -736,13 +738,19 @@ async def index(request: Request, lab: int | None = None, m: str | None = None):
     if m and ctx["unlocked"].get(m):
         module = docs.get(m)
     else:
-        # 열려 있는 모듈 중 마지막 = 지금 해야 할 모듈
+        # 마지막에 보던 모듈을 편다. 그 모듈을 이미 통과했거나 처음이면
+        # 열려 있는 모듈 중 마지막 = 지금 해야 할 모듈이다.
         opened = [x for x in mods if ctx["unlocked"].get(x["id"])]
         module = opened[-1] if opened else (mods[0] if mods else None)
+        last = next(iter(db.get_reading(user["username"])), None)
+        last = next((x for x in opened if x["id"] == last), None)
+        if last and (ctx["is_admin"]
+                     or not assess.module_state(user["username"], last)["complete"]):
+            module = last
     ctx["module"] = module
     if module:
         db.mark_tab_seen(user["username"], module["id"], "README")
-    ctx["module_html"] = _module_html(module, lab_id, user) if module else ""
+    ctx.update(_pages_ctx(module, lab_id, user) if module else {"module_html": ""})
     ctx["topology_svg"] = topology_svg.render(module["stage"]) if module else ""
     ctx["kind"] = "README"
     if module:
@@ -763,6 +771,32 @@ def _module_html(module, lab_id, user, kind="README"):
     if not text:
         return "<p>문서가 없습니다.</p>"
     return docs.to_html(text, module)
+
+
+def _pages_ctx(module, lab_id, user):
+    """교재를 쪽으로 나누고, 이 사람이 읽던 쪽을 고른다."""
+    pages = docs.paginate(_module_html(module, lab_id, user))
+    at, seen = 0, db.get_reading(user["username"]).get(module["id"])
+    if seen:
+        at = next((i for i, p in enumerate(pages) if p["id"] == seen["page"]),
+                  min(max(seen["no"], 1), len(pages)) - 1)
+    return {"pages": pages, "page_at": at}
+
+
+@app.post("/m/{module_id}/page")
+async def save_page(request: Request, module_id: str, page: str = Form(...),
+                    no: int = Form(...), total: int = Form(...)):
+    """읽던 쪽을 적어 둔다. 계정에 남기므로 다른 PC 에서 들어와도 이어진다."""
+    user, redir = require(request)
+    if redir:
+        return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
+    unlocked = assess.unlocked_modules(user["username"], auth.can(user, "lab.all"))
+    if not docs.get(module_id) or not unlocked.get(module_id):
+        return JSONResponse({"error": "열려 있지 않은 모듈"}, status_code=404)
+    if len(page) > 300 or not 1 <= no <= total <= 500:
+        return JSONResponse({"error": "잘못된 쪽"}, status_code=400)
+    db.save_reading(user["username"], module_id, page, no, total)
+    return JSONResponse({"ok": True})
 
 
 @app.get("/m/{module_id}", response_class=HTMLResponse)
@@ -796,7 +830,10 @@ async def module_view(request: Request, module_id: str, lab: int | None = None,
     ctx["module"] = module
     ctx["kind"] = kind
     # 퀴즈·검증 탭은 마크다운이 아니라 폼이다.
-    ctx["module_html"] = "" if kind in ("quiz", "verify") else _module_html(module, lab_id, user, kind)
+    if kind == "README":
+        ctx.update(_pages_ctx(module, lab_id, user))
+    else:
+        ctx["module_html"] = "" if kind in ("quiz", "verify") else _module_html(module, lab_id, user, kind)
     ctx.update(_assess_ctx(user, lab_id, module))
     ctx.update(_tab_ctx(user, module))
     return tpl.TemplateResponse(request, "_module.html", ctx)

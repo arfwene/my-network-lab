@@ -841,3 +841,86 @@ ol.quiz .q::before{content:counter(q) ".";position:absolute;left:0;top:28px;font
 .layout.wide .toc{margin-top:20px}
 .mod .t{word-break:keep-all;overflow-wrap:break-word}
 .modules .legend{display:block;word-break:keep-all}
+
+/* ---- 교재 쪽 넘기기 ---- */
+.content.deep .module-head .lead{display:none}
+.pagebar{display:flex;align-items:center;gap:12px;margin-top:-8px;margin-bottom:24px}
+.pagebar .pbar{flex:1;margin:0}
+.pagebar .pbar i{transition:width .2s}
+.pagebar .pno{font-size:13px;line-height:20px;color:var(--body);white-space:nowrap;font-variant-numeric:tabular-nums}
+.pager select{display:none;flex:1 1 0;min-width:0;padding:0 10px;font:inherit;font-size:14px;
+  color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-sm)}
+.resumed{margin-top:0;margin-bottom:20px;padding:10px 14px;font-size:14px;line-height:22px;color:var(--body);
+  background:var(--sunken);border-radius:var(--r-sm)}
+.resumed[hidden],.verdict[hidden],.pager [hidden]{display:none}
+.doc.paged .page>h2:first-child,.doc.paged .page>h3:first-child,.doc.paged .page>h4:first-child{
+  margin-top:0;padding-top:0;border-top:0}
+.pager{display:flex;gap:12px;margin-top:40px}
+.pager .btn{flex:0 1 50%;min-width:0;height:auto;padding:10px 16px;display:flex;flex-direction:column;
+  align-items:flex-start;gap:2px;text-align:left}
+.pager #nextpage{margin-left:auto;align-items:flex-end;text-align:right}
+.pager .btn span{font-size:15px;line-height:22px;font-weight:600}
+.pager .btn small{font-size:13px;line-height:18px;max-width:100%;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;opacity:.8}
+.toc li.sub a{padding-left:26px}
+.mod .at{display:block;font-size:12px;line-height:18px;font-weight:400;color:var(--muted)}
+.mod .at[hidden]{display:none}
+.resumed .see{margin-left:4px}
+/* 준비 안내는 첫 쪽에서만 길게 말하고, 다음 쪽부터는 한 줄로 줄인다. */
+.content.deep .prep{padding-top:10px;padding-bottom:10px}
+.content.deep .prep p{display:none}
+@media (max-width:1200px){.pager select{display:block}.pager .btn{flex:0 1 32%}}
+
+/* ---- 휴대폰 · 태블릿 ---- 엄지가 닿는 아래쪽에 넘김 단추를 붙박아 둔다 */
+@media (max-width:900px){
+  body{height:100dvh}
+  .content.deep .prep{flex-direction:row;align-items:center}
+  .content.deep .module-head h2{font-size:16px;line-height:24px;letter-spacing:-.3px;margin:2px 0 0}
+  .content.deep .module-head{padding-top:14px}
+  .content.deep .tabs{margin-top:6px}
+  .tabs{position:static}
+  .tab{min-height:44px}
+  .content{scroll-padding-top:12px}
+  .pager{position:sticky;bottom:0;z-index:4;gap:8px;margin:28px -16px 0;
+    background:var(--panel);border-top:1px solid var(--line)}
+  .content>.pager:last-child{padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+  .pager .btn,.pager #nextpage{flex:0 0 auto;min-width:84px;height:48px;padding:0 16px;
+    align-items:center;justify-content:center}
+  .pager .btn small{display:none}
+  .pager select{height:48px;font-size:16px}
+  .extra{display:none}
+  .chips>h3{display:none}
+  .chips ul{display:flex;flex-flow:row nowrap;gap:6px;overflow-x:auto;margin:0 -16px;padding:0 16px;scrollbar-width:none}
+  .chips .mod{display:block;padding:10px 14px;border:1px solid var(--line);border-radius:999px;white-space:nowrap}
+  .chips .mod .no{display:none}
+  .chips .mod.on{border-color:var(--ink)}
+  input:not([type=radio]):not([type=checkbox]),select,textarea{font-size:16px!important}
+  .card td{overflow-wrap:anywhere}
+  .histpick label{white-space:nowrap;flex:1 1 100%;min-width:0}
+  table.users{display:block;overflow-x:auto}
+  table.users th,table.users td{white-space:nowrap}
+  table.users td:first-child,table.users td.small{white-space:normal;min-width:132px;word-break:keep-all}
+  .histpick select{min-width:0;flex:1;max-width:none}
+  .modpick>summary{min-height:32px;align-items:center}
+  .mod{min-height:44px}
+  .copybtn{padding:10px 14px}
+  .side .actions .btn.block,.labadmin .btn,.modal .btn{height:44px}
+  .labadmin summary{padding:8px 0}
+}
+@media (max-width:640px){
+  .top{padding:4px 10px 6px;row-gap:2px}
+  .brand,.labpick{margin-right:auto}
+  .top:has(.labpick) .brand{display:none}
+  .menu>summary{min-height:44px}
+  .nav a{flex:1;text-align:center;padding:9px 4px}
+  .theme,.top .hchip{margin-left:0;width:44px;height:44px;padding:0;justify-content:center;border-color:transparent}
+  .theme{font-size:0}
+  .top .htext{display:none}
+  .who .name{display:inline;max-width:88px;overflow:hidden;text-overflow:ellipsis}
+  .who .role{display:none}
+  .alerts .alert{align-items:flex-start}
+}
+@media print{
+  .pagebar,.pager,.resumed{display:none!important}
+  .doc.paged .page[hidden]{display:block!important}
+}

@@ -187,14 +187,38 @@
     </form>
   </div>
 
-{% else %}
-  <article class="doc">{{ module_html | safe }}</article>
-  {% if K == 'README' and (quiz or has_checks) %}
-  <div class="verdict next">
+{# ---- 교재. 한 번에 한 쪽만 펴고 [이전] [다음] 으로 넘긴다 ---- #}
+{% elif pages %}
+  {% set at = page_at | default(0) %}
+  <div class="pagebar">
+    <span class="pbar" aria-hidden="true"><i id="pagefill" style="width:{{ ((at + 1) * 100 / (pages | length)) | round }}%"></i></span>
+    <span class="pno" id="pageno" aria-live="polite">{{ pages | length }}쪽 중 {{ at + 1 }}쪽</span>
+  </div>
+  <p class="resumed" id="resumed" hidden>지난번에 보던 곳부터 이어서 보여 드립니다.
+    <button type="button" class="see" data-page="0">처음부터 보기</button></p>
+  <article class="doc paged" data-module="{{ module.id }}">
+    {% for p in pages %}
+    <section class="page" data-id="{{ p.id }}" data-title="{{ p.title or module.title }}" {{ 'hidden' if loop.index0 != at }}>
+{{ p.html | safe }}
+    </section>
+    {% endfor %}
+  </article>
+  {% if quiz or has_checks %}
+  <div class="verdict next" id="lastpage" {{ 'hidden' if at + 1 < pages | length }}>
     <div><b>끝까지 따라 하셨나요?</b>
       <p>{% if quiz %}배운 내용을 퀴즈로 확인해 보세요. 랩은 그대로 두시면 됩니다.
          {% else %}랩에 만든 설정을 확인해 보세요.{% endif %}</p></div>
     <button class="btn primary" data-kind="{{ 'quiz' if quiz else 'verify' }}">{{ '퀴즈 풀기' if quiz else '검증하기' }}</button>
   </div>
   {% endif %}
+  <nav class="pager" aria-label="쪽 넘기기">
+    <button type="button" class="btn" id="prevpage" {{ 'hidden' if at == 0 }}><span>← 이전</span><small>{{ pages[at - 1].title if at }}</small></button>
+    <select id="pagepick" aria-label="쪽 고르기">
+      {% for p in pages %}<option value="{{ loop.index0 }}" {{ 'selected' if loop.index0 == at }}>{{ p.title or module.title }}</option>
+      {% endfor %}
+    </select>
+    <button type="button" class="btn primary" id="nextpage" {{ 'hidden' if at + 1 == pages | length }}><span>다음 →</span><small>{{ pages[at + 1].title if at + 1 < pages | length }}</small></button>
+  </nav>
+{% else %}
+  <article class="doc">{{ module_html | safe }}</article>
 {% endif %}

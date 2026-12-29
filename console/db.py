@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import labdesign as L
 
 DB_PATH = L.ROOT / "var/console.db"
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -82,6 +82,18 @@ CREATE TABLE IF NOT EXISTS tab_seen (
     PRIMARY KEY (username, module_id, kind)
 );
 
+-- 교재를 어느 쪽까지 읽었는가. 다시 들어오면 그 쪽을 편다.
+--   page 는 그 쪽 첫 제목의 id 다. 교재가 바뀌어 없어졌으면 no(몇 번째)로 찾는다.
+CREATE TABLE IF NOT EXISTS reading (
+    username   TEXT    NOT NULL COLLATE NOCASE,
+    module_id  TEXT    NOT NULL,
+    page       TEXT    NOT NULL,
+    no         INTEGER NOT NULL,
+    total      INTEGER NOT NULL,
+    updated_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now')),
+    PRIMARY KEY (username, module_id)
+);
+
 -- 모듈 통과 현황. 다음 모듈로 넘어갈 수 있는지 판단에 쓴다.
 CREATE TABLE IF NOT EXISTS progress (
     username     TEXT    NOT NULL COLLATE NOCASE,
@@ -140,7 +152,7 @@ def missing_tables(con):
 # 사용자 한 명이 남기는 것 전부. username 을 키로 쓰는 표를 여기 모아 둔다.
 #   새 표를 만들면서 여기에 안 넣으면, 지운 사람의 흔적이 남아 **같은 이름으로
 #   다시 만들었을 때 옛 진도가 그대로 살아난다.**
-USER_OWNED = ("progress", "attempts", "tab_seen", "login_attempts")
+USER_OWNED = ("progress", "attempts", "tab_seen", "reading", "login_attempts")
 
 
 def init():
@@ -233,6 +245,20 @@ def mark_tab_seen(username, module_id, kind):
     with connect() as con:
         con.execute("INSERT OR IGNORE INTO tab_seen (username, module_id, kind) "
                     "VALUES (?,?,?)", (username, module_id, kind))
+
+
+def save_reading(username, module_id, page, no, total):
+    with connect() as con:
+        con.execute("INSERT OR REPLACE INTO reading (username, module_id, page, no, total) "
+                    "VALUES (?,?,?,?,?)", (username, module_id, page, no, total))
+
+
+def get_reading(username):
+    """{모듈: 읽던 자리}. 가장 최근에 본 모듈이 맨 앞이다."""
+    with connect() as con:
+        return {r["module_id"]: dict(r) for r in con.execute(
+            "SELECT * FROM reading WHERE username=? COLLATE NOCASE "
+            "ORDER BY updated_at DESC", (username or "",))}
 
 
 def tabs_seen(username, module_id):

@@ -15,7 +15,8 @@
                   data-module="{{ m.id }}" {{ 'disabled' if not m.unlocked }}
                   title="{{ '앞 모듈을 통과하면 열립니다' if not m.unlocked else m.summary }}">
             <span class="no">{{ '✓' if m.progress.complete else m.id | mno }}</span>
-            <span class="t">{{ m.title }}</span>
+            <span class="t">{{ m.title }}
+              <small class="at" {{ 'hidden' if m.progress.complete or not m.reading }}>{% if m.reading %}{{ m.reading.total }}쪽 중 {{ m.reading.no }}쪽{% endif %}</small></span>
           </button>
         </li>
         {% endfor %}

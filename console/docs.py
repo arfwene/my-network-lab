@@ -157,3 +157,80 @@ def to_html(text, module=None):
                        extension_configs={"toc": {"slugify": lambda s, sep: mdtoc.slug(s),
                                                   "permalink": False}})
     return html
+
+
+# ------------------------------------------------------------------ 쪽 나누기
+#  교재 한 편을 한 화면에 다 펴면 뒤 모듈로 갈수록 끝이 보이지 않는다.
+#  제목(##·###·####) 앞에서만 자르고, 짧은 절은 같은 장 안에서 한 쪽으로 묶는다.
+#  교재 원본에는 쪽을 적지 않는다. 절을 더하거나 줄여도 여기서 다시 나뉜다.
+PAGE_WEIGHT = 1800          # 한 쪽의 높이(px). PC 화면 두 번 남짓 내리면 끝나는 길이다
+HEADING = re.compile(r'^<h([234]) id="([^"]*)">(.*?)</h\1>', re.M)
+
+
+def _weight(html):
+    """PC 화면에서 차지할 높이(px) 어림."""
+    text = re.sub(r"<svg.*?</svg>", "", html, flags=re.S)
+    px = sum(40 + float(h) * min(1, 780 / float(w)) for w, h in
+             re.findall(r'<svg viewBox="0 0 ([\d.]+) ([\d.]+)"', html))
+    for pre in re.findall(r"<pre>.*?</pre>", text, re.S):
+        px += 80 + 22 * pre.count("\n")
+    text = re.sub(r"<pre>.*?</pre>", "", text, flags=re.S)
+    px += 45 * text.count("<tr>") + 60 * len(re.findall(r"<h[234]", text))
+    text = re.sub(r"<table>.*?</table>", "", text, flags=re.S)
+    for para in re.findall(r"<(?:p|li)>(.*?)(?=</p>|</li>|<p>|<li>)", text, re.S):
+        px += 14 + 28 * (1 + len(re.sub(r"<[^>]+>", "", para)) // 55)
+    return int(px)
+
+
+def paginate(html):
+    """교재 HTML -> [{id, title, html}]. id 는 그 쪽 첫 제목의 id 다."""
+    cuts = [m for m in HEADING.finditer(html)
+            # 접힌 칸 안의 제목에서 자르면 태그가 짝을 잃는다.
+            if html.count("<details", 0, m.start()) == html.count("</details>", 0, m.start())]
+    if not cuts:
+        return [{"id": "", "title": "", "html": html}]
+    parts, section = [], ""
+    for m, nxt in zip(cuts, cuts[1:] + [None]):
+        title = re.sub(r"<[^>]+>", "", m.group(3)).strip()
+        if title == "이 문서의 차례":            # 쪽 이동 칸이 대신한다
+            continue
+        if m.group(1) == "4":                  # 절 중간에서 넘어온 쪽은 어느 절인지 밝힌다
+            no = re.match(r"[\d.]+", section)
+            title = f"{no.group(0)} 이어서 — {title}" if no else title
+        else:
+            section = title
+        body = html[m.start():nxt.start() if nxt else len(html)]
+        parts.append({"id": m.group(2), "title": title, "level": int(m.group(1)),
+                      "html": body, "w": _weight(body)})
+    for i, p in enumerate(parts):                # 절 전체의 높이. 소제목까지 더한다
+        p["whole"] = p["w"]
+        for q in parts[i + 1:]:
+            if p["level"] != 3 or q["level"] < 4:
+                break
+            p["whole"] += q["w"]
+    pages, front = [], True
+    for p in parts:
+        last = pages[-1] if pages else None
+        chapter = p["level"] == 2
+        numbered = re.match(r"\d", p["title"])
+        if chapter and numbered:
+            front = False
+        if last is None:
+            join = False
+        elif p["title"].startswith("다음 —"):    # 맺음말만 있는 쪽을 만들지 않는다
+            join = True
+        elif chapter:                            # 번호 없는 머리 절(목표·복습)끼리는 묶는다
+            join = front or last["w"] < 450
+        elif p["level"] == 3:                    # 장 소개만 있는 쪽도 만들지 않는다
+            join = last["intro"] or (last["level"] != 4
+                                     and last["w"] + p["whole"] <= PAGE_WEIGHT)
+        else:                                    # 절 안에서는 정말 길 때만 자르고, 짧은 꼬리는 붙인다
+            join = last["w"] + p["w"] <= PAGE_WEIGHT * 1.4 or p["w"] < 500
+        if join:
+            last["html"] += p["html"]
+            last["w"] += p["w"]
+            last["intro"] = False
+        else:
+            pages.append({**p, "intro": chapter and p["w"] < PAGE_WEIGHT / 2})
+    pages[0]["html"] = html[:cuts[0].start()] + pages[0]["html"]
+    return [{k: p[k] for k in ("id", "title", "html")} for p in pages]

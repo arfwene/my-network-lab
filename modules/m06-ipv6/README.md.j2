@@ -696,7 +696,9 @@ r1(config-if)# end
 IPv4 에 걸었던 그것이고 이유도 같습니다 — 상대가 하나뿐인 선에서 대표(DR)를 뽑을
 이유가 없습니다. 걸어 두면 인접이 곧바로 `Full/PointToPoint` 로 섭니다.
 
-나머지 세 대도 켭니다. router-id 와 포트 이름만 다릅니다.
+#### 나머지 세 대도 켭니다
+
+`r2` · `r3` · `r4` 차례입니다. router-id 와 포트 이름만 다릅니다.
 
 ```
 # r2 - vtysh
@@ -764,7 +766,7 @@ r4(config-if)# ipv6 ospf6 passive
 r4(config-if)# end
 ```
 
-**확인** — 인접이 두 벌이 됩니다.
+#### 인접이 두 벌인지 확인합니다
 
 ```
 # r1 - vtysh

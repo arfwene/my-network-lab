@@ -78,43 +78,131 @@
     return c && c.scrollHeight > c.clientHeight + 1 && getComputedStyle(c).overflowY !== 'visible'
       ? c : $('.layout');
   };
-  const placeKey = (id, kind) => `place:${id}:${kind}`;
+  //   몇 쪽인지는 서버가 계정에 적어 두고, 그 쪽 안에서의 높이만 이 탭에 둔다.
+  const placeKey = id => `place:${id}`;
   function savePlace() {
-    const kind = $('.tab.on')?.dataset.kind;
-    if (kind !== 'README' || !scroller()) return;
-    try { sessionStorage.setItem(placeKey(curModule(), kind), scroller().scrollTop); } catch (e) {}
+    if (curKind() !== 'README' || !scroller()) return;
+    try { sessionStorage.setItem(placeKey(curModule()), `${curPage()}:${scroller().scrollTop}`); } catch (e) {}
   }
 
+  // ------------------------------------------------------------ 쪽 넘기기
+  const curKind = () => $('.tab.on')?.dataset.kind || 'README';
+  const pages = () => $$('.doc.paged > .page');
+  const curPage = () => Math.max(0, pages().findIndex(p => !p.hidden));
+  let saving = Promise.resolve();       // 빨리 넘겨도 누른 순서대로 저장한다
+
+  function saveReading() {
+    const ps = pages(), i = curPage(), id = curModule();
+    if (!ps.length) return;
+    const body = new URLSearchParams({ page: ps[i].dataset.id, no: i + 1, total: ps.length });
+    saving = saving.then(() => fetch(`/m/${encodeURIComponent(id)}/page`,
+      { method: 'POST', body, keepalive: true })).catch(() => {});
+  }
+
+  // 브라우저의 [뒤로] 로도 앞 쪽이나 앞 화면으로 돌아갈 수 있게 한다.
+  function note(push) {
+    const st = { m: curModule(), kind: curKind(), page: curPage() }, was = history.state || {};
+    const u = new URL(location);
+    u.searchParams.set('m', st.m); u.searchParams.set('lab', labId());
+    const same = was.m === st.m && was.kind === st.kind && was.page === st.page;
+    history[push && !same ? 'pushState' : 'replaceState'](st, '', u);
+  }
+
+  function drawPager() {
+    const ps = pages(), i = curPage(), n = ps.length;
+    if (!n) return;
+    $('#pageno').textContent = `${n}쪽 중 ${i + 1}쪽`;
+    $('#pagefill').style.width = `${(i + 1) * 100 / n}%`;
+    $('#pagepick').value = i;
+    $('#module').classList.toggle('deep', i > 0);
+    const put = (btn, p) => {
+      btn.hidden = !p;
+      if (p) { btn.dataset.page = ps.indexOf(p); btn.querySelector('small').textContent = p.dataset.title; }
+    };
+    put($('#prevpage'), ps[i - 1]);
+    put($('#nextpage'), ps[i + 1]);
+    if ($('#lastpage')) $('#lastpage').hidden = i + 1 < n;
+    const at = $('.mod.on:not(.done) .at');
+    // 관리자가 보는 목록은 교육생의 진도다. 관리자가 넘긴 쪽으로 바꾸지 않는다.
+    if (at && !$('.modules .legend')) { at.textContent = `${n}쪽 중 ${i + 1}쪽`; at.hidden = false; }
+    buildToc();
+  }
+
+  function showPage(i, opt = {}) {
+    const ps = pages();
+    if (!ps[i]) return;
+    ps.forEach((p, k) => { p.hidden = k !== i; });
+    if ($('#resumed')) $('#resumed').hidden = true;
+    drawPager();
+    saveReading();
+    if (!opt.nav) note(true);
+    if (!opt.stay && scroller()) scroller().scrollTop = 0;
+  }
+
+  // 제목이 다른 쪽에 있으면 그 쪽을 먼저 편다.
+  function goHeading(h, smooth) {
+    if (!h) return;
+    const i = pages().indexOf(h.closest('.page'));
+    const turned = i >= 0 && i !== curPage();
+    if (turned) showPage(i);
+    if (turned && h === $('.page:not([hidden]) > :is(h2,h3,h4)')) return;    // 쪽의 첫 제목이면 맨 위가 그 자리다
+    h.scrollIntoView({ behavior: smooth && !turned ? 'smooth' : 'auto', block: 'start' });
+  }
+
+  window.addEventListener('popstate', e => {
+    const s = e.state;
+    if (!s?.m || !$('#module')) return;
+    if (s.m === curModule() && s.kind === 'README' && curKind() === 'README') {
+      turn++;                           // 아직 받고 있던 화면이 이 쪽을 덮지 않게 한다
+      showPage(s.page, { nav: true });
+    }
+    else loadModule(s.m, s.kind, { nav: true, page: s.kind === 'README' ? s.page : undefined });
+  });
+
+  let turn = 0;                         // 연달아 누르면 마지막에 누른 것만 그린다
   async function loadModule(id, kind = 'README', opt = {}) {
     savePlace();
+    const from = curModule(), mine = ++turn;
+    await saving;                       // 방금 넘긴 쪽이 저장된 뒤에 받아야 그 쪽이 열린다
     const r = await fetch(`/m/${encodeURIComponent(id)}?lab=${labId()}&kind=${kind}`);
     if (r.redirected) { location.reload(); return; }
-    $('#module').innerHTML = await r.text();
-    await refreshAround(id);
-    const u = new URL(location);
-    u.searchParams.set('m', id); u.searchParams.set('lab', labId());
-    history.replaceState({}, '', u);
+    const html = await r.text();
+    if (mine !== turn) return;
+    $('#module').innerHTML = html;
     bind();
-    if (opt.keep) return;
+    if (opt.page !== undefined) showPage(opt.page, { nav: true });
+    else if (kind === 'README') {
+      saveReading();
+      if ($('#resumed')) $('#resumed').hidden = id === from || !curPage();
+    }
+    if (!opt.nav) note(true);
     let top = 0;
-    if (kind === 'README' && !opt.top) {
-      try { top = +sessionStorage.getItem(placeKey(id, kind)) || 0; } catch (e) {}
+    if (kind === 'README') {
+      try {
+        const [p, y] = (sessionStorage.getItem(placeKey(id)) || '').split(':');
+        if (+p === curPage()) top = +y || 0;
+      } catch (e) {}
     }
     if (scroller()) scroller().scrollTop = top;
+    // 양옆 칸은 본문을 쓸 수 있게 만든 다음에 맞춘다.
+    await saving;
+    await refreshAround(id);
+    if (mine === turn) { if (pages().length) drawPager(); else buildToc(); }
   }
 
   // 「교재 2.3 다시 보기」. 번호로 시작하는 제목을 찾아 그 자리로 간다.
   async function goSection(no, mod) {
     const id = mod || curModule();
     if (id !== curModule() || $('.tab.on')?.dataset.kind !== 'README') {
-      await loadModule(id, 'README', { top: true });
+      await loadModule(id, 'README');
+      if ($('#resumed')) $('#resumed').hidden = true;
     }
     const h = $$('.doc h2, .doc h3').find(x => {
       const t = x.textContent.trim();
       return t.startsWith(no + ' ') || t.startsWith(no + '.') && !/^\d/.test(t.slice(no.length + 1));
     });
     if (!h) return;
-    h.scrollIntoView({ block: 'start' });
+    goHeading(h);
     h.classList.add('flashed');
     setTimeout(() => h.classList.remove('flashed'), 2400);
   }
@@ -169,7 +257,19 @@
       let n = inline.nextElementSibling;
       while (n && n.tagName !== 'H2') { n.classList.add('toc-inline'); n = n.nextElementSibling; }
     }
-    const hs = $$('.doc h2').filter(h => h !== inline);
+    // 쪽으로 나뉜 교재는 장을 모두 보여 주고, 지금 있는 장만 절까지 펼친다.
+    const paged = pages().length > 0;
+    const all = $$('.doc.paged :is(h2,h3,h4)');
+    const now = paged && $('.page:not([hidden])');
+    let part = null, sec = null, chapter = null, start = null;
+    all.forEach(h => {
+      if (h.tagName === 'H2') part = h;
+      if (h.tagName !== 'H4') sec = h;
+      h.chapter = part;
+      if (!chapter && now && now.contains(h)) { chapter = part; start = sec; }
+    });
+    const hs = paged ? all.filter(h => h.tagName === 'H2' || (h.tagName === 'H3' && h.chapter === chapter))
+      : $$('.doc h2').filter(h => h !== inline);
     const ol = toc.querySelector('ol');
     ol.innerHTML = '';
     toc.hidden = hs.length < 3;
@@ -178,14 +278,16 @@
     hs.forEach(h => {
       const a = document.createElement('a');
       a.href = '#' + h.id; a.textContent = h.textContent;
-      a.onclick = e => { e.preventDefault(); h.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      a.onclick = e => { e.preventDefault(); goHeading(h, true); };
       const li = document.createElement('li');
+      if (paged && h.tagName === 'H3') li.className = 'sub';
       li.append(a); ol.append(li); links.set(h, a);
     });
     const mark = () => {
       const edge = ($('.tabs')?.getBoundingClientRect().bottom || 0) + 40;
-      let cur = hs[0];
-      hs.forEach(h => { if (h.getBoundingClientRect().top <= edge) cur = h; });
+      const here = now ? hs.filter(h => now.contains(h)) : hs;
+      let cur = here[0] || start;
+      here.forEach(h => { if (h.getBoundingClientRect().top <= edge) cur = h; });
       links.forEach((a, h) => a.toggleAttribute('aria-current', h === cur));
     };
     spy = mark;
@@ -211,7 +313,7 @@
       a.onclick = e => {
         e.preventDefault();
         if (['quiz', 'README', 'verify'].includes(frag)) { loadModule(curModule(), frag); return; }
-        document.getElementById(frag)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        goHeading(document.getElementById(frag), true);
       };
     });
     const f = $('#quizform');
@@ -222,15 +324,17 @@
       countAnswered();
     }
     dressCode();
-    buildToc();
+    if (pages().length) drawPager(); else { $('#module')?.classList.remove('deep'); buildToc(); }
+    if ($('#pagepick')) $('#pagepick').onchange = e => showPage(+e.target.value);
   }
 
   // 화면을 갈아 끼워도 다시 묶지 않도록 문서 전체에서 한 번만 듣는다.
   document.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
-    if (b.dataset.see) goSection(b.dataset.see, b.dataset.seeModule);
-    else if (b.dataset.goto) loadModule(b.dataset.goto, 'README', { top: true });
+    if (b.dataset.page) showPage(+b.dataset.page);
+    else if (b.dataset.see) goSection(b.dataset.see, b.dataset.seeModule);
+    else if (b.dataset.goto) loadModule(b.dataset.goto);
     else if (b.dataset.run) run(b.dataset.run);
     else if (b.dataset.kind) loadModule(curModule(), b.dataset.kind);
     else if (b.id === 'firstwrong') $('.q.wrong')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -546,4 +650,9 @@
 
   if (matchMedia('(max-width:900px)').matches && $('.modpick')) $('.modpick').open = false;
   bind();
+  if (pages().length) {
+    note(false);
+    saveReading();
+    if ($('#resumed')) $('#resumed').hidden = !curPage();
+  }
 })();
