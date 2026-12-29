@@ -1,0 +1,10 @@
+[Unit]
+Description=my-network-lab :: VRRP virtual interfaces
+After=systemd-networkd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/router-cli --boot
+
+[Install]
+WantedBy=multi-user.target

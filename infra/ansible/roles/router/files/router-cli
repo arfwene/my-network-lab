@@ -11,6 +11,12 @@
 
   router-cli                      명령창을 연다 (접속하면 자동으로 열린다)
   router-cli -c 'show ip route'   한 줄만 실행한다
+  router-cli --boot               VRRP 의 가상 인터페이스를 다시 만든다 (lab-router.service)
+
+`write memory` 가 저장하는 곳은 둘이다. 켜질 때 각자의 주인이 읽는다.
+  /etc/frr/frr.conf          라우팅과 VRRP (FRR)
+  /etc/netplan/50-lab.yaml   포트의 주소와 서브인터페이스 (networkd)
+둘 다 [이 모듈 적용] 이 처음 상태로 다시 쓴다.
 """
 import fcntl
 import ipaddress
@@ -29,6 +35,8 @@ import time
 sys.path.insert(0, os.environ.get("LAB_CLI_LIB", "/usr/local/lib/lab-cli"))
 from labcli import CliError, Editor, child, shell  # noqa: E402
 
+NETPLAN = "/etc/netplan/50-lab.yaml"
+FRR_CONF = "/etc/frr/frr.conf"
 VTYSH = os.environ.get("LAB_VTYSH", "/usr/bin/vtysh")
 INVALID = "% Invalid input detected."
 
@@ -103,6 +111,90 @@ def address(words):
     return a
 
 
+def virtual(iface, group, vip, plen):
+    """VRRP 의 가상 MAC 을 가진 인터페이스를 만든다."""
+    dev = f"{iface}-{group}"
+    if not os.path.exists(f"/sys/class/net/{dev}"):
+        sh("ip", "link", "add", dev, "link", iface, "address", f"00:00:5e:00:01:{group:02x}",
+           "type", "macvlan", "mode", "bridge")
+    sh("ip", "addr", "replace", f"{vip}/{plen}", "dev", dev)
+    sh("ip", "link", "set", dev, "up")
+
+
+def home(d, vip):
+    return next((x for x in v4(d) if vip in x.network), None) if d else None
+
+
+def boot():
+    """저장된 VRRP 설정대로 가상 인터페이스를 만든다. 포트에 주소가 붙을 때까지 기다린다."""
+    todo, iface = [], None
+    with open(FRR_CONF, encoding="utf-8") as f:
+        for line in f:
+            m = re.match(r"interface (\S+)", line)
+            v = re.match(r"\s+vrrp (\d+) ip (\S+)", line)
+            if m:
+                iface = m[1]
+            elif v and iface:
+                todo.append((iface, int(v[1]), ipaddress.IPv4Address(v[2])))
+    for _ in range(120):
+        lk = links()
+        for t in list(todo):
+            at = home(lk.get(t[0]), t[2])
+            if at:
+                virtual(*t, at.network.prefixlen)
+                todo.remove(t)
+        if not todo:
+            return 0
+        time.sleep(1)
+    print("만들지 못한 가상 인터페이스:", todo, file=sys.stderr)
+    return 1
+
+
+def save_ports(kept):
+    """지금 포트의 주소와 서브인터페이스를 netplan 에 적는다. 관리망은 건드리지 않는다."""
+    import yaml
+    with open(NETPLAN, encoding="utf-8") as f:
+        was = f.read()
+    conf = yaml.safe_load(was)
+    net, lk = conf["network"], links()
+    old = {**(net.get("vlans") or {})}
+    vlans = {n: {**old.get(n, {}), "id": vid(d), "link": n.split(".")[0]} for n, d in lk.items() if vid(d)}
+    for n, d in lk.items():
+        at = vlans.get(n) or (net.get("ethernets") or {}).get(n) or (net.get("dummy-devices") or {}).get(n)
+        if at is None:
+            continue
+        have = at.get("addresses") or []
+        if n in kept:
+            now = [str(x) for x in kept[n]]
+        elif "UP" in d["flags"]:
+            now = [str(x) for x in v4(d)]
+        else:                                # 꺼진 포트는 커널에 주소가 없다. 적힌 것을 지킨다
+            now = [x for x in have if ":" not in x]
+        now += [x for x in have if ":" in x]
+        at.pop("addresses", None)
+        if now:
+            at["addresses"] = now
+    net.pop("vlans", None)
+    if vlans:
+        net["vlans"] = vlans
+
+    def put(text):
+        tmp = NETPLAN + ".new"
+        with open(os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, NETPLAN)
+
+    put("# router-cli 의 write memory 가 썼다. [이 모듈 적용] 을 누르면 처음 상태로 다시 쓴다.\n"
+        + yaml.safe_dump(conf, sort_keys=False, allow_unicode=True))
+    try:
+        sh("netplan", "generate")
+    except CliError:
+        put(was)
+        raise
+
+
 # ------------------------------------------------------------------ 뒤에서 도는 vtysh
 class Vtysh:
     def __init__(self):
@@ -173,7 +265,7 @@ class Vtysh:
 # 여기서 처리하는 명령. 나머지는 모두 vtysh 로 넘긴다. <…> 뒤는 줄 끝까지 값으로 받는다.
 EXEC = {
     "copy running-config startup-config": "save", "write": "save", "write memory": "save",
-    "disable": "disable", "enable": "enable", "exit": "leave", "logout": "leave", "quit": "leave",
+    "disable": "disable", "enable": "enable", "reload": "reload", "exit": "leave", "logout": "leave", "quit": "leave",
     "lab-whereami": "whereami", "linux": "linux",
     "ping <A.B.C.D>": "ping", "traceroute <A.B.C.D>": "trace", "tcpdump <LINE>": "tcpdump",
     "show arp": "arp", "show ip arp": "arp", "show ip interface brief": "brief",
@@ -190,7 +282,7 @@ HELP = {
     "encapsulation": "서브인터페이스가 받을 VLAN 태그를 정합니다", "dot1Q": "802.1Q 태그", "<1-4094>": "VLAN 번호",
     "configure": "설정 모드로 들어갑니다", "clear": "상태를 지우고 다시 시작합니다", "terminal": "터미널",
     "end": "설정 모드를 끝냅니다", "router": "라우팅 프로토콜을 설정합니다", "vrrp": "게이트웨이 이중화",
-    "copy": "설정을 저장합니다", "write": "설정을 저장합니다", "memory": "startup-config 에 저장합니다",
+    "reload": "장비를 다시 켭니다", "copy": "설정을 저장합니다", "write": "설정을 저장합니다", "memory": "startup-config 에 저장합니다",
     "running-config": "지금 설정", "startup-config": "저장된 설정", "disable": "user 모드로 돌아갑니다",
     "enable": "privileged 모드로 들어갑니다", "exit": "접속을 끝냅니다", "logout": "접속을 끝냅니다",
     "quit": "접속을 끝냅니다", "lab-whereami": "포트마다 어디에 연결되어 있는지 봅니다", "linux": "리눅스 셸로 나갑니다",
@@ -207,7 +299,7 @@ segment-routing tunnel vni watchfrr zebra""".split())
 USER_OK = ("show", "ping", "traceroute", "enable", "exit", "logout", "quit", "lab-whereami", "linux")
 # 줄임말이 다른 명령과 겹치지 않게 하는 가장 짧은 길이
 SHORTEST = {"encapsulation": 3, "enable": 2, "tcpdump": 7, "linux": 5, "lab-whereami": 5, "disable": 4, "logout": 4,
-            "ping": 2, "traceroute": 2, "write": 2, "exit": 2, "quit": 1, "copy": 2, "address": 2, "arp": 2,
+            "ping": 2, "traceroute": 2, "write": 2, "exit": 2, "quit": 1, "reload": 3, "copy": 2, "address": 2, "arp": 2,
             "interfaces": 10, "interface": 3, "running-config": 2, "startup-config": 2, "brief": 2, "no": 2, "show": 2,
             "shutdown": 3}
 
@@ -334,7 +426,24 @@ class Cli:
 
     def do_save(self, a, line):
         self.quiet("write memory")
-        self.say("Building configuration...\n[OK]\n(라우팅 설정만 저장합니다. 포트의 주소와 서브인터페이스는 재부팅하면 사라집니다)")
+        save_ports({n: a for k in self.kept.values() for n, a in k.items()})
+        self.say("Building configuration...\n[OK]")
+
+    def do_reload(self, a, line):
+        """장비를 다시 켠다. 저장하지 않은 설정은 사라진다."""
+        if not self.ed or not sys.stdin.isatty():
+            raise CliError("% 명령창에서만 쓸 수 있습니다.")
+        ans = input("System configuration has been modified. Save? [yes/no]: ").strip().lower()
+        if ans in ("y", "ye", "yes"):
+            self.do_save([], "")
+        elif ans not in ("n", "no"):
+            raise CliError("% yes 나 no 로 답해 주세요.")
+        if input("Proceed with reload? [confirm] ").strip().lower() not in ("", "y", "yes"):
+            return
+        self.say(f"{self.vt.host} 을(를) 다시 켭니다. 1분쯤 뒤에 터미널을 다시 여세요.")
+        sys.stdout.flush()
+        sh("systemctl", "reboot")
+        self.over = True
 
     def do_whereami(self, a, line):
         self.child(["lab-whereami"])
@@ -540,26 +649,22 @@ class Cli:
 
     def vrrp(self, line, no, group, ip):
         """FRR 의 VRRP 는 가상 MAC 을 가진 macvlan 이 있어야 동작한다. Cisco 는 알아서 만든다."""
-        dev, d = f"{self.iface}-{group}", links().get(self.iface)
+        d = links().get(self.iface)
         if no:
             self.pass_on(line)
             if not ip:
-                sh("ip", "link", "del", dev, check=False)
+                sh("ip", "link", "del", f"{self.iface}-{group}", check=False)
             return
         try:
             vip = ipaddress.IPv4Address(ip)
         except ValueError:
             return self.pass_on(line)
-        home = next((x for x in v4(d) if vip in x.network), None) if d else None
-        if not home:
+        at = home(d, vip)
+        if not at:
             raise CliError("% 가상 IP 가 이 포트의 대역에 없습니다. 포트의 주소부터 정합니다.")
-        if home.ip == vip:
+        if at.ip == vip:
             raise CliError(f"% {vip} 은(는) 이 포트의 주소입니다. 포트에 다른 주소를 먼저 줍니다.")
-        if not os.path.exists(f"/sys/class/net/{dev}"):
-            sh("ip", "link", "add", dev, "link", self.iface, "address", f"00:00:5e:00:01:{group:02x}",
-               "type", "macvlan", "mode", "bridge")
-        sh("ip", "addr", "replace", f"{vip}/{home.network.prefixlen}", "dev", dev)
-        sh("ip", "link", "set", dev, "up")
+        virtual(self.iface, group, vip, at.network.prefixlen)
         time.sleep(0.3)
         self.pass_on(line)
 
@@ -592,6 +697,8 @@ class Cli:
 
 
 def main(argv):
+    if argv == ["--boot"]:
+        return boot()
     if argv and (len(argv) % 2 or argv[::2] != ["-c"] * (len(argv) // 2)):
         print(__doc__, file=sys.stderr)
         return 2

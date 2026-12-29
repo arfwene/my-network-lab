@@ -187,6 +187,7 @@ IOS 의 ACL 은 끝에 보이지 않는 `deny any` 가 있어서, 허용하지 �
 |---|---|---|
 | 백업 | `copy running-config tftp:` | `show running-config` 출력을 저장합니다 |
 | 저장 | `write memory` | `write memory` |
+| 다시 켜기 | `reload` | `reload` |
 | 되돌리기 | `configure replace <파일>` | 백업한 설정을 다시 넣습니다 |
 | 원격 작업의 안전장치 | `reload in 10` → 확인 뒤 `reload cancel` | 관리망으로 접속해서 고칩니다 |
 
@@ -194,10 +195,9 @@ IOS 의 ACL 은 끝에 보이지 않는 `deny any` 가 있어서, 허용하지 �
 
 ---
 
-## 실장비로 옮겨 갈 때 다른 점 세 가지
+## 실장비로 옮겨 갈 때 다른 점
 
 | 무엇 | Cisco IOS | 이 랩 |
 |---|---|---|
 | 마스크 표기 | `{{ netmask(zone['site-b']) }}`, OSPF 는 `{{ wildcard }}` | `{{ '/' ~ zone['site-b'].split('/')[1] }}` |
 | 인터페이스 이름 | `GigabitEthernet0/1` · `Gi0/1.10` | `eth1` · `eth1.10` |
-| 설정 저장 | 저장하지 않으면 재부팅할 때 사라집니다 | `write memory` 는 라우팅 설정만 저장합니다. 포트의 주소와 서브인터페이스는 [이 모듈 적용] 으로 되돌립니다 |

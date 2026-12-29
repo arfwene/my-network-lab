@@ -144,6 +144,18 @@
 - name: 그룹이 붙도록 접속을 다시 연다
   ansible.builtin.meta: reset_connection
 
+- name: 다시 켜질 때 VRRP 가상 인터페이스를 만드는 서비스
+  ansible.builtin.copy:
+    src: lab-router.service
+    dest: /etc/systemd/system/lab-router.service
+    mode: "0644"
+
+- name: 그 서비스를 등록한다 (지금은 위에서 이미 만들었다)
+  ansible.builtin.systemd:
+    name: lab-router
+    enabled: true
+    daemon_reload: true
+
 - name: FRR 활성화
   ansible.builtin.systemd:
     name: frr

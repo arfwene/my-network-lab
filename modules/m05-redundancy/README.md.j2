@@ -595,6 +595,19 @@ ip neigh show {{ gw.vlan10 }}
 | 게이트웨이의 MAC | `ip neigh show {{ gw.vlan10 }}` | `pc1` | `{{ vrrp.vlan10.virtual_mac }}` |
 | 통신 | `ping {{ ip.web }}` | `pc1` `pc2` | 응답 있음 |
 
+모두 맞으면 `r1` 과 `r5` 에서 저장합니다. 저장하지 않은 라우터는 재부팅하면 처음 설정으로 돌아옵니다.
+그러면 `r1` 이 `{{ gw.vlan10 }}` 를 다시 실주소로 써서 `r5` 의 가상 IP 와 겹칩니다.
+
+```
+# r1
+r1# write memory
+```
+
+```
+# r5
+r5# write memory
+```
+
 ---
 
 ## 4. 확인한다
