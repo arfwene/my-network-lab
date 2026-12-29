@@ -52,12 +52,12 @@ def _read_spec(module_id):
 def _included(module_id, block):
     """앞 모듈의 검사를 그대로 가져온다.
 
-    캡스톤(M11)이 "앞 모듈 전체를 한 번에" 확인하는 방식이다 (PLAN 6.6).
-    검사를 복사해 두면 원본이 고쳐졌을 때 캡스톤만 낡아 버리므로 참조로 가져온다.
+    마무리 모듈(M11)이 "앞 모듈 전체를 한 번에" 확인하는 방식이다.
+    검사를 복사해 두면 원본이 고쳐졌을 때 M11 만 낡아 버리므로 참조로 가져온다.
 
       · id 는 `<출처>.<원래 id>` 로 바꾼다 — 모듈이 다르면 같은 id 가 있을 수 있다
-        (m03·m04 의 cross-site-http, m03·m06 의 r1-no-leftover)
-      · 제목 앞에 출처를 붙인다. 캡스톤에서는 **어느 계층이 깨졌는지**가 바로 보여야 한다
+        (m03·m04 의 cross-site-http)
+      · 제목 앞에 출처를 붙인다. 모아 놓고 보면 **어느 계층이 깨졌는지**가 바로 보여야 한다
       · 가져온 모듈의 include 는 따라가지 않는다 (한 단계만) — 순환을 만들 여지를 없앤다
     """
     out = []
@@ -68,7 +68,7 @@ def _included(module_id, block):
         only = inc.get("only")
         drop = set(inc.get("exclude") or [])
         # 오타를 조용히 넘기지 않는다. 검사 하나가 소리 없이 빠지는 것이 가장 나쁘다 —
-        # 시험은 그대로 돌아가고 아무도 빠진 줄 모른다.
+        # 검증은 그대로 돌아가고 아무도 빠진 줄 모른다.
         for wid in list(only or []) + sorted(drop):
             if wid not in have:
                 raise SystemExit(f"{module_id}: {src} 에 '{wid}' 검사가 없다")
@@ -80,67 +80,15 @@ def _included(module_id, block):
             c = dict(c)
             c["id"] = f"{src}.{c['id']}"
             c["title"] = f"{src.upper()} · {c['title']}"
+            c["see_module"] = src
             out.append(c)
     return out
 
 
-def _drill_scope(upto):
-    """이 중간 점검에서 **장애가 나올 수 있는 모듈**. 없으면 None.
-
-    판정 범위를 여기까지만 좁힌다. 중간 점검은 성적도 시계도 없는 자리인데
-    앞 모듈 검사를 전부 돌리면, 한 개 심어 놓은 장애를 찾으라 해 놓고 그와
-    상관없는 모듈까지 다시 세우게 만든다. 뽑을 수 있는 장애가 m04~m07 뿐이면
-    m00~m03 검사는 **어차피 통과할 것**이라, 돌려 봐야 할 일만 늘린다.
-
-    고르는 기준은 그 점검의 pool 이다. 따로 목록을 만들지 않는다 —
-    두 곳에 적으면 pool 에 장애를 더했을 때 한쪽만 낡는다.
-    """
-    for cp in (((L.SITE.get("console") or {}).get("drill") or {})
-               .get("checkpoints") or []):
-        if cp.get("stage") != upto:
-            continue
-        # `m05-02` → `m05`. 시나리오 id 앞자리가 곧 모듈 id 다.
-        return {s.split("-")[0] for s in (cp.get("pool") or [])} or None
-    return None
-
-
-def _cumulative(module_id, upto):
-    """`upto` 단계까지의 **앞 모듈 검사**. 중간 점검이 이걸 쓴다.
-
-    중간 점검은 여러 모듈에 걸친 장애 하나를 가려 놓고 푸는 자리인데, 판정은
-    그 단계 모듈의 검사 하나로만 했다. 그래서 M1 의 링크를 내려 놓고 M3 의
-    검사를 돌리면 **아무것도 실패하지 않는다** — 누르자마자 통과가 뜬다.
-
-    어느 검사를 가져올지는 새로 정하지 않는다. 캡스톤(m11)이 이미 **끝까지
-    살아남는 검사**만 골라 두었으므로 그 목록을 그대로 쓰고, 이번 단계보다
-    나중 모듈과 **이 점검에서 장애가 나올 수 없는 모듈**을 걸러낸다.
-    목록이 한 곳이라 한쪽만 낡을 일이 없다.
-    (그 단계 모듈 자신의 검사는 호출한 쪽이 통째로 쓴다 — 캡스톤 기준으로
-     솎아낸 것이 아니라 그 단계에서 참인 것 전부여야 하기 때문이다.)
-    """
-    cap = ((L.SITE.get("console") or {}).get("capstone") or {}).get("module")
-    if not cap or cap == module_id:
-        return []
-    scope = _drill_scope(upto)
-    block = _read_spec(cap)[1].get("checks") or {}
-    incs = []
-    for inc in block.get("include") or []:
-        src = inc["from"]
-        if src == module_id:
-            continue
-        if not L.stage_le(_read_spec(src)[0]["stage"], upto):
-            continue
-        if scope is not None and src not in scope:
-            continue
-        incs.append(inc)
-    return _included(module_id, {"include": incs})
-
-
-def load_checks(module_id, lab_id, upto=None):
+def load_checks(module_id, lab_id):
     meta, spec = _read_spec(module_id)
     block = spec.get("checks") or {}
-    items = (_cumulative(module_id, upto) if upto else []) \
-        + _included(module_id, block) + (block.get("items") or [])
+    items = _included(module_id, block) + (block.get("items") or [])
     # id 가 겹치면 결과 파일 이름이 겹쳐 한쪽이 조용히 사라진다. 앞의 것을 남긴다.
     seen, uniq = set(), []
     for c in items:
@@ -204,25 +152,23 @@ def build_playbook(checks, result_dir):
 
 
 def evaluate(c, raw):
-    """검사 하나의 통과 여부와 이유."""
+    """검사 하나의 통과 여부와 이유. 이유는 교육생이 읽는다."""
     if raw is None:
-        return False, "실행되지 않았다 (노드에 접속하지 못했을 수 있다)"
+        return False, "장비에 접속하지 못했습니다. 랩이 켜져 있는지 확인해 주세요."
     out = (raw.get("stdout") or "").strip()
+    seen = f"실제 결과: {out[:120]}" if out else "실제로는 아무것도 나오지 않았습니다."
     rc = raw.get("rc", -1)
-    want_rc = c.get("expect_rc", 0)
-    if rc != want_rc:
-        return False, f"종료 코드 {rc} (기대 {want_rc})" + (f" — {raw.get('stderr','')[:120]}" if raw.get("stderr") else "")
-    if "expect" in c and c["expect"] not in out:
-        return False, f"출력에 '{c['expect']}' 가 없다 (실제: {out[:120] or '(빈 출력)'})"
-    for w in c.get("expect_all", []):
+    if rc != c.get("expect_rc", 0):
+        why = (raw.get("stderr") or "").strip()[:120]
+        return False, f"확인 명령이 실패했습니다 (종료 코드 {rc})." + (f" {why}" if why else "")
+    for w in ([c["expect"]] if "expect" in c else []) + list(c.get("expect_all") or []):
         if w not in out:
-            return False, f"출력에 '{w}' 가 없다"
-    for w in c.get("expect_none", []):
+            return False, f"결과에 '{w}' 이(가) 보여야 합니다. {seen}"
+    for w in c.get("expect_none") or []:
         if w in out:
-            # 무엇이 있으면 안 되는지만 말하면 어디를 볼지 알 수 없다. 실제 출력을 함께 준다.
-            return False, f"출력에 '{w}' 가 있으면 안 된다 (실제: {out[:120]})"
+            return False, f"결과에 '{w}' 이(가) 없어야 합니다. {seen}"
     if c.get("expect_regex") and not re.search(c["expect_regex"], out):
-        return False, f"출력이 패턴 '{c['expect_regex']}' 와 맞지 않는다"
+        return False, f"결과가 목표와 다릅니다. {seen}"
     return True, "통과"
 
 
@@ -232,10 +178,9 @@ def main():
     ap.add_argument("--module", required=True)
     ap.add_argument("--out")
     ap.add_argument("--inventory", help="기본: infra/ansible/inventory/lab<N>")
-    ap.add_argument("--upto", help="이 단계까지의 앞 모듈 검사도 함께 돌린다 (중간 점검)")
     args = ap.parse_args()
 
-    meta, checks = load_checks(args.module, args.lab, args.upto)
+    meta, checks = load_checks(args.module, args.lab)
     out_path = Path(args.out) if args.out else \
         L.ROOT / f"var/state/checks-lab{args.lab}-{args.module}.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)

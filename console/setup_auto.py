@@ -146,7 +146,7 @@ async def _step_access():
 async def _run(runner, step, action, why_busy="다른 설치 작업이 도는 중이다"):
     """설치 작업 하나를 걸고 끝날 때까지 기다린다."""
     try:
-        job = await runner.submit(jobs.SETUP_LAB, action, "m11", None, None)
+        job = await runner.submit(jobs.SETUP_LAB, action, "m11", None)
     except jobs.NotReady as e:
         _mark(step, False, getattr(e, "message", None) or str(e), tried=True)
         return False

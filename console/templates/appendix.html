@@ -10,16 +10,12 @@
       {% for d in docs %}
       <li>
         <a class="mod {{ 'on' if d.id == doc.id }}" href="/appendix?doc={{ d.id }}">
-          <span class="dot done"></span>
-          <span class="t"><b>{{ loop.index }}</b> {{ d.title.split(' — ')[0] }}</span>
-          <span class="d">{{ '🖨' if d.print else '' }}</span>
+          <span class="no">{{ loop.index }}</span>
+          <span class="t">{{ d.title.split(' — ')[0] }}</span>
         </a>
       </li>
       {% endfor %}
     </ul>
-    <p class="legend">🖨 인쇄해서 곁에 두기를 권하는 것</p>
-    <p class="legend"><a href="/">← 모듈로 돌아가기</a></p>
-    <p class="legend"><a href="/labmap">랩 지도 →</a></p>
   </aside>
 
   <section class="content" id="module">
@@ -30,12 +26,14 @@
         <p class="meta">{{ doc.summary }}</p>
       </div>
     </div>
-    <p class="note">
-      부록에는 퀴즈도 검사도 없습니다. <b>처음부터 전부 열려 있고</b>, 언제든 여기로 와서 보면 됩니다.
-      주소는 지금 보고 있는 <b>lab {{ lab_id }}</b> 의 실제 값입니다.
-      <span class="muted">원본: <code>docs/appendix/{{ doc.id }}.md.j2</code> · 인쇄용 사본: <code>dist/appendix/{{ doc.id }}.md</code></span>
-    </p>
     <article class="doc">{{ doc_html | safe }}</article>
   </section>
+
+  <aside class="side">
+    <nav class="toc" id="toc" hidden>
+      <h3>이 문서의 차례</h3>
+      <ol></ol>
+    </nav>
+  </aside>
 </main>
 {% endblock %}

@@ -10,7 +10,7 @@ usage:  python3 tools/gen-jumpaccess.py [--lab N] [--out dist]
   랩 노드는 사무실에서 직접 보이지 않는다. 교육생은 운영 서버를 ProxyJump 로 거쳐 들어온다.
   그런데 운영 서버는 콘솔·Terraform·Ansible 이 도는 장비다. 여기에 교육생 **셸**을 주면
 
-    · 모듈 해설(answers.md)과 캡스톤 장애 대응표를 읽을 수 있고
+    · 퀴즈 정답(assessment.yml)을 읽을 수 있고
     · 다른 랩의 관리망으로 그대로 나갈 수 있다 (운영 서버는 전 랩에 발을 걸치고 있다)
 
   그래서 이 계정은 **셸이 없고, 자기 랩 노드 22번으로만 나갈 수 있다.**

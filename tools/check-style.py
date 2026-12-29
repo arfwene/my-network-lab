@@ -104,21 +104,6 @@ def shape_leaks(mod_dir):
     return out
 
 
-# 앞 모듈을 가리켜도 되는 자리. 중간 점검은 **누적 범위를 진단하는 것**이 목적이라
-# 범위 표기가 곧 그 과제의 정의다. 앞 모듈의 산출물을 요구하지는 않으므로,
-# 늦게 합류한 사람도 랩만 있으면 풀 수 있다.
-BACK_OK = {
-    ("m03", "### 과제 6. ★ 중간 점검 — 증상만 보고 진단하기 (M1~M3 범위)"),
-    ("m07", "### 과제 3. ★ 중간 점검 — 증상만 보고 진단하기 (M4~M7 범위)"),
-    # 판정 범위도 같은 이유로 적어 둔다. [결과 확인] 이 앞 모듈 검사까지
-    # 돌린다는 사실을 숨기면, 통과 못 한 사람이 이 모듈만 들여다보게 된다.
-    ("m03", "| **[결과 확인]** | **M1~M3 전 범위**의 검사를 돌립니다. "
-            "통과하면 **정답을 보지 않고** 끝납니다 |"),
-    ("m07", "| **[결과 확인]** | **M4~M7 전 범위**의 검사를 돌립니다. "
-            "통과하면 **정답을 보지 않고** 끝납니다 |"),
-}
-
-
 CODE_FENCE = re.compile(r"```[a-z]*\n.*?```", re.S)
 MD_IN_CODE = re.compile(r"\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\n]+\)|(?<!`)`[^`\n]+`(?!`)")
 
@@ -198,32 +183,6 @@ def ctx_missing(mod_dir):
     return out
 
 
-def back_refs(mod_dir):
-    """과제가 **앞 모듈**을 가리키는 자리. [(줄번호, 줄)] 을 돌려준다.
-
-    과제는 그 모듈 안에서 끝나야 한다. 앞 모듈에서 만든 캡처·점검표·표를
-    가져오라고 하면, 늦게 합류했거나 그 파일을 잃은 사람은 손도 못 댄다.
-    앞을 가리키는 것(`M4 로 넘어가도 됩니다`)은 의존이 아니므로 놔둔다.
-    캡스톤(M11)만 예외다 — 전 과정을 모아 보는 자리이기 때문.
-    """
-    f = mod_dir / "tasks.md.j2"
-    try:
-        me = int(mod_dir.name[1:3])
-    except ValueError:
-        return []
-    if me == 11 or not f.exists():
-        return []
-    out = []
-    for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
-        if (mod_dir.name[:3], line.strip()) in BACK_OK:
-            continue
-        for n in re.findall(r"\bM(\d)\b", line):
-            if int(n) < me:
-                out.append((i, line.strip()[:70]))
-                break
-    return out
-
-
 def quiz_count(mod_dir):
     """그 모듈의 퀴즈 문항 수. assessment.yml 이 없으면 0."""
     f = mod_dir / "assessment.yml"
@@ -233,7 +192,7 @@ def quiz_count(mod_dir):
     return len((d.get("quiz") or {}).get("questions") or [])
 
 
-#  교재 · 과제는 존댓말로 쓴다 (docs/STYLE.md 1). 예전 모듈은 평서형(`~한다`)이라
+#  교재는 존댓말로 쓴다 (docs/STYLE.md 1). 예전 모듈은 평서형(`~한다`)이라
 #  한 번에 다 못 바꾼다 — 막지 않고 **몇 문장 남았는지만** 센다. 0 이면 다 바뀐 것이다.
 #  제목과 도입부(첫 `---` 위)는 이름표에 가까우므로 세지 않는다.
 #
@@ -312,13 +271,8 @@ def measure(p):
     sent = len(re.findall(r"(?:다|요)[.]|[.!?]\s*$", body, re.M)) or 1
     ntab, tab_lines, tiny, all_lines = tables(raw)
     return {
-        # 평서형은 **교육생이 보는 문서 전부**에서 센다. README 만 보면
-        # 과제에 남은 평서형을 아무도 못 잡는다 — 과제도 교육생이 읽는다.
-        # answers 는 강사용이라 평서형이 맞다 (STYLE §1). 세지 않는다.
-        "plain": sum(len(plain_sentences(f.read_text(encoding="utf-8")))
-                     for f in (p, p.parent / "tasks.md.j2") if f.exists()),
-        "plain_at": [(f.name, t) for f in (p, p.parent / "tasks.md.j2") if f.exists()
-                     for t in plain_sentences(f.read_text(encoding="utf-8"))],
+        "plain": len(plain_sentences(raw)),
+        "plain_at": [(p.name, t) for t in plain_sentences(raw)],
         "lines": len(lines), "quote_lines": len(quotes), "quote_blocks": len(blocks),
         "bad_prefix": bad_prefix, "bold": bold, "sent": sent, "tiny": tiny,
         "bold_per_sent": bold / sent, "quote_per_100": len(quotes) / max(len(lines), 1) * 100,
@@ -347,16 +301,15 @@ def main(only=None):
     if only:
         files = [f for f in files if f.parent.name.startswith(only)]
     bad = 0
-    over, leaks, backs, mds, sudos, ctxs, fqs = [], [], [], [], [], [], []
-    print(f"{'모듈':<6}{'퀴즈':>6}{'모양누출':>9}{'앞모듈참조':>11}{'코드속MD':>10}{'sudo빠짐':>10}"
+    over, leaks, mds, sudos, ctxs, fqs = [], [], [], [], [], []
+    print(f"{'모듈':<6}{'퀴즈':>6}{'모양누출':>9}{'코드속MD':>10}{'sudo빠짐':>10}"
           f"{'라우터표시':>11}{'인용속코드':>11}{'굵게/문장':>10}{'인용/100줄':>11}{'표%':>7}"
           f"{'작은표':>7}{'머리말없는인용':>15}{'평서형':>8}")
-    print("-" * 136)
+    print("-" * 125)
     for f in files:
         m = measure(f)
         nq = quiz_count(f.parent)
         sl = shape_leaks(f.parent)
-        br = back_refs(f.parent)
         mc = md_in_code(f.parent)
         sd = sudo_missing(f.parent)
         marks = []
@@ -374,9 +327,6 @@ def main(only=None):
         if cx:
             marks.append("라우터표시")
             ctxs += [(f.parent.name[:3], fn, s) for fn, s in cx]
-        if br:
-            marks.append("앞모듈")
-            backs += [(f.parent.name[:3], ln, s) for ln, s in br]
         if sl:
             marks.append("모양")
             leaks += [(f.parent.name[:3], qid, why) for qid, why in sl]
@@ -390,7 +340,7 @@ def main(only=None):
         if m["tiny"]: marks.append("작은표")
         if m["bad_prefix"]: marks.append("머리말")
         col = R if marks else G
-        print(f"{col}{f.parent.name[:4]:<6}{nq:>6}{len(sl):>9}{len(br):>11}{len(mc):>10}{len(sd):>10}"
+        print(f"{col}{f.parent.name[:4]:<6}{nq:>6}{len(sl):>9}{len(mc):>10}{len(sd):>10}"
               f"{len(cx):>11}{len(fq):>11}{m['bold_per_sent']:>10.2f}"
               f"{m['quote_per_100']:>11.1f}{m['table_pct']:>7.1f}{len(m['tiny']):>7}"
               f"{len(m['bad_prefix']):>15}{m['plain']:>8}{N}")
@@ -406,12 +356,12 @@ def main(only=None):
                 print(f"        {Y}머리말 없는 인용구{N}: {b[:60]}")
             for b in m["tiny"][:2]:
                 print(f"        {Y}2열 3행 이하 표{N}: {b}")
-    print("-" * 136)
-    print(f"기준: 퀴즈 ≤ {QUIZ_MAX}문항 · 모양누출 0 · 앞모듈참조 0 · 코드속MD 0 · sudo빠짐 0 · "
+    print("-" * 125)
+    print(f"기준: 퀴즈 ≤ {QUIZ_MAX}문항 · 모양누출 0 · 코드속MD 0 · sudo빠짐 0 · "
           f"라우터표시 0 · 인용속코드 0 · 굵게/문장 ≤ {BOLD_MAX} · 인용/100줄 ≤ {QUOTE_MAX} · 작은표 0 · "
           f"머리말 없는 인용구 0")
     print("표% 와 평서형은 참고값이다 — 표는 찾아보는 문서면 높아도 맞고,")
-    print("평서형은 아직 존댓말로 안 바꾼 모듈이 몇 문장 남았는지를 센다 (0 이 목표).")
+    print("평서형은 교재에 존댓말이 아닌 문장이 몇 개인지를 센다 (0 이 목표).")
     if bad:
         print(f"{Y}{bad}개 모듈이 기준을 넘는다 (docs/STYLE.md){N}")
     else:
@@ -424,14 +374,12 @@ def main(only=None):
         print(f"{R}✘{N} {mod}/{fn} root 명령에 sudo 가 없다 — {s}")
     for mod, fn, s in ctxs:
         print(f"{R}✘{N} {mod}/{fn} 라우터 블록에 vtysh · linux 표시가 없다 — {s}")
-    for mod, ln, s in backs:
-        print(f"{R}✘{N} {mod} tasks.md.j2:{ln} 이 앞 모듈을 가리킨다 — {s}")
     for mod, qid, why in leaks:
         print(f"{R}✘{N} {mod} {qid}: {why} — 모양만 보고 정답을 고를 수 있다")
     for name, n in over:
         print(f"{R}✘{N} {name} 의 퀴즈가 {n}문항이다 — {QUIZ_MAX}문항까지만 둔다 "
               f"(modules/{name}/assessment.yml)")
-    return 1 if (over or leaks or backs or mds or sudos or ctxs) else 0
+    return 1 if (over or leaks or mds or sudos or ctxs) else 0
 
 
 if __name__ == "__main__":

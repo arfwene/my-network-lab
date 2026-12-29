@@ -10,6 +10,7 @@
 
 주소 조합 로직이 여러 곳에 흩어지면 반드시 어긋난다 (PLAN 6.5 R1/R5).
 """
+import json
 import ipaddress
 import copy
 import yaml
@@ -308,6 +309,24 @@ def mgmt_gateway(lab_id):
 def mgmt_ip(lab_id, node):
     return _a4(mgmt_net(lab_id), IPAM["management"]["hosts"][node])
 
+
+
+ACCESS_POLICY = Path("/etc/my-network-lab/policy.json")
+
+
+def access_policy_gap(path=ACCESS_POLICY):
+    """설계에는 있는데 점프 계정이 못 나가는 노드 이름들.
+
+    점프 계정이 어디로 나갈 수 있는지는 root 소유 정책 파일이 정한다. 설계에 노드가
+    늘어도 그 파일은 그대로라, 새 노드에만 ssh 가 막힌다. 콘솔은 그 파일을 못 고치므로
+    (고칠 수 있으면 콘솔이 곧 root 다) 여기서는 찾아서 알리기만 한다.
+    """
+    try:
+        labs = json.loads(path.read_text(encoding="utf-8"))["labs"]
+    except (OSError, ValueError, KeyError):
+        return []                      # 헬퍼를 설치하지 않은 서버다
+    return sorted({n["name"] for n in TOPO["nodes"] for lab, ips in labs.items()
+                   if mgmt_ip(int(lab), n["name"]) not in ips})
 
 def jump_ip(lab_id):
     return _a4(mgmt_net(lab_id), IPAM["access"]["jump_host"]["host_octet"])
@@ -787,7 +806,7 @@ def doc_context(lab_id=1, stage="m11"):
     return {
         "lab_id": lab_id, "stage": stage,
         # 이 모듈이 **직접 만드는 모듈**인가. [이 모듈 적용] 이 한 단계 앞의 설정을
-        # 올리는 단계들이다 (console.build_stages). 과제 끝의 "어떻게 제출하나" 가
+        # 올리는 단계들이다 (console.build_stages). 교재의 검증 안내가
         # 이 값에 따라 달라진다 — 만드는 모듈에서는 [이 모듈 적용] 직후에 검사가
         # 통과하지 않는다. 그걸 통과한다고 적어 두면 교육생이 검사를 못 믿게 된다.
         "build": stage in set(SITE.get("console", {}).get("build_stages") or []),
@@ -827,9 +846,4 @@ def doc_context(lab_id=1, stage="m11"):
         "bcast": {k: str(ipaddress.ip_network(v["cidr"]).broadcast_address)
                   for k, v in segs.items()},
         "fake_mac": "52:54:00:de:ad:01",
-        # 중간 점검이 놓인 단계. 교재가 "M3 · M7" 을 손으로 적지 않게 한다 —
-        # config/site.yml 에서 지점을 옮기면 교재도 따라 바뀌어야 하기 때문.
-        "checkpoints": [c["stage"].upper()
-                        for c in SITE.get("console", {}).get("drill", {})
-                        .get("checkpoints", [])],
     }

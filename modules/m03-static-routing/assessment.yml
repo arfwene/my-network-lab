@@ -1,9 +1,10 @@
-# M3 평가 — 퀴즈(경로 예측·판단) + 검사(양방향으로 넣었는가 · 뒷정리를 했는가) + 서술
+# M3 평가 — 퀴즈(경로 예측·판단) + 검사(양방향으로 넣었는가)
 quiz:
   pass_score: 100
   questions:
     # ── 3장에서 직접 만들며 본 화면을 그대로 지문으로 쓴다 ──────────
     - id: q1
+      see: "3.2"
       type: single
       text: |
         3.1 에서 `pc1` → `{{ ip.web }}` 은 `{{ gw.vlan10 }}` 이 보낸
@@ -22,9 +23,10 @@ quiz:
         3.2 뒤에는 `r2` 가 막습니다. `r2` 도 오류를 만들지만 `{{ ip.pc1 }}` 로 가는 길이
         없어 **보내지 못합니다.**
         오류를 돌려주려면 **오류를 보낼 길**이 있어야 한다 — 3.3 에서 같은 이야기를
-        더 크게 만납니다 (`r4` 가 `web` 에게는 말하는데 `pc1` 은 못 듣는 장면).
+        한 번 더 봅니다 (`r4` 가 `web` 에게는 말하는데 `pc1` 은 못 듣는 장면).
 
     - id: q2
+      see: "3.3"
       type: single
       text: |
         3.3 에서 `r2` 까지 넣고 나면 `pc1` → `{{ ip.web }}` 이 무응답이 됩니다.
@@ -46,10 +48,11 @@ quiz:
         그래서 `pc1` 쪽에서는 아무 일도 없는 것처럼 보입니다 — 무응답 장애의 정체가 이것입니다 (3.3).
 
     - id: q3
+      see: "2.2"
       type: single
       text: |
         Cisco 라우터의 시리얼(WAN) 포트에서는 정적 경로를 `ip route <대역> Serial0/0/0` 처럼
-        **next-hop 주소 없이 인터페이스만** 적어도 됩니다. 이더넷에서는 그러면 안 됩니다. 왜인가?
+        **next-hop 주소 없이 인터페이스만** 적어도 됩니다. 이더넷에서는 그러면 안 됩니다. 왜인가요?
       choices:
         - "이더넷은 대역폭이 커서 next-hop 을 적어야 부하가 분산되기 때문입니다"
         - "시리얼은 캡슐화가 HDLC 라 라우터가 주소를 자동으로 알아내기 때문입니다"
@@ -63,10 +66,11 @@ quiz:
         그 답이 next-hop 주소입니다. 이 랩의 라우터 간 링크는 이더넷이라 주소를 꼭 적습니다 (2.2 · 1.5).
 
     - id: q4
+      see: "2.9"
       type: single
       text: |
         `traceroute` 결과 중간 홉이 `* * *` 로 나옵니다. 그런데 최종 목적지까지는 응답이 옵니다.
-        무엇이 맞는가?
+        무엇이 맞나요?
       choices:
         - "그 홉이 ICMP Time Exceeded 를 보내지 않을 뿐, 패킷은 지나가고 있습니다"
         - "그 홉에서 패킷이 버려지고 있습니다. 절단 지점이므로 그 장비의 정책부터 확인해야 합니다"
@@ -77,9 +81,10 @@ quiz:
         `* * *` 는 **"그 홉이 응답을 안 했다"** 는 뜻이지 "패킷이 못 갔다"가 아닙니다.
         원인: ICMP 차단 정책 · **ICMP rate limit** · 응답 소스 주소 문제.
         마지막 줄까지 응답이 온다면 경로는 살아 있습니다.
-        → 이 오독으로 멀쩡한 구간을 파는 일이 실무에서 매우 흔합니다 (6.5).
+        → 이 오독으로 멀쩡한 구간을 파는 일이 실무에서 흔합니다 (2.9).
 
     - id: q5
+      see: "2.5"
       type: single
       text: "AD(Administrative Distance)와 메트릭(metric)의 차이로 옳은 것은?"
       choices:
@@ -94,8 +99,9 @@ quiz:
         → M4 에서 정적 경로를 반드시 걷어내야 하는 이유가 이것입니다. 안 걷으면 OSPF 가 학습해도 쓰이지 않습니다.
 
     - id: q6
+      see: "2.3"
       type: multi
-      text: "`show ip route` 출력에서 아래 표시가 뜻하는 것을 **옳게** 짝지은 것을 모두 고르시오."
+      text: "`show ip route` 출력에서 아래 표시가 뜻하는 것을 **옳게** 짝지은 것을 모두 고르세요."
       choices:
         - "`S` — 커널이 실제 전달에 쓰고 있는 경로"
         - "`S` — 정적 경로 (static)"
@@ -103,10 +109,11 @@ quiz:
         - "`>` — 이 경로가 실제로 선택되어 커널에 올라갔습니다"
       answer: [1, 2, 3]
       explain: |
-        `>*` 가 붙지 않은 경로는 **테이블에 있을 뿐 쓰이지 않는다**(next-hop 을 해석하지 못하는 등).
+        `>*` 가 붙지 않은 경로는 **테이블에 있을 뿐 쓰이지 않습니다**(next-hop 을 해석하지 못하는 등).
         "경로를 넣었는데 왜 안 되지" 의 절반이 여기서 갈립니다. **`>` 를 먼저 봐 주세요.**
 
     - id: q7
+      see: "2.8"
       type: single
       text: |
         `{{ zone['site-b'] }}` 경로 한 줄이 `{{ cidr.vlan40 }}` 을 포함합니다.
@@ -118,15 +125,16 @@ quiz:
         - "광고하는 경로 수가 줄어 링크 대역폭을 눈에 띄게 절약합니다"
       answer: [1]
       explain: |
-        M2 과제 1 에서 "요약 가능하게 배치하라"고 한 이유가 여기서 회수됩니다.
+        `r1` 에는 Site-B 전체를 가리키는 한 줄만 있습니다 (2.8).
         Site-B 에 VLAN 을 하나 더 만들어도 r1 의 설정은 그대로입니다.
         요약이 안 되는 설계는 대역을 추가할 때마다 **모든 라우터를 고쳐야 합니다.**
 
     - id: q8
+      see: "2.7"
       type: single
       text: |
         모든 라우터의 경로가 정상인데도 pc1 → web 통신만 안 됩니다.
-        r4 에서 web 으로는 ping 이 정상입니다. 다음으로 무엇을 확인해야 하는가?
+        r4 에서 web 으로는 ping 이 정상입니다. 다음으로 무엇을 확인해야 하나요?
       choices:
         - "r1 의 경로를 다시 봅니다 — 출발지 쪽 라우터가 가장 의심스럽고 확인도 가장 빠릅니다"
         - "스위치의 MAC 테이블을 봅니다 — L2 학습이 안 됐을 수 있습니다"
@@ -140,12 +148,12 @@ quiz:
 
     # ── 라우팅 테이블 읽기 ───────────────────────────────────────────
     #    답이 next-hop 주소 하나로 정해지는 것들이다.
-    #    "정적 라우팅은 어디까지 버티는가"(과제 3)는 설계 판단이라 과제에 남겨 둔다.
     - id: q9
+      see: "2.10"
       type: single
       text: |
         `r2` 와 `r4` 사이의 회선이 **중간에서** 끊겼습니다. 양쪽 라우터의 포트는 여전히 UP 입니다.
-        `r1` 에서 보니 Site-B 경로가 `>*` 를 달고 그대로 있습니다. 왜 그런가?
+        `r1` 에서 보니 Site-B 경로가 `>*` 를 달고 그대로 있습니다. 왜 그런가요?
       choices:
         - "FRR 이 끊김을 감지하는 데 시간이 걸립니다. 잠시 뒤면 그 줄은 사라집니다"
         - "`>*` 는 설정에 들어 있다는 표시일 뿐, 실제로 쓰인다는 뜻은 아닙니다"
@@ -156,10 +164,11 @@ quiz:
         정적 경로가 스스로 물러나는 조건은 **next-hop 이 해석되지 않을 때** 하나뿐입니다.
         대개 그 포트가 down 된 경우입니다. **그 너머**에서 끊긴 것은 라우터가 알 방법이 없습니다.
         그래서 패킷을 죽은 길로 계속 내보냅니다 — 정적 라우팅의 가장 큰 한계이고,
-        M4 에서 동적 라우팅으로 넘어가는 이유입니다 (5.7).
-        floating static 은 이 한계를 **부분적으로만** 메웁니다 (6.6).
+        M4 에서 동적 라우팅으로 넘어가는 이유입니다 (2.10).
+        floating static 은 이 한계를 **부분적으로만** 메웁니다 (2.5).
 
     - id: q10
+      see: "2.4"
       type: short
       text: |
         어떤 라우터의 테이블이 아래와 같습니다.
@@ -173,6 +182,7 @@ quiz:
         `/24` 도 맞지만 **더 긴 prefix 가 이깁니다.**
 
     - id: q11
+      see: "2.4"
       type: short
       text: |
         같은 테이블에서 `10.20.30.200` 으로 가는 패킷의 **next-hop** 은? (주소만)
@@ -183,9 +193,10 @@ quiz:
 
 
     - id: q12
+      see: "2.4"
       type: single
       text: |
-        같은 테이블에서 `10.20.31.8` 은 어디로 나가는가?
+        같은 테이블에서 `10.20.31.8` 은 어디로 나가나요?
       choices:
         - "eth1 로 직접 전달 — `10.20.0.0/16` 이 직접 연결입니다"
         - "10.1.0.13 — `10.20.31.7/32` 가 가장 긴 prefix 입니다"
@@ -198,12 +209,11 @@ quiz:
         `/32` 가 있으니 이웃 주소도 그쪽일 것 같지만 아닙니다 — 잘 틀리는 자리입니다.
 
 
-
-
 checks:
   required: true
   items:
     - id: r1-route-to-siteb
+      see: "3.2"
       kind: config
       title: "r1 에 Site-B 요약 경로가 있는가 (가는 길)"
       host: r1
@@ -215,9 +225,9 @@ checks:
           r1# configure terminal
           r1(config)# ip route {{ zone['site-b'] }} {{ p2p['r1-r2'].addresses.r2 }}
           r1(config)# end
-        설정 파일 기준으로 되돌리려면 셸에서 sudo systemctl restart frr
 
     - id: r2-routes-both
+      see: "3.3"
       kind: config
       title: "r2 에 양방향 경로가 다 있는가 (Site-A · Site-B)"
       host: r2
@@ -230,6 +240,7 @@ checks:
       hint: "r2 는 가운데 라우터입니다. 양쪽으로 가는 경로가 **둘 다** 있어야 합니다."
 
     - id: r4-return-route
+      see: "3.4"
       kind: config
       title: "r4 에 Site-A 리턴 경로가 있는가 ★"
       host: r4
@@ -241,19 +252,8 @@ checks:
           r4(config)# ip route {{ zone['site-a'] }} {{ p2p['r2-r4'].addresses.r2 }}
           r4(config)# end
 
-    - id: r1-no-leftover
-      kind: config
-      title: "6.2 에서 넣은 blackhole 경로를 정리했는가"
-      host: r1
-      run: "vtysh -c 'show ip route static'"
-      expect_none: ["blackhole", "{{ ip.web }}/32"]
-      hint: |
-        더 긴 prefix 가 남아 있으면 요약 경로가 무력화된 채 다음 모듈로 갑니다.
-          r1# configure terminal
-          r1(config)# no ip route {{ ip.web }}/32 blackhole
-          r1(config)# end
-
     - id: cross-site-ping
+      see: "4.1"
       kind: connectivity
       title: "pc1 → web 사이트 간 통신이 되는가"
       host: pc1
@@ -266,6 +266,7 @@ checks:
           ③ **반대 방향** 경로도 있는가 (리턴 경로)
 
     - id: cross-site-http
+      see: "4.1"
       kind: connectivity
       title: "pc1 → web HTTP 응답이 오는가 ★"
       host: pc1
@@ -276,6 +277,7 @@ checks:
         web 에서 systemctl status nginx 를 봐 주세요.
 
     - id: path-as-designed
+      see: "4.1"
       kind: state
       title: "경로가 설계대로 r1 → r2 → r4 를 지나는가"
       host: pc1
@@ -291,20 +293,11 @@ checks:
         - "{{ p2p['r2-r4'].addresses.r4 }}"
         - "{{ ip.web }}"
       hint: |
-        홉이 하나라도 빠지거나 `* * *` 가 남아 있으면 6.5 의 rate limit 을 되돌리지 않은 것입니다.
-        r2 에서: sudo sysctl -w net.ipv4.icmp_ratelimit=1000
-
-    - id: r2-icmp-restored
-      kind: config
-      title: "6.5 에서 건드린 ICMP rate limit 을 되돌렸는가"
-      host: r2
-      run: "cat /proc/sys/net/ipv4/icmp_ratelimit"
-      expect: "1000"
-      hint: |
-        sudo sysctl -w net.ipv4.icmp_ratelimit=1000
-        이걸 놔두면 다음 모듈에서 traceroute 가 계속 `* * *` 로 나와 엉뚱한 곳을 파게 됩니다.
+        4.1 의 traceroute 를 pc1 에서 다시 쳐 보세요. 멈춘 자리의 라우터에 경로가 빠져 있습니다.
+        중간 한 줄만 * * * 이면 그 라우터가 답을 늦춘 것이니 잠시 뒤 다시 [검증] 합니다.
 
     - id: web-default-route
+      see: "2.7"
       kind: config
       title: "web 서버에 기본 경로가 있는가 (서버 쪽 리턴 경로)"
       host: web
@@ -313,36 +306,3 @@ checks:
       hint: |
         같은 대역인 r4 와는 경로 없이도 통하므로 "서버는 정상"으로 보입니다.
         다른 대역에서 온 요청에 답하려면 서버에도 돌아갈 길이 있어야 합니다. sudo netplan apply
-
-written:
-  items:
-    - id: return-path
-      title: "리턴 경로를 어떻게 확인했는가 ★"
-      kind: text
-      review: optional
-      auto_pass: true
-      min_chars: 250
-      prompt: |
-        6.4(리턴 경로 제거) 또는 장애 주입 중 하나를 골라, 아래 순서로 적을 것.
-        **결론이 아니라 판별 과정**을 남깁니다.
-
-          1. 증상 — 무엇이 안 됐는가
-          2. 절단 지점 찾기 — 어디까지 갔는지 어떤 명령으로 확인했는가 (traceroute · 캡처)
-          3. **가는 길과 오는 길 중 어느 쪽이 문제인지 어떻게 판별했는가** ← 핵심
-          4. 원인과 조치, 그리고 되돌렸다는 사실
-      rubric:
-        - key: 증상
-          desc: "무엇이 안 됐는지 구체적으로 적었는가"
-          any: ["ping", "통신", "무응답", "실패", "안 됨", "HTTP", "타임아웃"]
-        - key: 절단지점
-          desc: "어디까지 갔는지 확인한 방법을 적었는가"
-          any: ["traceroute", "tcpdump", "캡처", "홉", "hop", "어디까지"]
-        - key: 방향판별
-          desc: "가는 길/오는 길을 구분한 근거를 댔는가"
-          any: ["리턴", "돌아", "reply", "응답", "역방향", "반대 방향", "왕복", "양방향"]
-        - key: 경로확인
-          desc: "라우팅 테이블을 근거로 삼았는가"
-          any: ["show ip route", "ip route", "라우팅 테이블", "next-hop", "next hop", "경로가 없"]
-        - key: 조치
-          desc: "고친 방법과 되돌린 사실을 적었는가"
-          any: ["복구", "추가", "삭제", "원복", "되돌", "다시 넣", "다시 추가", "ip route"]

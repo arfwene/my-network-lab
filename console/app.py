@@ -36,7 +36,7 @@ sys.path.insert(0, str(HERE.parent / "tools"))
 
 import labdesign as L          # noqa: E402
 import preflight              # noqa: E402  (tools/ — make doctor 와 같은 검사)
-import assess, auth, autokey, db, docs, exam, jobs, passwords, pve, sshkeys, state, topology_svg  # noqa: E402
+import assess, auth, autokey, db, docs, jobs, passwords, pve, sshkeys, state, topology_svg  # noqa: E402
 import topodrawio, diagramdrawio  # noqa: E402  (tools/ — topology_svg 가 경로를 먼저 넣는다)
 import setup_auto          # noqa: E402  (설치 절차 자동 진행기)
 
@@ -45,23 +45,16 @@ state.repair()   # 지운 랩이 단계를 들고 있는 등, 앞뒤가 안 맞�
 pve.sync()  # DB 에 저장된 Proxmox 접속 정보를 var/runtime.yml 로 다시 내보낸다
 
 runner = jobs.Runner()
-# 실행 관문에 시험 잠금을 꽂는다. 규칙은 exam.py 가 갖고 있고, 물어보는 자리는 여기 한 곳뿐이다.
-runner.guard = exam.gate
 
 
 @asynccontextmanager
 async def lifespan(_app):
-    """배경 작업을 띄운다 — 시험 마감 스위퍼와 접속 키 자동 반영.
-
-    콘솔이 꺼져 있는 동안 지난 마감도 기동 직후 첫 주기에서 확정된다 —
-    마감이 프로세스 생존에 의존하면 "껐다 켜서 시간을 벌었다"가 가능해진다.
-    """
+    """배경 작업을 띄운다 — 접속 키 자동 반영과 설치 자동 진행."""
     # 점프 헬퍼를 쓸 수 있는지 묻는 방법을 autokey 에 꽂는다. 판단은 한 곳에만 둔다.
     autokey.ready = _jump_apply_ready
     setup_auto.ready_jump = _jump_apply_ready
     setup_auto.ready_mgmt = _mgmt_apply_ready
-    tasks = [asyncio.create_task(exam.sweeper(runner)),
-             asyncio.create_task(autokey.worker(runner)),
+    tasks = [asyncio.create_task(autokey.worker(runner)),
              # 설치 절차를 스스로 끝까지 진행한다 — 관리자가 누를 것을 없앤다.
              asyncio.create_task(setup_auto.worker(runner))]
     try:
@@ -118,6 +111,8 @@ def _labtext(value):
 
 
 tpl.env.filters["labtext"] = _labtext
+# 모듈 id(m00)를 교재가 부르는 이름(M0)으로.
+tpl.env.filters["mno"] = lambda s: re.sub(r"^m0*(?=\d)", "M", str(s or ""))
 
 
 # ------------------------------------------------------------------ 헬퍼
@@ -244,16 +239,18 @@ def admin_alerts(user):
         out.append({"level": "warn", "href": "/admin/setup", "what": "점프 계정",
                     "why": f"교육생 {len(stale)}명의 키가 아직 반영되지 않았습니다 — "
                            f"이 사람들은 ssh 첫 홉에서 막힙니다"})
+    gap = L.access_policy_gap()
+    if gap:
+        out.append({"level": "bad", "href": "/admin/setup", "what": "접속 허용 목록",
+                    "why": f"교육생이 {', '.join(gap)} 에 ssh 로 들어가지 못합니다 — 운영 서버에서 "
+                           f"./install.sh --no-apt 를 한 번 실행한 뒤 "
+                           f"[점프 계정 적용] 을 눌러 주세요"})
     h = pve.last() or {}
     if h.get("level") == "error":
         out.append({"level": "bad", "href": "/admin/settings", "what": "Proxmox 연결",
                     "why": h.get("checks") and next(
                         (c["detail"] for c in h["checks"] if c["status"] == "error"),
                         "연결에 문제가 있습니다") or "연결에 문제가 있습니다"})
-    n = db.count_pending()
-    if n:
-        out.append({"level": "info", "href": "/admin/reviews", "what": "서술 검토",
-                    "why": f"{n}건이 승인을 기다립니다"})
     return out
 
 
@@ -269,15 +266,11 @@ def nav_ctx(user, here, lab_id=None):
         "nav_admin": is_admin,
         "nav_labs": auth.allowed_labs(user),
         "lab_id": lab_id,
-        "pending": db.count_pending() if is_admin else 0,
         "alerts": admin_alerts(user),
         "app_rev": APP_REV,
         "has_ssh_key": bool((user or {}).get("ssh_key")),
         "health": pve.last(),
         "site_name": L.SITE["site"]["name"],
-        # 캡스톤을 쓰지 않으면(console.capstone.module 이 비면) 헤더의 [시험] 을 감춘다.
-        # 화면마다 따로 넣으면 어느 화면에서는 뜨고 어느 화면에서는 안 뜬다.
-        "capstone": exam.module_id(),
     }
 
 
@@ -300,7 +293,6 @@ def progress_owner(user, lab_id):
 
 def base_ctx(request, user, lab_id):
     st = state.load(lab_id)
-    ex = exam.view(lab_id, user)
     mods = docs.modules()
     is_admin = auth.can(user, "lab.all")
     unlocked = assess.unlocked_modules(user["username"], is_admin)
@@ -311,35 +303,18 @@ def base_ctx(request, user, lab_id):
         "labs": auth.allowed_labs(user),
         "modules": [{**m, "status": state.module_status(lab_id, m),
                      "unlocked": unlocked.get(m["id"], False),
-                     "progress": assess.module_state(owner, m, is_admin)}
+                     "progress": assess.module_state(owner, m)}
                     for m in mods],
         "unlocked": unlocked,
-        "is_admin": is_admin,          # 실행 로그의 [원본 로그] 버튼이 이걸 본다
+        "is_admin": is_admin,
         "progress_owner": owner,
         "lab_state": st,
         "busy": runner.busy(lab_id),
-        # 코드만 나열하면 무엇을 고를지 알 수 없다 — 증상과 단계를 함께 싣는다.
-        "scenarios": jobs.scenario_menu(st.get("stage")),
-        # 주입해 놓은 동안 "지금 무엇이 안 되고, 무엇이 되면 끝인가" 를 옆에 띄운다.
-        #   목표가 없으면 다 고쳐 놓고도 확신이 없어 [복구] 를 눌러 버린다.
-        #   중간 점검·시험 중에는 넘기지 않는다 — 그 자체가 문제를 알려 주는 셈이다.
-        "briefs": ([] if (st.get("blind") or ex.get("hide_faults"))
-                   else [b for b in (jobs.scenario_brief(s) for s in (st.get("broken") or []))
-                         if b]),
         "site_name": L.SITE["site"]["name"],
         "health": pve.last(),          # 마지막 점검 결과. 화면은 즉시 뜨고 JS 가 갱신한다
         "pve": pve.public(),
-        "pending": db.count_pending() if is_admin else 0,
         # 키를 안 넣으면 노드에 SSH 로 못 들어간다. 헤더에서 눈에 띄게 한다.
         "has_ssh_key": bool((db.get_user(user["username"]) or {}).get("ssh_key")),
-        # 시험 상태. 진행 중에는 시나리오가 실려 나가지 않는다 (exam.view 가 걸러낸다).
-        "exam": ex,
-        "capstone": exam.module_id(),
-        # 중간 점검은 **단계마다** 열린다. 지금 보고 있는 모듈이 그 단계면 버튼이 나온다.
-        "checkpoints": {c["stage"]: c for c in exam.drill_cfg()["checkpoints"]},
-        # 이미 받아 간 힌트. 새로고침했다고 사라지면 다시 받으러 누르게 된다.
-        "drill_hints": [h for h in (_drill_hint(st, i)
-                                    for i in range(1, int(st.get("hints") or 0) + 1)) if h],
     }
 
 
@@ -477,8 +452,7 @@ def _sshkey_ctx(request, user, errors=(), saved="", onboard=False, value=""):
 # 화면에 보여 줄 작업 이름. 무엇을 기다리는지 말해 주기 위한 것뿐이다.
 ACTION_LABEL = {"deploy": "랩 생성", "destroy": "랩 삭제", "reset": "이 모듈 적용",
                 "apply": "설정 적용", "verify": "연결 확인", "keys": "접속 키 반영",
-                "break": "장애 주입", "fix": "장애 복구", "exam": "시험 준비",
-                "drill": "중간 점검 준비", "drill-end": "중간 점검 정리"}
+                "check": "검증"}
 
 
 def _running(lab_id):
@@ -580,11 +554,11 @@ async def onboard_deploy(request: Request):
         return JSONResponse({"ready": True})
     stage = state.load(lab_id).get("stage") or L.STAGES[0]
     try:
-        job = await runner.submit(lab_id, "deploy", stage, None, user.get("username"),
+        job = await runner.submit(lab_id, "deploy", stage, user.get("username"),
                                   on_done=lambda j: state.record(
-                                      j.lab_id, j.action, j.stage, j.status == "ok", None, j.id))
+                                      j.lab_id, j.action, j.stage, j.status == "ok", j.id))
         # state.record 가 성공한 deploy 에서 provisioned 를 True 로 적는다.
-    except (jobs.Locked, jobs.NotReady, RuntimeError, ValueError) as e:
+    except (jobs.NotReady, RuntimeError, ValueError) as e:
         return JSONResponse({"error": getattr(e, "message", None) or str(e)}, status_code=409)
     return JSONResponse({"job_id": job.id})
 
@@ -726,13 +700,13 @@ async def sshkey_apply(request: Request):
         return RedirectResponse("/sshkey", status_code=303)
     stage = state.load(lab_id).get("stage") or L.STAGES[0]
     try:
-        await runner.submit(lab_id, "keys", stage, None, user.get("username"),
+        await runner.submit(lab_id, "keys", stage, user.get("username"),
                             on_done=lambda j: (
                                 state.record(j.lab_id, j.action, j.stage,
-                                             j.status == "ok", j.scenario, j.id),
+                                             j.status == "ok", j.id),
                                 # 손으로 해결했으면 "자동 반영 실패" 안내도 걷는다
                                 j.status == "ok" and autokey.clear(lab_id=j.lab_id)))
-    except (jobs.Locked, jobs.NotReady, RuntimeError, ValueError) as e:
+    except (jobs.NotReady, RuntimeError, ValueError) as e:
         msg = getattr(e, "message", None) or str(e)
         return tpl.TemplateResponse(request, "sshkey.html",
                                     _sshkey_ctx(request, user, errors=[msg]), status_code=409)
@@ -777,74 +751,17 @@ async def index(request: Request, lab: int | None = None, m: str | None = None):
     return tpl.TemplateResponse(request, "index.html", ctx)
 
 
-def drill_verdict(lab_id, module, checks_passed):
-    """스스로 고른 장애 실습의 판정. "seen" · "pass" · None.
-
-    이 모듈의 시나리오가 주입돼 있는 채로 검사가 전부 통과했다
-    = **[복구] 를 누르지 않고 스스로 고쳤다.** [복구] 를 눌렀다면 broken 이
-    이미 비어 있으므로 걸리지 않는다 — 정답을 보고 되돌린 것은 실습이 아니다.
-    """
-    # 중간 점검이 있는 모듈은 **그것만** 장애 실습으로 친다.
-    #   여기를 열어 두면 스스로 고른 장애를 넣고 검사를 통과하는 것으로 가려 놓고
-    #   푸는 연습을 통째로 건너뛸 수 있다. 그 모듈의 과제가 중간 점검 하나이므로
-    #   (M3 · M7) 그 문을 지나야 통과다.
-    #   중간 점검 통과는 _job_done 의 drill-check 쪽에서 따로 인정한다.
-    if exam.checkpoint_for(module["stage"]):
-        return None
-    # 검사로 판정할 수 없는 시나리오는 세지 않는다. 그것까지 인정하면 주입만 하고
-    # 아무것도 안 해도 통과한다 (site.yml 에 이유를 적어 뒀다).
-    skip = set(L.SITE.get("console", {}).get("ungraded_scenarios") or [])
-    st = state.load(lab_id)
-    mine = [s for s in (st.get("broken") or [])
-            if s.split("-")[0] == module["id"] and s not in skip]
-    if not mine:
-        return None
-    if not checks_passed:
-        return "seen"
-    return "pass" if state.drill_ready(lab_id, module["id"]) else None
-
-
-_H2 = re.compile(r"^## +(.+?)[ \t]*$", re.M)
-
-
-def _collapse_h2(md_text):
-    """`## 제목` 마다 접어 둔다. 제목이 그대로 여는 단추가 된다.
-
-    해설은 한 모듈에 여덟아홉 절이다. 다 펼쳐 놓으면 강사가 찾는 항목이 어디
-    있는지 보이지 않는다 — 제목만 늘어놓고 필요한 것만 열게 한다.
-    """
-    hits = list(_H2.finditer(md_text))
-    if not hits:
-        return md_text
-    out = [md_text[:hits[0].start()].rstrip()]
-    for i, m in enumerate(hits):
-        end = hits[i + 1].start() if i + 1 < len(hits) else len(md_text)
-        body = md_text[m.end():end].strip("\n")
-        body = re.sub(r"\n*-{3,}[ \t]*$", "", body)      # 절 끝 구분선은 접으면 의미가 없다
-        # summary 안에서는 마크다운이 처리되지 않는다 — 표시를 걷어낸다.
-        title = re.sub(r"\*\*|`", "", m.group(1))
-        out.append(f'<details markdown="1" class="sec">\n<summary>{title}</summary>\n\n'
-                   f'{body}\n\n</details>')
-    return "\n\n".join(out) + "\n"
-
-
 def _module_html(module, lab_id, user, kind="README"):
-    text = docs.render_markdown(module, lab_id, kind)
-    if text is None:
-        return "<p>문서가 없습니다.</p>"
-    # 해설은 관리자만 본다(위에서 이미 걸렀다).
-    #   · 퀴즈 정답은 assessment.yml 에서 그때 만들어 **맨 앞에** 넣는다 —
-    #     옮겨 적으면 문항을 고칠 때 한쪽만 고치게 되고, 순서는 화면 순서와 같아야
-    #     찾기 쉽다(퀴즈 → 과제).
-    #   · 그리고 절마다 접는다.
     if kind == "answers":
-        quiz = assess.quiz_answers_md(module, lab_id)
-        m = _H2.search(text)
-        if quiz and m:
-            text = text[:m.start()] + quiz + "\n" + text[m.start():]
-        elif quiz:
-            text = text + "\n" + quiz
-        text = _collapse_h2(text)
+        # 해설은 관리자만 본다(위에서 이미 걸렀다). 퀴즈 정답을 assessment.yml 에서
+        # 그때 만든다 — 옮겨 적으면 문항을 고칠 때 한쪽만 고치게 된다.
+        text = assess.quiz_answers_md(module, lab_id)
+    else:
+        text = docs.render_markdown(module, lab_id, kind)
+        # 소요 시간과 단계는 화면 머리에 이미 있다.
+        text = re.sub(r"^> \*\*소요 시간\*\*.*\n", "", text or "", count=1, flags=re.M)
+    if not text:
+        return "<p>문서가 없습니다.</p>"
     return docs.to_html(text, module)
 
 
@@ -862,20 +779,20 @@ async def module_view(request: Request, module_id: str, lab: int | None = None,
         return HTMLResponse('<div class="notice">해설은 관리자만 볼 수 있습니다.</div>',
                             status_code=403)
     is_admin = auth.can(user, "lab.all")
-    # 교재 → 과제 → 퀴즈. 화면에서 막는 것만으로는 부족하다(URL 로 건너뛸 수 있다).
+    # 교재 → 퀴즈 → 검증. 화면에서 막는 것만으로는 부족하다(URL 로 건너뛸 수 있다).
     if not db.tab_allowed(user["username"], module_id, kind, is_admin):
-        label = {"README": "교재", "quiz": "퀴즈", "tasks": "과제", "verify": "검증"}
+        label = {"README": "교재", "quiz": "퀴즈", "verify": "검증"}
         prev = db.TAB_ORDER[max(0, db.TAB_ORDER.index(kind) - 1)] if kind in db.TAB_ORDER else "README"
         return HTMLResponse(
             f'<div class="notice"><b>{label.get(prev, prev)}</b> 를 먼저 보세요. '
-            f'위에서 순서대로 진행합니다 — 교재 → 퀴즈 → 과제 → 검증.</div>',
+            f'교재 → 퀴즈 → 검증 순서로 진행합니다.</div>',
             status_code=403)
     db.mark_tab_seen(user["username"], module_id, kind)
     ctx = base_ctx(request, user, lab_id)
     if not ctx["unlocked"].get(module_id, False):
         return HTMLResponse(
             '<div class="notice">앞 모듈을 통과해야 열립니다. '
-            '앞 모듈에서 <b>제출하고 검증</b> 을 눌러 통과해 주세요.</div>', status_code=403)
+            '앞 모듈의 퀴즈와 검증을 마쳐 주세요.</div>', status_code=403)
     ctx["module"] = module
     ctx["kind"] = kind
     # 퀴즈·검증 탭은 마크다운이 아니라 폼이다.
@@ -899,9 +816,8 @@ def _assess_ctx(user, lab_id, module):
     return {
         "quiz": assess.quiz_for_client(module, lab_id) if assess.has_quiz(module) else None,
         "has_checks": assess.has_checks(module),
-        "written": assess.written_items(module, lab_id),
-        "mstate": assess.module_state(progress_owner(user, lab_id), module,
-                                     auth.can(user, "lab.all")),
+        "check_items": assess.check_items(module, lab_id),
+        "mstate": assess.module_state(progress_owner(user, lab_id), module),
         "last_quiz": db.latest_attempt(user["username"], module["id"], "quiz"),
         "last_checks": db.latest_attempt(user["username"], module["id"], "checks"),
         "next_module": mods[i + 1] if i + 1 < len(mods) else None,
@@ -925,12 +841,6 @@ async def submit(request: Request, module_id: str):
     # 랩 검사를 같이 돌리면 아직 설정도 안 한 랩에서 검사가 무조건 실패한다.
     phase = (form.get("phase") or "verify").strip()
 
-    # 서술형을 먼저 저장한다 — 진도 계산이 제출 여부를 보기 때문이다.
-    written_res = None
-    if phase != "quiz" and assess.has_written(module):
-        wans = {k[2:]: form.get(k) for k in form.keys() if k.startswith("w_")}
-        written_res = assess.submit_written(user["username"], lab_id, module, wans)
-
     # 퀴즈는 **퀴즈 단계에서만** 채점한다. 검증 폼에는 문항이 없으므로,
     # 여기서 그냥 채점하면 빈 답으로 0점을 매겨 이미 통과한 점수를 덮어쓴다.
     quiz_res = None
@@ -943,65 +853,25 @@ async def submit(request: Request, module_id: str):
     assess.sync_progress(user["username"], lab_id, module, quiz=quiz_res)
 
     if phase == "quiz" or not assess.has_checks(module):
-        return JSONResponse({"quiz": quiz_res, "written": written_res, "job_id": None})
+        return JSONResponse({"quiz": quiz_res, "job_id": None})
 
     def done(job):
         res = assess.read_checks_result(job.lab_id, job.module)
         if res:
-            # 장애 실습 판정. 이 모듈의 시나리오가 주입돼 있는 채로 검사가 전부
-            # 통과했다 = **[복구] 를 누르지 않고 스스로 고쳤다.** [복구] 를 눌렀다면
-            # broken 이 이미 비어 있으므로 여기 걸리지 않는다 — 그게 맞다.
-            # 정답을 보고 되돌린 것은 실습을 한 것이 아니다.
-            verdict = drill_verdict(job.lab_id, module, bool(res.get("passed")))
-            if verdict == "seen":
-                # 고장이 검사에 실제로 잡혔다. 이제부터 "고치면 인정" 이다.
-                state.mark_drill_seen(job.lab_id, module["id"])
-            elif verdict == "pass":
-                db.update_progress(job.user, module["id"], drill_passed=True)
-                state.drill_solved(job.lab_id)
             assess.sync_progress(job.user, job.lab_id, module, checks=res)
-        state.record(job.lab_id, "check", job.stage, job.status == "ok", None, job.id)
+        state.record(job.lab_id, "check", job.stage, job.status == "ok", job.id)
 
     try:
-        job = await runner.submit(lab_id, "check", module["stage"], None,
+        job = await runner.submit(lab_id, "check", module["stage"],
                                   user["username"], on_done=done, module=module["id"])
-    except jobs.Locked as e:
-        # **여기가 인계 보고서가 성립하는 자리다.**
-        # 시간이 끝나 랩 검사는 못 돌리지만 퀴즈와 서술 제출은 이미 저장됐다.
-        # 오류가 아니라 정상 경로이므로 200 으로 돌려주고 확정본을 보게 한다.
-        return JSONResponse({"quiz": quiz_res, "written": written_res, "job_id": None,
-                             "locked": True, "note": e.message,
-                             "exam": exam.view(lab_id, user)})
     except jobs.NotReady as e:
-        # 퀴즈 채점과 서술형 제출은 이미 끝났고 저장됐다. 검사만 못 돌렸음을 분명히 알린다.
-        return JSONResponse({"quiz": quiz_res, "written": written_res, "job_id": None,
+        # 퀴즈 채점은 이미 끝났고 저장됐다. 검사만 못 돌렸음을 분명히 알린다.
+        return JSONResponse({"quiz": quiz_res, "job_id": None,
                              "error": e.message, "health": e.health}, status_code=503)
     except RuntimeError as e:
-        return JSONResponse({"quiz": quiz_res, "written": written_res, "job_id": None,
+        return JSONResponse({"quiz": quiz_res, "job_id": None,
                              "error": f"{e} — 끝난 뒤 다시 제출할 것"}, status_code=409)
-    return JSONResponse({"quiz": quiz_res, "written": written_res, "job_id": job.id})
-
-
-@app.get("/m/{module_id}/result", response_class=HTMLResponse)
-async def result(request: Request, module_id: str, kind: str = ""):
-    """방금 낸 것의 결과. 어느 탭에서 냈는지(kind)까지 받는다.
-
-    이 값이 없으면 "다음에 무엇을 하라" 를 고를 수 없다. 실제로 그래서 퀴즈를
-    100% 로 통과하고도 "통과하면 다음 모듈이 열립니다. 고친 뒤 다시 제출해
-    주세요" 가 떴다 — 방금 통과한 사람에게 고치라고 한 것이다.
-    """
-    user, redir = require(request)
-    if redir:
-        return redir
-    module = docs.get(module_id)
-    lab_id = pick_lab(user, None)
-    ctx = base_ctx(request, user, lab_id)
-    ctx["module"] = module
-    ctx["kind"] = kind
-    ctx.update(_assess_ctx(user, lab_id, module))
-    ctx.update(_tab_ctx(user, module))
-    ctx["checks_result"] = assess.read_checks_result(lab_id, module_id)
-    return tpl.TemplateResponse(request, "_result.html", ctx)
+    return JSONResponse({"quiz": quiz_res, "job_id": job.id})
 
 
 # ------------------------------------------------------------------ 이력
@@ -1028,9 +898,6 @@ async def history(request: Request, who: str = "", module: str = ""):
         "progress": db.get_progress(target),
         "modules": mods,
         "is_admin": is_admin, "people": people,
-        # 서술 과제도 같은 필터를 받는다. 한 화면에서 두 표가 서로 다른 범위를
-        # 보여 주면 어느 쪽을 믿어야 할지 알 수 없다.
-        "submissions": db.latest_submissions(target, module or None),
         "health": pve.last(),
         "site_name": L.SITE["site"]["name"],
     })
@@ -1098,76 +965,14 @@ async def status(request: Request, lab: int | None = None):
     return tpl.TemplateResponse(request, "_status.html", base_ctx(request, user, lab_id))
 
 
-HINT_LEVELS = {1: ("노림수", "어디를 볼 것인가"),
-               2: ("증상", "되는 것과 안 되는 것")}
-
-
-def _drill_hint(st, level):
-    """단계별 힌트 한 개. 정답 줄은 여기 오지 않는다.
-
-    본문은 교재와 같은 규칙으로 그린다 — `**굵게**` 를 그대로 두면
-    화면에 별표가 보인다 (교재에서 이미 한 번 겪은 일이다).
-    """
-    key, title = HINT_LEVELS.get(level, (None, None))
-    if not key:
-        return None
-    texts = [t for t in (jobs.scenario_doc(x).get(key) for x in (st.get("broken") or [])) if t]
-    return {"title": title,
-            "text": str(_labtext(" / ".join(texts))) if texts
-                    else "이 시나리오에는 힌트가 없습니다."}
-
-
-def _drill_passed(job):
-    """중간 점검 판정. run-checks 는 언제나 0 으로 끝나므로 결과 파일을 읽는다."""
-    if job.action != "drill-check" or job.status != "ok" or not job.module:
-        return False
-    res = assess.read_checks_result(job.lab_id, job.module)
-    return bool(res and res.get("passed"))
-
-
 def _job_done(j):
-    state.record(j.lab_id, j.action, j.stage, j.status == "ok", j.scenario, j.id)
-    # 검사를 전부 통과했다 = 스스로 고쳤다. 정답을 보여 주지 않고 끝낸다.
-    if _drill_passed(j):
-        state.drill_solved(j.lab_id)
-        # 중간 점검은 **가려 놓고** 푸는 것이라 스스로 주입해 푸는 것보다 어렵다.
-        # 그걸 통과했는데 "장애 실습이 남았습니다" 가 계속 뜨면 말이 안 된다.
-        # 같은 것을 더 어렵게 해낸 것이므로 그 모듈의 장애 실습으로 인정한다.
-        db.update_progress(j.user, j.module, drill_passed=True)
-
-
-# ------------------------------------------------------------------ 중간 점검
-@app.post("/drill/hint")
-async def drill_hint(request: Request, lab: int = Form(...)):
-    """힌트를 한 단계씩. **정답 줄은 절대 내보내지 않는다.**
-
-    힌트는 시나리오 파일 머리말에서 온다 — 교재와 따로 관리하면 한쪽이 낡는다.
-      1단계 노림수 : 어디를 어떻게 볼 것인가 (관점)
-      2단계 증상   : 되는 것과 안 되는 것의 대비 (범위)
-    """
-    user = current_user(request)
-    if not user:
-        return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
-    if lab not in auth.allowed_labs(user):
-        return JSONResponse({"error": "이 랩에 대한 권한이 없습니다"}, status_code=403)
-    st = state.load(lab)
-    if not (st.get("blind") and st.get("broken")):
-        return JSONResponse({"error": "진행 중인 중간 점검이 없습니다"}, status_code=400)
-
-    level = state.take_hint(lab)
-    got = _drill_hint(st, level)
-    if not got:
-        return JSONResponse({"level": level, "done": True,
-                             "text": "힌트는 여기까지입니다. "
-                                     "[정답 보고 복구] 를 누르면 무엇이었는지 나옵니다."})
-    return JSONResponse({"level": level, "done": False, **got})
+    state.record(j.lab_id, j.action, j.stage, j.status == "ok", j.id)
 
 
 # ------------------------------------------------------------------ 실행
 @app.post("/action")
 async def action(request: Request, lab: int = Form(...), action: str = Form(...),
-                 stage: str = Form(...), scenario: str = Form(""),
-                 module: str = Form("")):
+                 stage: str = Form(...), module: str = Form("")):
     user = current_user(request)
     if not user:
         return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
@@ -1178,64 +983,9 @@ async def action(request: Request, lab: int = Form(...), action: str = Form(...)
         return JSONResponse({"error": f"'{action}' 권한이 없습니다"}, status_code=403)
     if lab not in auth.allowed_labs(user):
         return JSONResponse({"error": "이 랩에 대한 권한이 없습니다"}, status_code=403)
-    # 중간 점검: 무엇을 주입할지 **서버가 고른다.** 교육생이 고르면 답을 아는 채로 시작한다.
-    # 랩은 혼자 하는 것이라 옆 사람에게 문제를 내 달라고 할 수도 없다.
-    secret = False
-    if action == "drill":
-        cp = exam.checkpoint_for(stage)
-        if not cp:
-            return JSONResponse({"error": f"{stage.upper()} 단계에는 중간 점검이 없습니다"},
-                                status_code=400)
-        try:
-            scenario = ",".join(exam.drill_pick(cp, jobs.scenario_ids()))
-        except ValueError as e:
-            return JSONResponse({"error": str(e)}, status_code=400)
-        secret = True          # 로그에 시나리오 이름이 찍힌다. 응시자에게는 가린다.
-    # 장애 주입도 마찬가지다. 시나리오 메뉴는 **증상만** 보여 주고 원인은 감춘다 —
-    # 무엇이 망가졌는지 스스로 알아내는 것이 이 연습의 전부이기 때문이다. 그런데
-    # 실행 로그에는 플레이 이름("pc2 링크 down")과 안내 메시지("pc2 eth1 을 down
-    # 시켰다")가 그대로 찍혀서, 메뉴가 애써 감춘 것을 로그가 무효로 만들었다.
-    # 교육생도 lab.break 를 갖고 있어 스스로 주입할 수 있으므로 실제로 새어 나간다.
-    # 관리자는 그대로 본다(reveal) — 안내 메시지는 원래 진행자에게 쓴 글이다.
-    if action == "break":
-        secret = True
-    # 랩 단계보다 위의 시나리오는 없는 장비를 대상으로 돌아 그냥 실패한다.
-    # 화면은 잠가 두지만 그건 화면일 뿐이므로 여기서도 막는다.
-    if action in ("break", "fix") and scenario:
-        st0 = state.load(lab)
-        want = next((s for s in jobs.scenario_menu(st0.get("stage"))
-                     if s["id"] == scenario), None)
-        if want and want["locked"]:
-            return JSONResponse(
-                # 조사는 시나리오 번호에 붙이지 않는다 — -01 은 "일"(은), -05 는 "오"(는)라
-                # 끝자리마다 달라진다. 고정된 명사 뒤에 붙인다.
-                {"error": f"{scenario} 시나리오는 랩이 {want['stage'].upper()} 단계여야 돌아갑니다. "
-                          f"먼저 그 모듈에서 [이 모듈 적용] 을 눌러 주세요."},
-                status_code=400)
-    if action == "drill-check":
-        # 어느 모듈의 검사로 판정할지는 **서버가 정한다.** 화면이 보내는 값을 믿으면
-        # 검사 항목이 적은 모듈을 골라 통과시킬 수 있다.
-        st0 = state.load(lab)
-        if not (st0.get("blind") and st0.get("broken")):
-            return JSONResponse({"error": "진행 중인 중간 점검이 없습니다"}, status_code=400)
-        cp = exam.checkpoint_for(stage) or next(
-            (c for c in exam.drill_cfg()["checkpoints"]), None)
-        module = (exam.checkpoint_module(cp) if cp else None) or module
-        if not module:
-            return JSONResponse({"error": "판정할 모듈을 찾지 못했습니다"}, status_code=400)
-        # 판정 범위도 **서버가 정한다.** 화면이 보내는 단계를 그대로 믿으면
-        # 낮은 단계를 보내 앞 모듈 검사를 통째로 빼놓고 통과할 수 있다.
-        stage = (cp or {}).get("stage") or stage
-        # 검사 출력에는 실패한 항목 이름이 그대로 나온다 — 그게 곧 답이다. 가린다.
-        secret = True
     try:
-        job = await runner.submit(lab, action, stage, scenario or None,
-                                  user.get("username"), on_done=_job_done,
-                                  module=module or None, secret=secret)
-    except jobs.Locked as e:
-        # 423 Locked — 실패가 아니라 "지금은 잠겨 있다"는 뜻이다. 화면이 구분해서 보여준다.
-        return JSONResponse({"error": e.message, "locked": True,
-                             "exam": exam.view(lab, user)}, status_code=423)
+        job = await runner.submit(lab, action, stage, user.get("username"),
+                                  on_done=_job_done, module=module or None)
     except jobs.NotReady as e:
         return JSONResponse({"error": e.message, "health": e.health}, status_code=503)
     except RuntimeError as e:
@@ -1262,7 +1012,7 @@ async def job_info(request: Request, job_id: str):
         or job.lab_id in auth.allowed_labs(user))
     if not user or not allowed:
         return JSONResponse({"error": "권한 없음"}, status_code=403)
-    return JSONResponse(job.as_dict(reveal=False))
+    return JSONResponse(job.as_dict())
 
 
 @app.get("/jobs/{job_id}/stream")
@@ -1274,16 +1024,6 @@ async def job_stream(request: Request, job_id: str):
         or (job and job.lab_id in auth.allowed_labs(user))
     if not user or not allowed:
         return JSONResponse({"error": "권한 없음"}, status_code=403)
-
-    # 원본 로그는 **아무에게도 저절로 열리지 않는다.** 관리자도 마찬가지다.
-    #   전에는 관리자에게 그대로 흘렸다 — 안내 메시지는 원래 진행자에게 쓴 글이니
-    #   봐도 된다고 본 것이다. 그런데 이 랩을 실제로 돌려 보는 사람이 그 관리자다.
-    #   장애 하나 넣고 증상부터 보려는데 로그가 "r2 의 eth2 에만 인증을 걸었다" 라고
-    #   먼저 말해 버리면, 연습이 시작도 전에 끝난다.
-    #   필요할 때는 [원본 로그] 를 눌러 다시 받는다 — 한 번 더 누르게 하는 것이
-    #   여기서 지키려는 전부다.
-    reveal = (auth.can(user, "lab.all")
-              and request.query_params.get("reveal") == "1")
 
     def sse(lines):
         """한 프레임에 여러 줄을 싣는다.
@@ -1297,64 +1037,23 @@ async def job_stream(request: Request, job_id: str):
         return f"data: {json.dumps(lines, ensure_ascii=False)}\n\n"
 
     async def gen():
-        # 시험 문제(주입한 시나리오)는 실행 로그에 그대로 찍힌다.
-        # 응시자에게는 진행 사실만 알리고 내용은 보내지 않는다 — 관리자는 그대로 본다.
-        if job.secret and not reveal:
-            # 판정만 흘린다. 검사 출력에는 실패한 항목 이름이 그대로 나오는데,
-            # 중간 점검에서 그것은 답을 알려 주는 것과 같다.
-            if job.action == "drill-check":
-                yield sse("$ 검사를 돌립니다 — 어느 항목인지는 알려 드리지 않습니다")
-                while job.status not in ("ok", "failed"):
-                    await asyncio.sleep(0.5)
-                res = assess.read_checks_result(job.lab_id, job.module) or {}
-                tot, okc = res.get("total", 0), res.get("ok", 0)
-                if job.status != "ok" or not tot:
-                    yield sse("!! 검사를 돌리지 못했습니다 — 교육 담당자에게 알려 주세요")
-                elif res.get("passed"):
-                    yield sse(f"== {okc}/{tot} 통과. 해결했습니다 — 정답을 보지 않고 끝냈습니다.")
-                else:
-                    yield sse(f"== 아직입니다. {okc}/{tot} 통과.")
-                    yield sse("   막혔으면 [힌트] 를 눌러 주세요. 한 단계씩 나옵니다.")
-            elif job.action == "break":
-                yield sse("$ 장애를 주입합니다 — 무엇을 건드리는지는 알려 드리지 않습니다")
-                while job.status not in ("ok", "failed"):
-                    await asyncio.sleep(0.5)
-                if job.status != "ok":
-                    yield sse("!! 주입 실패 — 교육 담당자에게 알려 주세요")
-                else:
-                    yield sse("== 주입 완료. 증상부터 확인해 주세요 — "
-                              "어디까지 되고 어디부터 안 되는가.")
+        # 붙자마자 한 번 보낸다. 이게 없으면 이미 한참 돌던 작업에 새로 붙은
+        # 화면이 첫 keep-alive(최대 15초)까지 0초부터 세기 시작한다.
+        el0, q0 = job.quiet()
+        yield ("event: tick\ndata: "
+               + json.dumps({"elapsed": el0, "quiet": q0}, ensure_ascii=False) + "\n\n")
+        async for chunk in runner.stream(job_id):
+            if not chunk:
+                # keep-alive. 전에는 빈 줄을 그대로 보냈고 화면은 그것을 버렸다 —
+                # 조용한 구간에 아무것도 안 보여서 멈춘 것처럼 읽혔다.
+                # 이제 "살아 있다 + 얼마나 조용했다" 를 같이 보낸다.
+                el, q = job.quiet()
+                yield ("event: tick\ndata: "
+                       + json.dumps({"elapsed": el, "quiet": q}, ensure_ascii=False)
+                       + "\n\n")
             else:
-                drill = job.action == "drill"
-                yield sse("$ " + ("중간 점검 준비 중" if drill else "시험 준비 중")
-                          + " — 랩을 초기화하고 장애를 주입합니다")
-                yield sse("   (무엇을 주입했는지는 보이지 않습니다)")
-                while job.status not in ("ok", "failed"):
-                    await asyncio.sleep(0.5)
-                if job.status != "ok":
-                    yield sse("!! 준비 실패 — 교육 담당자에게 알려 주세요")
-                elif drill:
-                    yield sse("== 준비 완료. 증상부터 확인해 주세요 — 어디까지 되고 어디부터 안 되는가.")
-                else:
-                    yield sse("== 준비 완료. 지금부터 시간이 갑니다.")
-        else:
-            # 붙자마자 한 번 보낸다. 이게 없으면 이미 한참 돌던 작업에 새로 붙은
-            # 화면이 첫 keep-alive(최대 15초)까지 0초부터 세기 시작한다.
-            el0, q0 = job.quiet()
-            yield ("event: tick\ndata: "
-                   + json.dumps({"elapsed": el0, "quiet": q0}, ensure_ascii=False) + "\n\n")
-            async for chunk in runner.stream(job_id):
-                if not chunk:
-                    # keep-alive. 전에는 빈 줄을 그대로 보냈고 화면은 그것을 버렸다 —
-                    # 조용한 구간에 아무것도 안 보여서 멈춘 것처럼 읽혔다.
-                    # 이제 "살아 있다 + 얼마나 조용했다" 를 같이 보낸다.
-                    el, q = job.quiet()
-                    yield ("event: tick\ndata: "
-                           + json.dumps({"elapsed": el, "quiet": q}, ensure_ascii=False)
-                           + "\n\n")
-                else:
-                    yield sse(chunk)
-        d = json.dumps(job.as_dict(reveal=reveal), ensure_ascii=False)
+                yield sse(chunk)
+        d = json.dumps(job.as_dict(), ensure_ascii=False)
         yield f"event: done\ndata: {d}\n\n"
 
     return StreamingResponse(gen(), media_type="text/event-stream",
@@ -1364,7 +1063,7 @@ async def job_stream(request: Request, job_id: str):
 # ------------------------------------------------------------------ 부록
 @app.get("/labmap", response_class=HTMLResponse)
 async def labmap(request: Request):
-    """랩 지도. 교재·과제가 상시 참조하라고 하는 문서다."""
+    """랩 지도. 교재가 상시 참조하라고 하는 문서다."""
     user, redir = require(request)
     if redir:
         return redir
@@ -1385,7 +1084,7 @@ async def labmap(request: Request):
 async def appendix(request: Request, doc: str = "", lab: int | None = None):
     """치트시트 · 플로우차트 · 용어집 · 벤더 CLI 매핑.
 
-    모듈과 달리 **게이팅이 없다.** 부록은 시험 대상이 아니라 곁에 두고 보는 것이다.
+    모듈과 달리 **게이팅이 없다.** 부록은 곁에 두고 보는 것이다.
     """
     user, redir = require(request)
     if redir:
@@ -1404,125 +1103,6 @@ async def appendix(request: Request, doc: str = "", lab: int | None = None):
         "doc_html": docs.to_html(text) if text else "<p>문서를 찾을 수 없습니다.</p>",
         "health": pve.last(), "site_name": L.SITE["site"]["name"],
     })
-
-
-# ------------------------------------------------------------------ 시험 세션
-@app.post("/exam/start")
-async def exam_start(request: Request, lab: int = Form(...), minutes: str = Form("")):
-    """캡스톤 시작 — 랩을 초기화하고 **서버가 고른** 장애를 주입한 뒤 시계를 켠다.
-
-    시나리오는 응시자에게 보이지 않는다. 고를 수 있게 하면 답을 아는 채로 시작한다.
-    """
-    user, redir = require(request)
-    if redir:
-        return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
-    if lab not in auth.allowed_labs(user):
-        return JSONResponse({"error": "이 랩에 대한 권한이 없습니다"}, status_code=403)
-    if not auth.can(user, "lab.break"):
-        return JSONResponse({"error": "시험을 시작할 권한이 없습니다"}, status_code=403)
-
-    live = exam.current(lab)
-    if live and exam.phase(live) in ("open", "overtime"):
-        return JSONResponse({"error": "시험이 이미 진행 중입니다"}, status_code=409)
-    why, module = exam.prepare(lab, user["username"])
-    if why:
-        return JSONResponse({"error": why}, status_code=400)
-
-    picked = exam.pick(jobs.scenario_ids())
-    mins = None
-    if minutes.strip() and auth.can(user, "lab.all"):
-        try:
-            mins = max(1, min(600, int(minutes)))
-        except ValueError:
-            mins = None
-    # 성적의 주인은 그 랩의 응시자다. 관리자가 대신 시작해도 관리자 이름으로 남으면 안 된다.
-    owner = user["username"]
-    if auth.can(user, "lab.all"):
-        assigned = next((u["username"] for u in db.list_users()
-                         if u.get("lab_id") == lab and u.get("role") == "user"), None)
-        owner = (live or {}).get("username") or assigned or owner
-
-    def opened(job):
-        # 주입한 목록은 성공·실패와 무관하게 기록한다.
-        # 실패한 회차의 잔재를 다음 회차의 fix 단계가 반드시 걷어내야 하기 때문이다.
-        st = state.load(job.lab_id)
-        st["broken"] = picked
-        st["last_job"] = {"action": "exam", "stage": job.stage,
-                          "ok": job.status == "ok", "scenario": None, "job_id": job.id}
-        state.save(job.lab_id, st)
-        if job.status == "ok":
-            # 주입이 끝난 **뒤에** 시계를 켠다 — 준비 시간까지 시험 시간에 넣으면 불공정하다.
-            db.exam_open(owner, job.lab_id, exam.module_id(), picked,
-                         mins if mins is not None else exam.cfg()["minutes"])
-
-    try:
-        job = await runner.submit(lab, "exam", module["stage"], ",".join(picked),
-                                  user["username"], on_done=opened, secret=True)
-    except jobs.Locked as e:
-        return JSONResponse({"error": e.message, "locked": True}, status_code=423)
-    except jobs.NotReady as e:
-        return JSONResponse({"error": e.message, "health": e.health}, status_code=503)
-    except RuntimeError as e:
-        return JSONResponse({"error": str(e)}, status_code=409)
-    except ValueError as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
-    return JSONResponse({"job_id": job.id, "faults": len(picked)})
-
-
-@app.get("/exam/status")
-async def exam_status(request: Request, lab: int | None = None):
-    user = current_user(request)
-    if not user:
-        return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
-    lab_id = pick_lab(user, lab)
-    if lab_id is None:
-        return JSONResponse({"error": "배정된 랩이 없습니다"}, status_code=403)
-    return JSONResponse(exam.view(lab_id, user))
-
-
-@app.get("/admin/exams", response_class=HTMLResponse)
-async def exams_page(request: Request, msg: str = ""):
-    user, redir = require(request, "user.manage")
-    if redir:
-        return redir
-    rows = db.exam_list(50)
-    for r in rows:
-        r["phase"] = exam.phase(r)
-    return tpl.TemplateResponse(request, "exams.html", {
-        **nav_ctx(user, "exams"),
-        "request": request, "user": user, "rows": rows, "msg": msg,
-        "cfg": exam.cfg(), "pending": db.count_pending(), "health": pve.last(),
-        "site_name": L.SITE["site"]["name"],
-    })
-
-
-@app.post("/admin/exams/{exam_id}/{op}")
-async def exam_op(request: Request, exam_id: int, op: str, minutes: str = Form("10")):
-    user, redir = require(request, "user.manage")
-    if redir:
-        return redir
-    ex = db.exam_get(exam_id)
-    if not ex:
-        return RedirectResponse("/admin/exams?msg=없는 시험", status_code=303)
-    if op == "close":
-        # 확정은 스위퍼에 맡긴다. 시간 초과와 같은 경로여야 결과가 어긋나지 않는다.
-        db.exam_expire(exam_id)
-        note = "즉시 마감 — 곧 검사가 돌고 성적이 확정됩니다"
-    elif op == "extend":
-        try:
-            m = max(1, min(600, int(minutes)))
-        except ValueError:
-            m = 10
-        db.exam_extend(exam_id, m)
-        note = f"{m}분 연장"
-    elif op == "cancel":
-        # 취소는 성적도 잠금도 남기지 않는다. 준비 실수를 되돌리는 용도다.
-        db.exam_close(exam_id, "cancelled", None)
-        note = "취소 — 성적도 잠금도 남지 않습니다"
-    else:
-        return RedirectResponse("/admin/exams?msg=알 수 없는 작업", status_code=303)
-    return RedirectResponse(f"/admin/exams?msg={ex['username']} · lab{ex['lab_id']} {note}",
-                            status_code=303)
 
 
 # ------------------------------------------------------------------ 계정 관리
@@ -1677,7 +1257,7 @@ async def admin_setup(request: Request, lab: int = 1, fresh: int = 0):
     return tpl.TemplateResponse(request, "setup.html", {
         **nav_ctx(user, "setup"),
         "user": user, "site_name": L.SITE["site"]["name"],
-        "health": pve.last(), "pending": db.count_pending(),
+        "health": pve.last(),
         "checks": checks, "counts": n, "lab": lab,
         "buttons": _setup_buttons(auto), "auto": auto,
         "jump_stale": db.jump_stale_users(),
@@ -1703,7 +1283,7 @@ async def admin_setup_run(request: Request, action: str):
         done = lambda j: j.status == "ok" and (db.mark_jump_applied(started),   # noqa: E731
                                                autokey.clear(jump=True))
     try:
-        job = await runner.submit(jobs.SETUP_LAB, action, "m11", None,
+        job = await runner.submit(jobs.SETUP_LAB, action, "m11",
                                   user.get("username"), on_done=done)
     except jobs.NotReady as e:
         return JSONResponse({"error": e.message, "health": e.health}, status_code=503)
@@ -1759,7 +1339,7 @@ async def admin_page(request: Request, msg: str = "", err: str = "", once: str =
         **nav_ctx(user, "users"),
         "user": user, "users": db.list_users(), "msg": msg, "err": err,
         "secret": once_take(once),
-        "health": pve.last(), "pending": db.count_pending(),
+        "health": pve.last(),
         "labs": list(range(lo, L.SITE["labs"]["default_count"] + 1)),
         "policy": passwords.policy_text(),
         "role_label": auth.ROLE_LABEL,
@@ -1843,53 +1423,6 @@ async def admin_op(request: Request, target: str, op: str, lab_id: str = Form(""
         if op == "lab" and lab_id:
             autokey.request(int(lab_id))
     return RedirectResponse(f"/admin?msg={m}", status_code=303)
-
-
-# ------------------------------------------------------------- 서술형 검토 큐
-@app.get("/admin/reviews", response_class=HTMLResponse)
-async def reviews(request: Request, module: str = "", msg: str = ""):
-    user, redir = require(request, "user.manage")
-    if redir:
-        return redir
-    mods = {m["id"]: m for m in docs.modules()}
-    rows = []
-    for sub in db.pending_submissions(200, module or None):
-        m = mods.get(sub["module_id"])
-        item = next((i for i in assess.written_items(m, sub["lab_id"])
-                     if i["id"] == sub["item_id"]), {}) if m else {}
-        rows.append({**sub, "module": m, "item": item})
-    return tpl.TemplateResponse(request, "reviews.html", {
-        **nav_ctx(user, "reviews"),
-        "user": user, "rows": rows, "modules": docs.modules(), "filter": module,
-        "msg": msg, "pending": db.count_pending(), "health": pve.last(),
-        "site_name": L.SITE["site"]["name"],
-    })
-
-
-@app.post("/admin/reviews/{sub_id}")
-async def review_one(request: Request, sub_id: int, op: str = Form(...),
-                     feedback: str = Form("")):
-    user, redir = require(request, "user.manage")
-    if redir:
-        return redir
-    sub = db.get_submission(sub_id)
-    if not sub:
-        return RedirectResponse("/admin/reviews?msg=없는 제출물", status_code=303)
-    if op not in ("approve", "changes"):
-        return RedirectResponse("/admin/reviews?msg=알 수 없는 작업", status_code=303)
-    if op == "changes" and not feedback.strip():
-        return RedirectResponse(
-            "/admin/reviews?msg=재제출을 요청할 때는 무엇을 고쳐야 하는지 적어야 합니다",
-            status_code=303)
-    db.review_submission(sub_id, "approved" if op == "approve" else "changes_requested",
-                         feedback.strip(), user["username"])
-    # 승인으로 모듈이 통과됐을 수 있다 — 진도를 다시 계산한다.
-    module = docs.get(sub["module_id"])
-    if module:
-        assess.sync_progress(sub["username"], sub["lab_id"], module)
-    verb = "승인" if op == "approve" else "재제출 요청"
-    return RedirectResponse(f"/admin/reviews?msg={sub['username']} · "
-                            f"{sub['module_id'].upper()} {verb} 완료", status_code=303)
 
 
 # --------------------------------------------------------------- Proxmox 상태

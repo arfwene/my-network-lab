@@ -82,10 +82,11 @@ ssh-keygen -t ed25519 -f $HOME\.ssh\{{ key_name }} -C "{{ user.username }}@내PC
   {# ---------------------------------------------------------- 3. 끝 #}
   {% else %}
   <h1>준비됐습니다</h1>
-  <p class="lead">랩이 만들어졌고 접속 키도 들어갔습니다. 바로 시작하면 됩니다.</p>
+  <p class="lead">랩이 만들어졌고 접속 키도 등록됐습니다. 이제 첫 모듈을 시작합니다.</p>
+  <p>내 PC 에서 장비에 들어가는 방법은 <b>M0 4장</b>에서 한 단계씩 따라 합니다. 따로 준비할 것은 없습니다.</p>
   <div class="ob-acts">
-    <a class="btn primary" href="/">모듈로 가기 →</a>
-    <a class="btn" href="/sshkey">접속 설정 내려받기</a>
+    <a class="btn primary" href="/">첫 모듈 시작하기 →</a>
+    <a class="btn" href="/sshkey">접속 설정만 먼저 받기</a>
   </div>
   {% endif %}
 </main>

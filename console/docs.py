@@ -96,7 +96,7 @@ def render_markdown(module, lab_id, kind="README"):
     ctx = {**L.doc_context(lab_id, module["stage"]), "meta": module}
     ctx["topology_full"] = L.mermaid(lab_id, "m11")
     out = env.get_template(src.name).render(**ctx)
-    # 목차는 교재(README)에만. 과제·검증은 짧아서 필요 없다.
+    # 목차는 교재(README)에만 넣는다.
     return mdtoc.insert(out) if kind == "README" else out
 
 

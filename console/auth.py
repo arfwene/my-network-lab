@@ -27,7 +27,7 @@ LOCKOUT_MINUTES = int(_LOGIN.get("lockout_minutes", 5))
 
 # ---------------------------------------------------------------------- 권한
 LAB_CAPS = {"lab.deploy", "lab.destroy", "lab.apply", "lab.verify",
-            "lab.reset", "lab.break", "lab.fix"}
+            "lab.reset"}
 CAPABILITIES = {
     # 랩을 하는 데 필요한 권한만. 남의 랩·계정 관리·해설은 없다.
     "user": set(LAB_CAPS),
@@ -35,12 +35,7 @@ CAPABILITIES = {
     "admin": LAB_CAPS | {"lab.all", "user.manage", "module.answers"},
 }
 ACTION_CAP = {"deploy": "lab.deploy", "destroy": "lab.destroy", "apply": "lab.apply",
-              "verify": "lab.verify", "reset": "lab.reset",
-              "break": "lab.break", "fix": "lab.fix",
-              # 진단 연습은 장애 주입/복구와 같은 권한으로 묶는다 —
-              # 하는 일이 정확히 그것이고, 다만 고르는 쪽이 서버일 뿐이다.
-              "drill": "lab.break", "drill-end": "lab.fix",
-              "drill-check": "lab.verify"}
+              "verify": "lab.verify", "reset": "lab.reset"}
 ROLE_LABEL = {"admin": "관리자", "user": "사용자"}
 
 # ---------------------------------------------------------------------- 계정 이름

@@ -14,7 +14,7 @@ VENV := console/.venv
 APB := $(shell test -x $(VENV)/bin/ansible-playbook && echo $(CURDIR)/$(VENV)/bin/ansible-playbook || echo ansible-playbook)
 
 .PHONY: help doctor check gen docs modules appendix diagrams opsvm xshell mgmt ipam deploy config verify \
-        reset break fix scenarios console console-setup service pack users clean jumpaccess \
+        reset console console-setup service pack users clean jumpaccess \
         mgmt-net mgmt-net-dry consoleaccess policy uninstall uninstall-check
 
 help:
@@ -41,9 +41,6 @@ help:
 	@echo "make jumpaccess              교육생 점프 계정 생성 절차 (dist/jump-access.*)"
 	@echo "make consoleaccess           Proxmox 콘솔 계정 절차 — 랩당 1개 (dist/console-access.sh)"
 	@echo "make policy                  root 헬퍼용 정책 파일 출력 (랩 구성 바꿨을 때)"
-	@echo "make scenarios               장애 주입 시나리오 목록"
-	@echo "make break LAB=1 SCENARIO=m01-01   장애 주입"
-	@echo "make fix   LAB=1 SCENARIO=m01-01   복구"
 	@echo "make console-setup           웹 콘솔 의존성 설치 (최초 1회)"
 	@echo "make console                 웹 콘솔 실행 (기본 :8080)"
 	@echo "make service                 systemd 서비스로 등록 (부팅 시 자동 기동)"
@@ -127,9 +124,6 @@ mgmt:
 	cd infra/terraform/envs/mgmt && $(PVE) terraform init -input=false
 	cd infra/terraform/envs/mgmt && $(PVE) terraform apply
 
-scenarios:
-	@sed -n "/^| \`/p" scenarios/README.md
-
 ipam:
 	@$(PY) tools/show-ipam.py --lab $(LAB)
 
@@ -145,12 +139,6 @@ verify:
 
 reset:
 	cd infra/ansible && $(APB) -i inventory/lab$(LAB) playbooks/reset.yml -e lab_stage=$(STAGE)
-
-break:
-	cd infra/ansible && $(APB) -i inventory/lab$(LAB) ../../scenarios/$(SCENARIO).yml -e scenario_action=break
-
-fix:
-	cd infra/ansible && $(APB) -i inventory/lab$(LAB) ../../scenarios/$(SCENARIO).yml -e scenario_action=fix
 
 PORT ?= 8080
 

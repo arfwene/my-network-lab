@@ -376,52 +376,42 @@ def publish_guard():
 # 6. 진도 게이팅 — 통과할 수 없는 모듈이 없는가
 # =============================================================================
 def progress_gating():
-    """장애 실습의 통과 조건이 채워질 수 있는가.
+    """통과 조건은 퀴즈와 검증 둘이다. 둘 다 없는 모듈은 아무것도 안 해도 넘어간다.
 
-    장애 실습 판정은 "주입해 둔 채로 그 모듈의 검사가 전부 통과했는가" 로 한다.
-    ungraded_scenarios 에 든 것은 검사에 잡히지 않아 판정이 나지 않으므로,
-    한 모듈의 시나리오가 전부 거기 들어가면 그 모듈의 장애 실습은 **통과 조건이
-    아니게 된다** (기록은 서술 과제로 받는다). 의도한 설계지만 눈에 안 보이는
-    사이 그렇게 되면 교육생이 퀴즈·과제·검증을 다 하고서야 막히거나, 반대로
-    아무 관문 없이 넘어간다. 여기서 드러내 둔다.
+    퀴즈 문항과 검사의 `see` 는 화면이 「교재 2.3 다시 보기」로 쓰는 절 번호다.
+    그 번호의 제목이 교재에 없으면 눌러도 아무 데도 가지 않는다.
     """
     import yaml as _y
-    C = L.SITE.get("console") or {}
-    skip = set(C.get("ungraded_scenarios") or [])
-    cps = {c.get("stage") for c in ((C.get("drill") or {}).get("checkpoints") or [])}
-    known = {f.stem for f in (L.ROOT / "scenarios").glob("m*-*.yml")}
-    for x in sorted(skip - known):
-        warn(f"console.ungraded_scenarios 의 {x} 에 해당하는 "
-             f"scenarios/{x}.yml 이 없다")
-    ungated = []
+    items = {}
+    mods = []
     for d in sorted((L.ROOT / "modules").iterdir()):
         f = d / "meta.yml"
         if not f.exists():
             continue
         m = _y.safe_load(f.read_text(encoding="utf-8")) or {}
-        mine = {x for x in known if x.rsplit("-", 1)[0] == m.get("id")}
-        if not mine or (mine - skip) or m.get("stage") in cps:
-            continue
         a = _y.safe_load((d / "assessment.yml").read_text(encoding="utf-8")) or {}
+        qs = (a.get("quiz") or {}).get("questions") or []
         blk = a.get("checks") or {}
-        quiz = bool((a.get("quiz") or {}).get("questions"))
-        chk = bool(blk.get("items") or blk.get("include"))
-        wr = bool((a.get("written") or {}).get("items"))
-        why = f"시나리오 {', '.join(sorted(mine))} 가 모두 console.ungraded_scenarios 라 " \
-              f"{m['id']} 의 장애 실습은 통과 조건이 아니다"
-        if not (quiz or chk or wr):
-            err(f"{why} — 그런데 퀴즈·검사·서술도 없다. 아무것도 안 해도 통과한다")
-        elif not wr:
-            warn(f"{why} — 실습 기록을 받을 서술 과제가 없다. "
-                 f"장애 연습을 하고 안 하고가 통과에 아무 영향이 없다")
-        else:
-            ungated.append(m["id"])
-    if ungated:
-        ok(f"진도 게이팅 확인 (인정 제외 시나리오 {len(skip)}건 · "
-           f"장애 실습을 서술 과제로 받는 모듈 {', '.join(ungated)})")
-    else:
-        ok(f"진도 게이팅 확인 (인정 제외 시나리오 {len(skip)}건 · "
-           f"장애 실습 판정이 빠진 모듈 없음)")
+        cs = blk.get("items") or []
+        items[m["id"]] = {c["id"] for c in cs}
+        mods.append((m["id"], blk))
+        if not (qs or cs or blk.get("include")):
+            err(f"{m['id']} 에 퀴즈도 검사도 없다 — 아무것도 안 해도 통과한다")
+        heads = set(re.findall(r"^#{2,3} +(\d+(?:\.\d+)*)[. ]",
+                               (d / "README.md.j2").read_text(encoding="utf-8"), re.M))
+        for it in qs + cs:
+            see = str(it.get("see") or "")
+            if not see:
+                warn(f"{m['id']} {it['id']} 에 see(교재 절 번호)가 없다")
+            elif see not in heads:
+                err(f"{m['id']} {it['id']} 의 see {see} 에 해당하는 절이 교재에 없다")
+    for mid, blk in mods:
+        for inc in blk.get("include") or []:
+            for cid in (inc.get("only") or []) + (inc.get("exclude") or []):
+                if cid not in items.get(inc["from"], set()):
+                    err(f"{mid} 가 {inc['from']} 에 없는 검사 {cid} 를 가져온다")
+    ok(f"진도 게이팅 확인 (모듈 {len(mods)}개 · 교재 절 번호 대조)")
+
 
 progress_gating()
 

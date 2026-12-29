@@ -4,32 +4,27 @@
 
 <main class="layout">
   <aside class="modules">
-    <h3>모듈</h3>
-    <ul>
-      {% for m in modules %}
-      <li>
-        <button class="mod {{ 'on' if module and m.id == module.id }} {{ '' if m.unlocked else 'locked' }}"
-                data-module="{{ m.id }}" {{ 'disabled' if not m.unlocked }}
-                title="{{ '앞 모듈을 통과해야 열립니다' if not m.unlocked else m.summary }}">
-          <span class="dot {{ 'done' if m.progress.complete else m.status }}"></span>
-          <span class="t"><b>{{ m.id | upper }}</b> {{ m.title }}</span>
-          <span class="d">{{ '🔒' if not m.unlocked else ('✔' if m.progress.complete else m.duration) }}</span>
-        </button>
-      </li>
-      {% endfor %}
-    </ul>
-    <p class="legend">
-      <span class="dot done"></span>통과 &nbsp;
-      <span class="dot applied"></span>적용됨 &nbsp;
-      <span class="dot pending"></span>미적용 &nbsp; 🔒 잠김
-    </p>
-    {% if is_admin %}
-    <p class="legend">{% if progress_owner %}진도는 <b>{{ progress_owner }}</b> 님 것입니다
-      {% else %}이 랩에 배정된 교육생이 없어 진도가 비어 있습니다{% endif %}</p>
-    {% endif %}
-    <p class="legend"><a href="/history">내 제출 이력 →</a></p>
-    <p class="legend"><a href="/labmap">랩 지도 — 노드 · 링크 · 주소 →</a></p>
-    <p class="legend"><a href="/appendix">부록 — 치트시트 · 플로우차트 · 용어집 →</a></p>
+    {% set done = modules | selectattr('progress.complete') | list | length %}
+    <details class="modpick" open>
+      <summary><span>배우는 순서</span><span class="count">{{ done }} / {{ modules | length }} 통과</span></summary>
+      <div class="pbar" role="img" aria-label="{{ modules | length }}개 중 {{ done }}개 통과"><i style="width:{{ (done * 100 / (modules | length or 1)) | round }}%"></i></div>
+      <ul>
+        {% for m in modules %}
+        <li>
+          <button class="mod {{ 'on' if module and m.id == module.id }} {{ 'done' if m.progress.complete }} {{ '' if m.unlocked else 'locked' }}"
+                  data-module="{{ m.id }}" {{ 'disabled' if not m.unlocked }}
+                  title="{{ '앞 모듈을 통과하면 열립니다' if not m.unlocked else m.summary }}">
+            <span class="no">{{ '✓' if m.progress.complete else m.id | mno }}</span>
+            <span class="t">{{ m.title }}</span>
+          </button>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if is_admin %}
+      <p class="legend">{% if progress_owner %}{{ progress_owner }} 님의 진도입니다
+        {% else %}이 랩에 배정된 교육생이 없습니다{% endif %}</p>
+      {% endif %}
+    </details>
   </aside>
 
   <section class="content" id="module">
@@ -37,164 +32,57 @@
   </section>
 
   <aside class="side">
-    <h3>토폴로지 <small>{{ module.stage if module }}</small></h3>
-    <div class="topo-box" id="topo" data-stage="{{ module.stage if module else 'm11' }}">
+    <nav class="toc" id="toc" hidden>
+      <h3>이 문서의 차례</h3>
+      <ol></ol>
+    </nav>
+
+    <h3>구성도</h3>
+    <div class="topo-box" id="topo" data-stage="{{ module.stage if module else 'm11' }}"
+         title="누르면 크게 보입니다">
       {{ topology_svg | default('') | safe }}
     </div>
 
-    <h3>랩 상태</h3>
+    <h3>내 랩</h3>
     <div id="status">{% include "_status.html" %}</div>
+    <p class="note">터미널에서 <code>ssh pc1</code> 처럼 장비 이름으로 접속합니다.
+      {% if not has_ssh_key %}<a href="/sshkey">접속 키를 먼저 등록하세요</a>{% else %}<a href="/sshkey">접속 방법</a>{% endif %}</p>
 
-    {% set allow = exam.allow %}
-    {% macro act(name, cls, label, title='') -%}
-      <button class="btn {{ cls }}" data-action="{{ name }}" title="{{ title }}"
-              {{ 'disabled' if allow is not none and name not in allow }}>{{ label }}</button>
-    {%- endmacro %}
-    {# 세 묶음으로 나눈다. 전에는 하나의 [실행] 아래에 랩 만들기·모듈 적용·장애
-       주입이 섞여 있었다. 셋은 쓰는 빈도도(코스당 1회 / 모듈마다 / 실습마다),
-       되돌릴 수 있는 정도도 전혀 다른데 나란히 놓여 있었다.
-       제일 위험한 [랩 삭제] 가 제일 위에 있던 것도 바로잡는다. #}
-    <div class="actions {{ 'examlock' if allow is not none }}"
-         data-lab="{{ lab_id }}" data-stage="{{ module.stage if module else 'm1' }}"
-         data-capstone="{{ capstone }}">
-
-      <h3>이 모듈</h3>
-      {{ act('reset', 'primary block', '이 모듈 적용',
-             '이 모듈의 시작 상태로 맞춥니다 — 실습 중 만든 설정은 사라집니다') }}
-      {{ act('verify', 'block', '연결 확인', '평가와 무관한 도달성 점검') }}
-      <p class="note">초기화 시에도 사용 가능</p>
-
-      <h3>장애 연습</h3>
-      {% set cp = checkpoints.get(module.stage) if module else none %}
-      {% set drilling = lab_state.blind and lab_state.broken %}
-      {# 중간 점검. 랩은 혼자 하는 것이라 문제를 내 줄 사람이 없다 — 서버가 고른다.
-         고른 것은 화면 어디에도 쓰지 않는다.
-         **진행 중이면 어느 모듈을 보고 있든 끝내기가 보여야 한다.** 그러지 않으면
-         다른 모듈을 들춰 보러 간 사이에 빠져나올 길이 사라진다. #}
-      {% if drilling or cp %}
-      <div class="drill {{ 'on' if drilling }}">
-        <b>{{ (cp.label if cp else '중간 점검') if drilling else cp.label }}</b>
-        {% if drilling %}
-        <p class="note">진행 중입니다. <b>증상부터</b> 확인해 주세요 —
-           어디까지 되고 어디부터 안 되는가. 랩은 <b>터미널에서</b> 고칩니다.</p>
-        {{ act('drill-check', 'primary block', '결과 확인',
-               '이 단계의 검사를 돌립니다. 통과하면 정답을 보지 않고 끝납니다') }}
-        <div class="hints" id="hints">
-          {%- for h in drill_hints %}
-          <p class="hint"><b>힌트 {{ loop.index }} · {{ h.title }}</b> {{ h.text | safe }}</p>
-          {%- endfor %}
+    <div class="actions" data-lab="{{ lab_id }}" data-stage="{{ module.stage if module else 'm1' }}">
+      <button class="btn block" data-run="reset">이 모듈 적용</button>
+      <p class="note">랩을 이 모듈의 시작 상태로 맞춥니다. 처음부터 다시 하고 싶을 때도 누르세요.</p>
+      <button class="btn block" data-run="verify">연결 확인</button>
+      <p class="note">장비끼리 통신이 되는지 봅니다. 통과 여부와는 상관없습니다.</p>
+      <details class="labadmin">
+        <summary>랩 만들기 · 지우기</summary>
+        <p class="note">처음 한 번만 만들면 됩니다. 지우면 가상 장비가 모두 없어집니다.</p>
+        <div class="row">
+          <button class="btn" data-run="deploy">랩 생성</button>
+          <button class="btn danger" data-run="destroy">랩 삭제</button>
         </div>
-        <button class="btn block" id="hintbtn"
-                {{ 'disabled' if allow is not none }}
-                title="막혔을 때. 정답은 나오지 않습니다">
-          {{ '다음 힌트 보기' if (lab_state.hints | default(0)) else '힌트 보기' }}</button>
-        {{ act('drill-end', 'block', '포기 - 정답 확인',
-               '무엇이 주입됐는지 로그에 나오고, 함께 복구합니다') }}
-        {% else %}
-        <p class="note">서버가 장애 하나를 <b>말없이</b> 주입합니다.
-           증상만 보고 원인을 찾는 연습입니다 — 목표 {{ cp.minutes | default(15) }}분.<br>
-           시계도 성적도 없습니다. 몇 번이든 다시 하면 됩니다.</p>
-        {{ act('drill', 'danger block', '중간 점검 시작',
-               '무엇이 주입되는지 알려주지 않습니다') }}
-        {% endif %}
-      </div>
-      {% endif %}
-      {# 코드만 나열하던 목록. `m03-01` 이 무슨 증상인지는 교재 5장에만 있어서,
-         실행 패널만 보는 사람은 무엇을 고를지 알 길이 없었다. 증상을 함께 싣고,
-         지금 랩 단계에 없는 장비를 건드리는 것은 잠근다 — 고르면 그냥 실패한다. #}
-      {# 전에는 "무엇인가" 만 적혀 있었다. 그래서 화면을 봐도 **언제 · 왜** 누르는지
-         알 수 없었고, 실습이나 과제 어디에도 "여기서 주입하세요" 가 없었다.
-         지금은 각 모듈 [과제] 의 마지막 과제가 이 자리를 가리킨다. #}
-      <p class="note pick"><b>언제</b> — 열어 둔 모듈의 <b>[과제] 마지막 과제</b>입니다.
-        실습을 다 끝낸 뒤에 오세요. 설정이 손에 익기 전에는 증상을 봐도 무엇이 이상한지 보이지 않습니다.
-        <br><b>왜</b> — 지금까지는 <b>무엇을 만들지 알고</b> 만들었습니다. 여기서 방향을 뒤집습니다 —
-        증상 하나만 보고 원인을 찾습니다. 실무가 그렇게 시작합니다.
-        <br>무엇을 넣었는지 <b>알고</b> 시작합니다.
-        {%- if checkpoints %} 가려 놓고 푸는 것은
-        <b>중간 점검</b>({{ checkpoints.keys() | map('upper') | join(' · ') }})입니다.{% endif %}
-        증상표와 힌트는 <b>[교재]</b> 탭의 <b>5. 장애 연습</b> 에 있습니다.
-        {%- if not (scenarios | rejectattr('locked') | list) %}
-        <br><b>랩에 아직 설정이 올라가 있지 않아 전부 잠겨 있습니다</b> —
-        위 <b>[이 모듈 적용]</b> 을 먼저 눌러 주세요.{% endif %}</p>
-      {% macro opt(s) -%}
-        <option value="{{ s.id }}" {{ 'disabled' if s.locked }}>{{ s.id }} —
-          {{ s.symptom }}{{ ' [랩이 아직 이 단계가 아닙니다]' if s.locked }}{{
-            ' [연습용 · 실습 인정 안 됨]' if not s.graded }}</option>
-      {%- endmacro %}
-      {% set here = scenarios | selectattr('module', 'equalto', module.id) | list if module else [] %}
-      <select id="scenario" {{ 'disabled' if allow is not none }}>
-        <option value="">시나리오 고르기…</option>
-        {% if here %}
-        <optgroup label="이 모듈">{% for s in here %}{{ opt(s) }}{% endfor %}</optgroup>
-        {% endif %}
-        <optgroup label="{{ '다른 모듈' if here else '전체' }}">
-          {%- for s in scenarios if not (module and s.module == module.id) %}{{ opt(s) }}{% endfor %}
-        </optgroup>
-      </select>
-      <div class="row">
-        {{ act('break', 'danger', '주입') }}
-        {{ act('fix', '', '복구') }}
-      </div>
-
-      <h3>랩 자체</h3>
-      <p class="note">코스당 1회면 충분 · 삭제 시 VM 제거,
-         다시 만드는 데 수 분 소요</p>
-      <div class="row">
-        {{ act('deploy', '', '랩 생성', 'Terraform — 브리지와 VM 생성') }}
-        {{ act('destroy', 'danger', '랩 삭제', 'Terraform — VM 삭제') }}
-      </div>
-
-      {% if allow is not none %}
-      <p class="note lock">시험 중 위 버튼 잠금
-        {%- if exam.phase == 'closed' %} · 성적 확정됨{% endif %} ·
-        <b>연결 확인</b>만 사용 가능 (상태를 보고 보고서를 쓰라는 뜻)</p>
-      {% endif %}
+      </details>
     </div>
-
-    <div class="capstone" id="capstone" {{ '' if module and module.id == capstone else 'hidden' }}>
-      <h3>캡스톤 시험</h3>
-      {% if exam.phase in ('open', 'overtime') %}
-        <p class="note">진행 중입니다. 남은 시간은 위 <b>랩 상태</b>에 있습니다.</p>
-      {% else %}
-        <p class="note">
-          랩을 초기화한 뒤 <b>서버가 고른 장애 {{ exam.faults }}가지</b>를 주입합니다.
-          <b>무엇을 주입했는지는 알려주지 않습니다.</b><br>
-          제한 시간 <b>{{ exam.minutes }}분</b>. 시간이 끝나면 그 순간의 검사 결과가
-          <b>확정 성적</b>이 됩니다. 그 뒤에 고쳐도 성적은 바뀌지 않습니다.<br>
-          <b>못 고친 채로 끝나도 됩니다.</b> 남은 것을 인계 보고서에 적는 것까지가 과제입니다.
-        </p>
-        <button class="btn danger big" id="examstart">
-          {{ '캡스톤 다시 시작' if exam.phase == 'closed' else '캡스톤 시작' }}</button>
-      {% endif %}
-    </div>
-    <p class="note">랩 준비는 버튼으로, <b>학습은 터미널에서</b> 합니다.<br>
-      <code>ssh pc1</code> 로 들어가 직접 명령을 쳐봐 주세요.</p>
   </aside>
 </main>
 
 <div class="modal-back" id="modal" hidden>
-  <div class="modal" role="dialog" aria-modal="true">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <h3 id="modal-title">확인</h3>
     <div class="modal-body" id="modal-body"></div>
-    <div class="modal-scope" id="modal-scope"></div>
     <div class="modal-actions">
       <button class="btn" id="modal-cancel">취소</button>
-      <button class="btn danger" id="modal-ok">확인</button>
+      <button class="btn primary" id="modal-ok">확인</button>
     </div>
   </div>
 </div>
 
-<section class="console" id="console">
+<section class="console collapsed" id="console" hidden>
   <header>
-    <span class="title">실행 로그</span>
-    <span class="job" id="jobinfo"></span>
+    <span class="spin" aria-hidden="true"></span>
+    <span class="job" id="jobinfo" role="status"></span>
     <div class="spacer"></div>
-{% if is_admin %}
-    <!-- 가려서 보낸 로그를 관리자가 **일부러** 다시 받는 자리. 저절로 열리지 않는다. -->
-    <button class="btn sm" id="rawlog" hidden>원본 로그</button>
-{% endif %}
-    <button class="btn sm" id="clearlog">지우기</button>
-    <button class="btn sm" id="togglelog">접기</button>
+    <button class="btn sm" id="togglelog">자세한 기록</button>
+    <button class="btn sm" id="closelog">닫기</button>
   </header>
   <pre id="log"></pre>
 </section>

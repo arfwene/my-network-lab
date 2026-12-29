@@ -6,8 +6,6 @@
   · 명령은 화이트리스트로만 조립한다. 사용자 입력을 셸에 넘기지 않는다.
   · **Proxmox 가 정상일 때만 실행한다.** 관문은 Runner.submit 한 곳에 둔다.
     화면마다 검사를 붙이면 언젠가 빠뜨린 경로가 생긴다.
-  · 시험 잠금도 같은 자리에서 본다 (Runner.guard). 규칙 자체는 exam.py 가 갖고
-    이 파일은 "어디서 물어보는가"만 정한다.
 """
 import asyncio
 import os
@@ -22,7 +20,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import labdesign as L
 import pve
-import state
 
 PY = sys.executable
 
@@ -68,8 +65,8 @@ def tf_env(lab_id):
 SETUP_ACTIONS = {"setup-mgmt", "setup-mgmt-net", "setup-docs", "setup-access",
                  "setup-jump-apply"}
 SETUP_LAB = 0
-ACTIONS = {"deploy", "destroy", "apply", "keys", "verify", "reset", "break", "fix",
-           "check", "exam", "drill", "drill-end", "drill-check"} | SETUP_ACTIONS
+ACTIONS = {"deploy", "destroy", "apply", "keys", "verify", "reset",
+           "check"} | SETUP_ACTIONS
 # 문서·계정 파일 생성은 Proxmox 와 무관하다. 여기에 관문을 두면
 # "Proxmox 가 아직 안 되니 안내 문서도 못 만든다" 는 막다른 길이 생긴다.
 NO_PVE = {"setup-docs", "setup-access", "setup-jump-apply"}
@@ -100,15 +97,6 @@ NEXT_HINT = {
 }
 
 
-class Locked(RuntimeError):
-    """시험이 진행 중이거나 마감되어 실행을 거부했다."""
-
-    def __init__(self, message, exam=None):
-        super().__init__(message)
-        self.message = message
-        self.exam = exam
-
-
 class NotReady(RuntimeError):
     """Proxmox 가 준비되지 않아 실행하지 않았다."""
 
@@ -130,87 +118,7 @@ def _prev_stage(stage):
     return L.STAGES[i - 1] if i > 0 else stage
 
 
-def scenario_ids():
-    return sorted(p.stem for p in (L.ROOT / "scenarios").glob("*.yml"))
-
-
-# 시나리오 파일 머리말. 34개가 같은 형식으로 적혀 있다.
-#   #   증상  : ...
-#   #   정답  : ...
-#   #   노림수: ...
-# 중간 점검의 힌트가 여기서 나온다 — 따로 힌트를 쓰지 않는다.
-# 두 곳에 같은 말을 적으면 한쪽이 낡는다.
-_DOC_KEY = re.compile(r"^#\s{2,}(증상|한줄|목표|정답|노림수)\s*:\s*(.*)$")
-
-
-def scenario_menu(lab_stage=None):
-    """시나리오 목록 + 증상 한 줄 + 지금 랩에서 쓸 수 있는가.
-
-    화면에는 `m03-01` 같은 코드만 나왔다. 그 코드가 무슨 증상인지는 교재 5장에만
-    있어서, 실행 패널만 보는 사람은 무엇을 고를지 알 길이 없었다. 증상은 시나리오
-    파일 머리말이 이미 갖고 있다 — **증상만** 꺼내 온다 (정답은 같은 머리말에 있지만
-    가져오지 않는다).
-
-    단계도 함께 본다. 랩이 M1 인데 목록에 m10-01 이 보이면 고를 수 있고, 고르면
-    edge 도 inet 도 없는 인벤토리에 대고 돌아 그냥 실패한다.
-    """
-    out = []
-    for sid in scenario_ids():
-        mod = sid.split("-")[0]                     # m03-01 -> m03
-        stage = "m" + str(int(mod[1:]))             # m03 -> m3
-        doc = scenario_doc(sid)
-        # 목록에는 **한 줄**만 쓴다. 증상 전문을 잘라 넣었더니 어느 것을 고르든
-        # 비슷하게 잘려서, 정작 무엇이 안 되는지가 보이지 않았다.
-        sym = re.sub(r"\*\*", "", doc.get("한줄") or doc.get("증상", ""))
-        if len(sym) > 34:
-            sym = sym[:33].rstrip(" ,.") + "…"
-        out.append({"id": sid, "module": mod, "stage": stage, "symptom": sym,
-                    # 검사로 판정할 수 없는 것은 장애 실습으로 인정되지 않는다.
-                    # 연습거리로는 좋으므로 목록에는 남기되, 그 사실을 밝힌다 —
-                    # 모르고 고르면 다 고쳐 놓고도 통과가 안 되는 줄 안다.
-                    "graded": sid not in set(
-                        L.SITE.get("console", {}).get("ungraded_scenarios") or []),
-                    "locked": not (lab_stage and L.stage_le(stage, lab_stage))})
-    return out
-
-
-def scenario_doc(sid):
-    """{'증상': ..., '정답': ..., '노림수': ...}. 없으면 빈 dict."""
-    f = L.ROOT / "scenarios" / f"{sid}.yml"
-    if not f.exists():
-        return {}
-    out, key = {}, None
-    for line in f.read_text(encoding="utf-8").split("\n"):
-        if not line.startswith("#"):
-            if out:
-                break
-            continue
-        m = _DOC_KEY.match(line)
-        if m:
-            key = m.group(1)
-            out[key] = m.group(2).strip()
-        elif key and line.startswith("#") and line[1:].strip():
-            # 다음 줄로 이어진 설명
-            out[key] = (out[key] + " " + line[1:].strip()).strip()
-    return out
-
-
-def scenario_brief(sid):
-    """주입해 놓은 동안 화면에 띄울 것 — 지금 무엇이 안 되고, 무엇이 되면 끝인가.
-
-    **정답은 넣지 않는다.** 증상과 목표만 있으면 스스로 찾는 연습이 성립하고,
-    목표가 없으면 "이만하면 고친 건가" 를 알 수 없어 [복구] 를 눌러 버린다.
-    """
-    d = scenario_doc(sid)
-    if not d:
-        return None
-    return {"id": sid,
-            "symptom": re.sub(r"\*\*", "", d.get("한줄") or d.get("증상", "")),
-            "detail": re.sub(r"\*\*", "", d.get("증상", "")),
-            "goal": re.sub(r"\*\*", "", d.get("목표", ""))}
-
-
-def build_steps(action, lab_id, stage, scenario=None, module=None):
+def build_steps(action, lab_id, stage, module=None):
     """(작업 디렉토리, argv) 목록. 셸을 거치지 않는다."""
     if action not in ACTIONS:
         raise ValueError(f"허용되지 않은 작업: {action}")
@@ -220,7 +128,6 @@ def build_steps(action, lab_id, stage, scenario=None, module=None):
     gen = (L.ROOT, [PY, "tools/gen-inventory.py", "--lab", str(lab_id), "--stage", stage])
     # 직접 만드는 단계에서는 [이 모듈 적용] 이 **한 단계 앞의 설정**을 올린다.
     #   장비·링크·주소는 이 단계 그대로 두고, 그 모듈에서 배울 것만 비운다.
-    #   장애 실습·중간 점검·시험은 목표 구성이 서 있어야 성립하므로 gen 을 쓴다.
     gen_base = (L.ROOT, [PY, "tools/gen-inventory.py", "--lab", str(lab_id),
                          "--stage", stage, "--config-stage", _prev_stage(stage)]) \
         if stage in BUILD_STAGES else gen
@@ -293,65 +200,18 @@ def build_steps(action, lab_id, stage, scenario=None, module=None):
     if action == "reset":
         return [gen_base, (ANSIBLE, [APB, "-i", inv, "playbooks/reset.yml",
                                      "-e", f"lab_stage={stage}"])]
-    if action in ("check", "drill-check"):
+    if action == "check":
         if not module:
             raise ValueError("검사에는 모듈이 필요합니다")
-        argv = [PY, "tools/run-checks.py", "--lab", str(lab_id), "--module", module]
-        if action == "drill-check":
-            # 중간 점검은 **누적 범위**를 가려 놓고 푸는 자리다. 그 단계 모듈의
-            # 검사만으로 판정하면 앞 모듈에 넣은 장애가 하나도 안 걸린다 —
-            # 누르자마자 통과가 뜬다. 여기까지의 앞 모듈 검사를 함께 돌린다.
-            argv += ["--upto", stage]
-        return [(L.ROOT, argv)]
-    if action == "drill-end":
-        # 진단 연습 끝내기 — 주입돼 있던 것을 그 시나리오 자신의 fix 로 되돌린다.
-        # 이 작업의 로그는 가리지 않는다. **무엇이었는지 보여 주는 것이 정답 공개**다.
-        known = scenario_ids()
-        old_ = [x for x in (state.load(lab_id).get("broken") or []) if x in known]
-        if not old_:
-            raise ValueError("되돌릴 장애가 없습니다")
-        return [gen] + [(ANSIBLE, [APB, "-i", inv, f"../../scenarios/{x}.yml",
-                                   "-e", "scenario_action=fix"]) for x in old_]
-    if action in ("exam", "drill"):
-        # 시험 시작 — 깨끗한 랩에서 출발해야 채점이 성립한다.
-        #   ① 이미 주입돼 있던 장애를 그 시나리오 자신의 fix 로 되돌리고
-        #      (reset 은 템플릿으로 만들어지는 설정만 복구한다. 멈춘 서비스나
-        #       남은 tc qdisc 처럼 파일 밖의 손상은 fix 만 알고 있다)
-        #   ② reset 으로 손댄 흔적을 지우고 site.yml 을 다시 적용한 뒤
-        #   ③ 이번 회차 장애를 순서대로 주입한다.
-        # 시나리오 이름이 로그에 그대로 찍히므로 이 작업은 secret 으로 흘린다.
-        want = [x for x in (scenario or "").split(",") if x]
-        if not want:
-            raise ValueError("시험에 주입할 시나리오가 없습니다")
-        known = scenario_ids()
-        bad = [x for x in want if x not in known]
-        if bad:
-            raise ValueError(f"없는 시나리오: {', '.join(bad)}")
-        old = [x for x in (state.load(lab_id).get("broken") or []) if x in known]
-        steps = [gen]
-        steps += [(ANSIBLE, [APB, "-i", inv, f"../../scenarios/{x}.yml",
-                             "-e", "scenario_action=fix"]) for x in old]
-        steps += [(ANSIBLE, [APB, "-i", inv, "playbooks/reset.yml",
-                             "-e", f"lab_stage={stage}"])]
-        steps += [(ANSIBLE, [APB, "-i", inv, f"../../scenarios/{x}.yml",
-                             "-e", "scenario_action=break"]) for x in want]
-        return steps
-    if action in ("break", "fix"):
-        if scenario not in scenario_ids():
-            raise ValueError(f"없는 시나리오: {scenario}")
-        return [(ANSIBLE, [APB, "-i", inv, f"../../scenarios/{scenario}.yml",
-                           "-e", f"scenario_action={action}"])]
-    raise ValueError(action)
+        return [(L.ROOT, [PY, "tools/run-checks.py", "--lab", str(lab_id),
+                          "--module", module])]
+    raise ValueError(f"허용되지 않은 작업: {action}")
 
 
 class Job:
-    def __init__(self, lab_id, action, stage, scenario, steps, user, module=None,
-                 secret=False):
+    def __init__(self, lab_id, action, stage, steps, user, module=None):
         self.id = uuid.uuid4().hex[:12]
-        # secret 인 작업은 로그와 요약에서 시나리오 이름을 가린다.
-        # 시험 문제가 실행 로그로 새어 나가면 시험 자체가 성립하지 않는다.
-        self.secret = secret
-        self.lab_id, self.action, self.stage, self.scenario = lab_id, action, stage, scenario
+        self.lab_id, self.action, self.stage = lab_id, action, stage
         self.module = module
         self.user = user
         self.steps = steps
@@ -421,13 +281,9 @@ class Job:
             return None
         return min(99, round(self.done * 100 / self.total))
 
-    def as_dict(self, reveal=True):
+    def as_dict(self):
         return {"id": self.id, "lab_id": self.lab_id, "action": self.action,
                 "stage": self.stage,
-                "scenario": self.scenario if (reveal or not self.secret) else None,
-                # 가려서 보냈다는 사실 자체는 숨기지 않는다. 화면이 이걸 보고
-                # 관리자에게 [원본 로그] 를 띄운다 — 내용은 그때 다시 받아 간다.
-                "secret": self.secret,
                 "module": self.module,
                 "status": self.status,
                 "rc": self.rc, "user": self.user,
@@ -441,9 +297,6 @@ class Runner:
         self.jobs: dict[str, Job] = {}
         self.locks: dict[int, asyncio.Lock] = {}
         self.active: dict[int, str] = {}     # 랩 -> 진행 중 job id
-        # (lab_id, action, username) -> 거부 사유 | None. app 이 exam.gate 를 꽂는다.
-        # 여기에 두는 이유는 pve.gate 와 같다 — 관문은 한 곳이어야 빠뜨리지 않는다.
-        self.guard = None
 
     def lock(self, lab_id):
         return self.locks.setdefault(lab_id, asyncio.Lock())
@@ -453,23 +306,17 @@ class Runner:
         # 두 번째 요청이 통과한 뒤 큐에 쌓인다. 제출 시점에 동기적으로 표시한다.
         return lab_id in self.active
 
-    async def submit(self, lab_id, action, stage, scenario, user, on_done=None,
-                     module=None, secret=False):
+    async def submit(self, lab_id, action, stage, user, on_done=None, module=None):
         if self.busy(lab_id):
             raise RuntimeError(f"lab{lab_id} 에서 다른 작업이 실행 중이다")
-        steps = build_steps(action, lab_id, stage, scenario, module)   # 검증 먼저
-        # 시험 잠금. Proxmox 를 두드리기 전에 본다 — 잠긴 랩은 물어볼 것도 없다.
-        if self.guard:
-            why = self.guard(lab_id, action, user)
-            if why:
-                raise Locked(why)
+        steps = build_steps(action, lab_id, stage, module)   # 검증 먼저
         # Proxmox 점검. 소켓을 쓰므로 이벤트 루프를 막지 않게 스레드로 돌린다.
         if action not in NO_PVE:
             ok, why, health = await asyncio.to_thread(
                 pve.gate, action in FRESH_CHECK, lab_id if action in PREFLIGHT else None)
             if not ok:
                 raise NotReady(why, health)
-        job = Job(lab_id, action, stage, scenario, steps, user, module, secret)
+        job = Job(lab_id, action, stage, steps, user, module)
         self.jobs[job.id] = job
         self.active[lab_id] = job.id                           # 동기적으로 점유
         asyncio.create_task(self._run(job, on_done))
@@ -479,7 +326,6 @@ class Runner:
         async with self.lock(job.lab_id):
             job.status, job.started = "running", time.time()
             job.emit(f"$ [lab{job.lab_id}] {job.action}"
-                     + (f" {job.scenario}" if job.scenario and not job.secret else "")
                      + (f" (단계 {job.stage})" if job.stage else ""))
             if job.action in QUIET_FIRST:
                 job.emit(QUIET_FIRST[job.action])
@@ -506,7 +352,7 @@ class Runner:
             job.rc, job.finished = rc, time.time()
             job.status = "ok" if rc == 0 else "failed"
             job.emit(f"== {'완료' if rc == 0 else '실패'} ({job.as_dict()['elapsed']}초)")
-            if rc == 0 and job.action in NEXT_HINT and not job.secret:
+            if rc == 0 and job.action in NEXT_HINT:
                 job.emit(NEXT_HINT[job.action])
         self.active.pop(job.lab_id, None)
         if on_done:

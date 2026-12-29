@@ -30,7 +30,7 @@
       when: node_role == 'switch' and (bridge_name_local | default('', true) | length) > 0
 
     - name: 손으로 등록한 ARP/NDP 항목 제거
-      # M1 실습과 m01-03 시나리오가 정적 ARP 를 남긴다. 이게 남으면 초기화가 무의미하다.
+      # 손으로 넣은 정적 ARP 가 남으면 초기화가 무의미하다.
       ansible.builtin.shell: |
         ip neigh flush all || true
         ip -6 neigh flush all || true

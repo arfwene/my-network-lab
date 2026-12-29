@@ -23,9 +23,9 @@ SRC = L.ROOT / "modules"
 OUT = L.ROOT / "dist/modules"
 
 
-# 해설·평가 정의는 **정답지**다. 운영 서버를 점프 호스트로도 쓰면 교육생이 같은 장비에
+# 평가 정의는 **정답지**다. 운영 서버를 점프 호스트로도 쓰면 교육생이 같은 장비에
 # 붙으므로, 파일 권한만으로 한 겹 막아 둔다 (콘솔은 같은 계정으로 돌아 읽을 수 있다).
-SECRET = {"answers.md", "assessment.yml"}
+SECRET = {"assessment.yml"}
 
 
 def _protect(path):
@@ -84,7 +84,8 @@ def render(lab_id=1, only=None):
         env = Environment(loader=FileSystemLoader(d), undefined=StrictUndefined,
                           keep_trailing_newline=True)
         dst = OUT / d.name
-        dst.mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(dst, ignore_errors=True)      # 원본에서 없어진 파일이 남지 않게
+        dst.mkdir(parents=True)
         for f in sorted(d.iterdir()):
             if f.suffix == ".j2":
                 out = dst / f.stem

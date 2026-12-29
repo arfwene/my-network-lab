@@ -508,7 +508,7 @@ def check_students():
                 if Path("/usr/local/sbin/lab-access-apply").exists() else
                 "콘솔 [관리자 → 설치] 에서 '교육생 접속 파일 만들기' 를 누른 뒤\n"
                 "  sudo ./dist/jump-access.sh\n"
-                "이 일을 버튼으로 바꾸려면 한 번만:  ./install.sh --jump-apply --no-apt"))
+                "이 일을 버튼으로 바꾸려면 한 번만:  ./install.sh --no-apt"))
     else:
         ok("교육생 점프 계정", f"{len(rows)}명 모두 있습니다")
 
@@ -519,6 +519,13 @@ def check_students():
              + " — 본인이 콘솔 [접속 키] 에서 등록합니다")
     else:
         ok("교육생 SSH 키", f"{len(rows)}명 모두 등록")
+
+    gap = L.access_policy_gap()
+    if gap:
+        warn("접속 허용 목록", f"교육생이 {', '.join(gap)} 에 ssh 로 들어가지 못한다",
+             "설계에 노드가 늘었는데 root 정책 파일이 예전 것입니다. 한 번만:\n"
+             "  ./install.sh --no-apt\n"
+             "그다음 콘솔 [관리자 → 설치] 의 [점프 계정 적용] 을 누를 것")
 
     # 계정이 있는 것과 **지금 키가 거기 들어 있는 것**은 다르다.
     # 키를 바꾼 뒤 [지금 랩에 반영] 만 누르면 랩 노드에는 들어가지만 점프 호스트는

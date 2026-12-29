@@ -37,6 +37,8 @@
   ansible.builtin.shell: |
     set -e
     want="{{ item.name }}"; mac="{{ item.mac }}"
+    # 이름이 이미 맞으면 끝. br0 은 첫 포트와 MAC 이 같아서 아래 검색에 먼저 걸릴 수 있다.
+    [ "$(cat "/sys/class/net/$want/address" 2>/dev/null)" = "$mac" ] && exit 0
     cur=$(ip -o link | awk -v m="$mac" '$0 ~ m {sub(":$","",$2); print $2; exit}')
     [ -z "$cur" ] && exit 0
     [ "$cur" = "$want" ] && exit 0

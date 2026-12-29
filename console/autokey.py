@@ -118,7 +118,7 @@ async def _jump_apply(runner):
     # 등록된 키는 반영되지 않았다. 끝난 시각으로 적으면 그 키를 삼킨다.
     started = await asyncio.to_thread(db.now_utc)
     try:
-        job = await runner.submit(jobs.SETUP_LAB, "setup-jump-apply", "m11", None, None,
+        job = await runner.submit(jobs.SETUP_LAB, "setup-jump-apply", "m11", None,
                                   on_done=lambda j: j.status == "ok" and db.mark_jump_applied(started))
     except Exception as e:                                  # noqa: BLE001
         _fail["jump"] = str(e)
@@ -141,9 +141,9 @@ async def _lab_keys(runner, lab_id):
     # 인벤토리를 만들 때 단계가 필요하다.
     stage = state.load(lab_id).get("stage") or L.STAGES[0]
     try:
-        job = await runner.submit(lab_id, "keys", stage, None, None)
+        job = await runner.submit(lab_id, "keys", stage, None)
     except Exception as e:                                  # noqa: BLE001
-        # 랩이 아직 없거나(pve.gate), 시험 중이거나(exam.gate), 바쁘다.
+        # 랩이 아직 없거나(pve.gate) 다른 작업이 돌고 있다.
         # 되풀이해 두드리지 않는다 — 교육생 화면에 사유와 수동 버튼이 남는다.
         _fail[int(lab_id)] = str(e)
         _log(f"lab{lab_id} 키 반영을 걸지 못했다: {e}")

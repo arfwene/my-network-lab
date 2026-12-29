@@ -1,11 +1,12 @@
-# M8 평가 — 퀴즈(필터·지점 선정) + 검사(**교육생이 만든 pcap 을 실제로 열어 본다**) + 서술
-#   이 모듈의 검사는 특이하다. 랩 상태가 아니라 **산출물**을 검증한다.
+# M8 평가 — 퀴즈(필터·지점 선정) + 검사(**교육생이 만든 pcap 을 실제로 열어 본다**) 
+#   이 모듈의 검사는 특이하다. 랩 상태가 아니라 **남긴 캡처 파일**을 검증한다.
 #   tcpdump -r 로 파일을 열어 "조건에 맞는 패킷이 들어 있는가" 와
 #   "들어가면 안 되는 것이 안 들어갔는가" 를 함께 본다.
 quiz:
   pass_score: 100
   questions:
     - id: q1
+      see: "2.1"
       type: single
       text: |
         "pc1 에서 web 으로 HTTP 가 안 됩니다" 라는 신고를 받았습니다.
@@ -22,10 +23,11 @@ quiz:
         → 순서는 언제나 **출발지 → 목적지 → 그 사이를 이등분**입니다.
 
     - id: q2
+      see: "2.1"
       type: single
       text: |
         pc1 에서는 SYN 이 나가고 web 에서는 아무것도 안 보입니다. 홉이 3개입니다.
-        다음에 어디를 떠야 **가장 빨리** 범위를 좁힐 수 있는가?
+        다음에 어디를 떠야 **가장 빨리** 범위를 좁힐 수 있나요?
       choices:
         - "r1 (첫 번째 홉) — 출발지에서 가까운 쪽부터 순서대로 봅니다"
         - "r2 (가운데 홉) — 한 번에 후보를 절반으로 줄입니다"
@@ -35,9 +37,10 @@ quiz:
       explain: |
         **이등분법(Divide and Conquer)** 입니다. 가운데에서 보이면 문제는 뒤쪽 절반, 안 보이면 앞쪽 절반.
         홉이 8개라면 순서대로 뜰 때 최대 8번, 이등분하면 3번이면 끝납니다.
-        M11 의 트러블슈팅 방법론이 여기서 미리 나옵니다.
+        3.6 에서 이 순서를 그대로 밟았습니다.
 
     - id: q3
+      see: "2.2"
       type: single
       text: |
         SSH 로 접속한 노드에서 `tcpdump -i eth1` 을 그냥 실행했습니다. 화면이 폭포처럼 흐릅니다.
@@ -54,8 +57,9 @@ quiz:
         (관리망 인터페이스에서 뜨는 것이 아니라면 덜 심하지만, **습관으로 붙이는 편이 안전하다**)
 
     - id: q4
+      see: "2.3"
       type: multi
-      text: "`tcpdump` 옵션의 뜻으로 **옳은 것**을 모두 고르시오."
+      text: "`tcpdump` 옵션의 뜻으로 **옳은 것**을 모두 고르세요."
       choices:
         - "`-nn` — 이름과 포트를 해석하지 않습니다"
         - "`-r file` — 저장한 파일을 다시 읽습니다"
@@ -69,10 +73,11 @@ quiz:
         `-v` 는 상세도(verbosity)이지 성능과 무관합니다.
 
     - id: q5
+      see: "2.2"
       type: single
       text: |
         r1 의 `eth1`(sw1 과 연결된 **트렁크**)에서 `tcpdump -i eth1 icmp` 를 걸었는데
-        **한 줄도 안 잡힙니다.** 통신은 정상입니다. 왜인가?
+        **한 줄도 안 잡힙니다.** 통신은 정상입니다. 왜인가요?
       choices:
         - "라우터에서는 커널이 패킷을 가로채므로 tcpdump 가 볼 수 없습니다"
         - "ICMP 는 커널이 직접 처리해 캡처 대상이 되지 않습니다"
@@ -85,6 +90,7 @@ quiz:
         → **"트래픽이 없다" 와 "필터가 못 찾는다" 는 완전히 다릅니다.** M2 에서 한 번 겪은 함정입니다.
 
     - id: q6
+      see: "2.2"
       type: single
       text: |
         **SYN 패킷만** (SYN-ACK 은 제외) 잡으려면?
@@ -100,9 +106,10 @@ quiz:
         → "누가 연결을 시도했는가" 를 보는 데 자주 씁니다 (스캔 탐지 · 세션 수 집계).
 
     - id: q7
+      see: "2.7"
       type: single
       text: |
-        "가끔 느립니다" 라는 신고를 받았습니다. 통신은 됩니다. 캡처에서 **무엇을 찾아야** 하는가?
+        "가끔 느립니다" 라는 신고를 받았습니다. 통신은 됩니다. 캡처에서 **무엇을 찾아야** 하나요?
       choices:
         - "SYN 패킷의 개수 — 연결이 몇 번 시도되고 몇 번 성공했는지 세어 봅니다"
         - "재전송 · 중복 ACK · 창 크기 변화 — 느림의 흔적이 여기 남습니다"
@@ -115,6 +122,7 @@ quiz:
         → 그다음 할 일은 **구간을 나눠 어디서 사라지는지 찾는 것**입니다 (다중 지점 캡처).
 
     - id: q8
+      see: "5.1"
       type: single
       text: |
         운영 중인 링크에서 몇 시간 동안 캡처를 걸어 둬야 합니다. 디스크가 가득 차지 않게 하려면?
@@ -130,9 +138,10 @@ quiz:
         `-c` 는 개수 제한이라 "언제 일어날지 모르는" 문제에는 못 씁니다.
 
     - id: q9
+      see: "2.3"
       type: single
       text: |
-        캡처를 뜰 때 **snaplen**(`-s`)을 줄이면 어떻게 되는가?
+        캡처를 뜰 때 **snaplen**(`-s`)을 줄이면 어떻게 되나요?
       choices:
         - "잡는 패킷 수가 줄어듭니다 — 앞쪽 몇 개만 저장되고 나머지는 버려집니다"
         - "커널이 매번 잘라내야 합니다 — 그만큼 캡처 속도가 느려집니다"
@@ -145,6 +154,7 @@ quiz:
         또는 **페이로드에 민감 정보가 담기는 것을 피할 때**. 실무에서는 후자가 더 중요합니다.
 
     - id: q10
+      see: "2.5"
       type: single
       text: |
         pc1 에서 뜬 프레임의 앞부분이 아래와 같습니다. **IP 헤더가 시작되는 위치**는?
@@ -162,10 +172,11 @@ quiz:
         캡슐화를 눈으로 짚는 훈련입니다 — 이걸 할 수 있으면 캡처 해석에서 헤매지 않습니다.
 
     - id: q11
+      see: "2.4"
       type: single
       text: |
-        3.3 에서 같은 ping 을 세 지점에서 동시에 떴습니다. 세 캡처에서 **같은 패킷**을
-        짚어 내려면 무엇을 기준으로 맞춰야 하는가?
+        3.4 에서 같은 ping 을 네 지점에서 동시에 떴습니다. 네 캡처에서 **같은 패킷**을
+        짚어 내려면 무엇을 기준으로 맞춰야 하나요?
       choices:
         - "출발지 MAC — 보낸 장비가 같으므로 어느 지점에서나 그대로입니다"
         - "VLAN 태그 — 같은 흐름이면 세그먼트마다 같은 번호가 붙습니다"
@@ -176,13 +187,14 @@ quiz:
         MAC 은 **홉마다 바뀝니다** (M2 에서 본 그것). VLAN 태그도 구간마다 다르고,
         트렁크가 아니면 아예 없습니다.
         엔드투엔드로 유지되는 값으로 맞춰야 합니다 — ICMP 는 `id`/`seq`, TCP 는 시퀀스 번호,
-        공통으로는 IP ID 와 길이입니다. 시각으로 맞추려면 장비 시계가 맞아야 합니다 (2.4 · 5.4).
+        공통으로는 IP ID 와 길이입니다. 시각으로 맞추려면 장비 시계가 맞아야 합니다 (2.4 · 3.4).
 
     - id: q12
+      see: "2.2"
       type: single
       text: |
         SSH 로 붙은 노드에서 캡처를 켜자 화면이 걷잡을 수 없이 늘어나며 멈추지 않습니다.
-        무슨 일이 일어난 것이고, 무엇을 붙여야 하는가?
+        무슨 일이 일어난 것이고, 무엇을 붙여야 하나요?
       choices:
         - "인터페이스를 잘못 골라 관리망 트래픽까지 함께 잡힌 것입니다. `-i any` 를 붙입니다"
         - "붙어 있는 SSH 세션이 잡혀 출력이 트래픽이 됩니다. `not port 22` 를 붙입니다"
@@ -193,35 +205,39 @@ quiz:
         화면이 스스로를 먹습니다 — 출력 한 줄이 SSH 트래픽이 되고, 그것이 다시 잡힙니다.
         `not port 22` 는 선택이 아니라 **기본으로 붙이는 것**입니다.
         `-n` 도 늘 붙입니다(이름 해석이 없어야 빠르고, 그 자체가 트래픽을 안 만듭니다).
-        3.1 에서 일부러 한 번 겪어 봅니다 (2.2 · 5.3).
+        3.1 에서 붙이기 전과 후를 비교했습니다 (2.2 · 3.1).
 
 checks:
   required: true
   # 랩 상태가 아니라 **교육생이 만든 pcap** 을 검사한다. tcpdump -r 로 직접 열어 본다.
   items:
     - id: http-pcap-exists
+      see: "3.3"
       kind: state
-      title: "과제 1 의 pcap 이 만들어졌는가 (`/tmp/m08-http.pcap`)"
+      title: "3.3 의 HTTP 캡처 파일이 있는가 (`/tmp/m08-http.pcap`)"
       host: pc1
       run: "echo pkt=$(tcpdump -r /tmp/m08-http.pcap -nn 2>/dev/null | wc -l)"
       expect_regex: "pkt=[1-9]"
       hint: |
-        pc1 에서:
+        3.3 을 다시 합니다. pc1 에서:
+          sudo rm -f /tmp/m08-http.pcap
           sudo tcpdump -i eth1 -w /tmp/m08-http.pcap 'host {{ ip.web }} and tcp port 80 and not port 22'
-        다른 창에서 curl 을 한 번 돌린 뒤 Ctrl-C 로 캡처를 끝낼 것.
-        **Ctrl-C 로 끝내지 않으면 파일이 비어 있을 수 있다** (버퍼가 안 비워집니다).
+        다른 창에서 curl 을 한 번 돌린 뒤 Ctrl-C 로 캡처를 끝냅니다.
+        **Ctrl-C 로 끝내지 않으면 파일이 비어 있을 수 있습니다** (버퍼가 안 비워집니다).
 
     - id: http-pcap-syn
+      see: "3.3"
       kind: state
       title: "그 pcap 에 연결 시도(SYN)가 담겨 있는가"
       host: pc1
       run: "echo syn=$(tcpdump -r /tmp/m08-http.pcap -nn 'tcp[tcpflags] & tcp-syn != 0 and port 80' 2>/dev/null | wc -l)"
       expect_regex: "syn=[1-9]"
       hint: |
-        캡처를 **먼저 걸고** curl 을 돌려야 handshake 가 담깁니다.
+        3.3 — 캡처를 **먼저 걸고** curl 을 돌려야 handshake 가 담깁니다.
         curl 을 먼저 돌리면 이미 끝난 뒤라 SYN 이 없습니다.
 
     - id: http-pcap-clean
+      see: "3.3"
       kind: state
       title: "그 pcap 에 관리 트래픽(SSH)이 섞이지 않았는가 ★"
       host: pc1
@@ -233,20 +249,23 @@ checks:
         **필터는 "무엇을 잡을까" 만이 아니라 "무엇을 뺄까" 이기도 합니다.**
 
     - id: icmp-pcap-bidir
+      see: "3.5"
       kind: state
-      title: "목적지에서 뜬 pcap 에 **요청과 응답이 둘 다** 있는가 (`/tmp/m08-icmp.pcap`)"
+      title: "3.5 의 목적지 캡처에 **요청과 응답이 둘 다** 있는가 (`/tmp/m08-icmp.pcap`)"
       host: web
       run: >-
         echo req=$(tcpdump -r /tmp/m08-icmp.pcap -nn 'icmp[icmptype]==8' 2>/dev/null | wc -l)
         rep=$(tcpdump -r /tmp/m08-icmp.pcap -nn 'icmp[icmptype]==0' 2>/dev/null | wc -l)
       expect_none: ["req=0", "rep=0"]
       hint: |
-        web 에서:
+        3.5 를 다시 합니다. web 에서:
+          sudo rm -f /tmp/m08-icmp.pcap
           sudo tcpdump -i eth1 -w /tmp/m08-icmp.pcap icmp
         pc1 에서 ping 을 돌린 뒤 Ctrl-C.
         한쪽만 있다면 **가는 길과 오는 길 중 하나가 없다**는 뜻입니다 (M3 의 리턴 경로).
 
     - id: no-stray-tcpdump
+      see: "3.7"
       kind: config
       title: "돌려 둔 tcpdump 를 모두 종료했는가"
       host: pc1
@@ -254,38 +273,4 @@ checks:
       expect: "0"
       hint: |
         캡처를 켜 둔 채로 두면 디스크가 계속 찹니다.
-        각 터미널에서 Ctrl-C 로 끝낼 것. 남았다면: sudo pkill tcpdump
-
-written:
-  items:
-    - id: capture-point
-      title: "캡처 지점을 왜 거기로 잡았는가 ★"
-      kind: text
-      review: optional
-      auto_pass: true
-      min_chars: 300
-      prompt: |
-        장애 주입(m08-01 또는 m08-02) 중 하나를 골라, **캡처 지점을 정한 과정**을 적을 것.
-        결과가 아니라 **판단**을 남깁니다.
-
-          1. 증상 — 무엇이 어떻게 안 됐는가
-          2. **무엇을 증명하고 싶었는가** — 그래서 첫 캡처를 어디에 걸었는가
-          3. 그 결과를 보고 **다음 지점을 어떻게 골랐는가** (이등분했는가?)
-          4. 쓴 BPF 필터와, 거기에 **무엇을 일부러 뺐는지**
-          5. 최종 결론과 그 근거가 된 캡처 (어느 지점의 어느 패킷)
-      rubric:
-        - key: 지점선정
-          desc: "어디에 걸었는지 노드 이름으로 밝혔는가"
-          any: ["pc1", "r1", "r2", "r3", "r4", "web", "sw1", "출발지", "목적지"]
-        - key: 판단근거
-          desc: "왜 그 지점인지 이유를 댔는가"
-          any: ["이등분", "절반", "가운데", "증명", "확인하려", "어디까지", "나가는지"]
-        - key: 필터
-          desc: "실제로 쓴 BPF 필터를 적었는가"
-          any: ["tcpdump", "host ", "port ", "icmp", "tcp[", "vlan", "not port"]
-        - key: 배제
-          desc: "무엇을 일부러 뺐는지 짚었는가"
-          any: ["not port 22", "제외", "빼", "섞이", "관리망", "SSH"]
-        - key: 결론
-          desc: "캡처를 근거로 결론을 냈는가"
-          any: ["재전송", "사라", "소실", "도달", "안 보", "구간", "원인", "결론", "버리", "특정", "drop", "DROP"]
+        각 터미널에서 Ctrl-C 로 끝냅니다 (3.7). 남았다면: sudo pkill tcpdump

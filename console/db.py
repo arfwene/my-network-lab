@@ -73,61 +73,7 @@ CREATE TABLE IF NOT EXISTS attempts (
 CREATE INDEX IF NOT EXISTS attempts_user_idx
     ON attempts(username, module_id, created_at DESC);
 
--- 서술형·구성도 제출물. 자동 채점이 불가능하거나 부적절한 과제만 여기로 온다.
---   status: submitted(관리자 검토 대기) / auto_ok(루브릭 자동 통과)
---           approved(관리자 승인) / changes_requested(재제출 요청)
--- 같은 항목을 여러 번 낼 수 있고, 가장 최근 것이 현재 상태다 (이력은 남긴다).
-CREATE TABLE IF NOT EXISTS submissions (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    username    TEXT    NOT NULL COLLATE NOCASE,
-    lab_id      INTEGER NOT NULL,
-    module_id   TEXT    NOT NULL,
-    item_id     TEXT    NOT NULL,
-    body        TEXT    NOT NULL DEFAULT '',
-    status      TEXT    NOT NULL DEFAULT 'submitted'
-                CHECK (status IN ('submitted', 'auto_ok', 'approved', 'changes_requested')),
-    auto_hit    INTEGER NOT NULL DEFAULT 0,      -- 루브릭 충족 개수
-    auto_total  INTEGER NOT NULL DEFAULT 0,
-    auto_detail TEXT,                            -- JSON: 루브릭 항목별 충족 여부
-    feedback    TEXT,
-    reviewed_by TEXT,
-    reviewed_at TEXT,
-    created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS submissions_cur_idx
-    ON submissions(username, module_id, item_id, id DESC);
-CREATE INDEX IF NOT EXISTS submissions_queue_idx
-    ON submissions(status, created_at);
-
--- 시험 세션 (캡스톤). 제한 시간과 그 끝에서의 점수 동결을 기록한다.
---   closed_at IS NULL                  진행 중
---   closed_at + closed_by='cancelled'  취소됨 — 성적도 잠금도 없다
---   closed_at + 그 외                  마감됨 — frozen 이 확정 성적이다
--- 랩의 현재 상태는 **그 랩의 가장 최근 행 하나**로만 판단한다.
--- 새 세션을 시작하면 이전 마감은 자동으로 효력을 잃는다 (재시도 무제한 원칙).
-CREATE TABLE IF NOT EXISTS exams (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    username     TEXT    NOT NULL COLLATE NOCASE,
-    lab_id       INTEGER NOT NULL,
-    module_id    TEXT    NOT NULL,
-    scenarios    TEXT    NOT NULL DEFAULT '',   -- 주입한 시나리오 id (콤마). 진행 중에는 감춘다
-    minutes      INTEGER NOT NULL DEFAULT 45,
-    started_at   TEXT    NOT NULL DEFAULT (datetime('now')),
-    deadline_at  TEXT    NOT NULL,
-    closed_at    TEXT,
-    closed_by    TEXT,                          -- 'timeout' | 'cancelled' | 관리자 아이디
-    frozen       TEXT,                          -- JSON: 마감 시점 검사 결과 확정본
-    ok           INTEGER,
-    total        INTEGER,
-    passed       INTEGER
-);
-CREATE INDEX IF NOT EXISTS exams_lab_idx  ON exams(lab_id, id DESC);
-CREATE INDEX IF NOT EXISTS exams_user_idx ON exams(username, module_id, id DESC);
-
--- 모듈 안에서 어디까지 열어 봤는가. 교재 -> 과제 -> 퀴즈 순서를 지키게 한다.
---   순서를 강제하는 이유: 교재만 읽고 과제가 있는 줄 모른 채 다음 모듈로
---   넘어가는 일이 실제로 일어난다. 과제는 '읽었다'로 끝나지만, 읽지 않고
---   퀴즈로 건너뛰지는 못하게 한다.
+-- 모듈 안에서 어디까지 열어 봤는가. 교재 -> 퀴즈 -> 검증 순서를 지키게 한다.
 CREATE TABLE IF NOT EXISTS tab_seen (
     username  TEXT NOT NULL COLLATE NOCASE,
     module_id TEXT NOT NULL,
@@ -142,10 +88,6 @@ CREATE TABLE IF NOT EXISTS progress (
     module_id    TEXT    NOT NULL,
     quiz_passed  INTEGER NOT NULL DEFAULT 0,
     checks_passed INTEGER NOT NULL DEFAULT 0,
-    -- 장애 실습: 스스로 주입하고 **[복구] 를 누르지 않고** 고쳤는가.
-    -- 검사만으로는 "랩이 정상인가" 밖에 못 본다. 그건 [이 모듈 적용] 직후에도
-    -- 참이라, 아무것도 안 해도 통과한다. 고장을 겪고 되살린 사실은 따로 센다.
-    drill_passed INTEGER NOT NULL DEFAULT 0,
     best_score   INTEGER NOT NULL DEFAULT 0,
     tries        INTEGER NOT NULL DEFAULT 0,
     passed_at    TEXT,
@@ -198,7 +140,7 @@ def missing_tables(con):
 # 사용자 한 명이 남기는 것 전부. username 을 키로 쓰는 표를 여기 모아 둔다.
 #   새 표를 만들면서 여기에 안 넣으면, 지운 사람의 흔적이 남아 **같은 이름으로
 #   다시 만들었을 때 옛 진도가 그대로 살아난다.**
-USER_OWNED = ("progress", "submissions", "attempts", "exams", "tab_seen", "login_attempts")
+USER_OWNED = ("progress", "attempts", "tab_seen", "login_attempts")
 
 
 def init():
@@ -207,7 +149,6 @@ def init():
         v = con.execute("PRAGMA user_version").fetchone()[0]
         _upgrade_v1_to_v2(con, v)
         _upgrade_v5_to_v6(con, v)
-        _upgrade_v6_to_v7(con, v)
         con.executescript(SCHEMA)
         if v < SCHEMA_VERSION:
             con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -280,23 +221,10 @@ def _upgrade_v5_to_v6(con, version):
     print("[db] 스키마 v5 -> v6 (사용자별 SSH 공개키)", file=sys.stderr)
 
 
-def _upgrade_v6_to_v7(con, version):
-    """v6 -> v7: 장애 실습 통과 여부. 기존 DB 에 컬럼만 더한다."""
-    have = {r["name"] for r in con.execute("PRAGMA table_info(progress)")}
-    if not have or version >= 7:
-        return
-    if "drill_passed" not in have:
-        con.execute("ALTER TABLE progress ADD COLUMN "
-                    "drill_passed INTEGER NOT NULL DEFAULT 0")
-    print("[db] 스키마 v6 -> v7 (장애 실습 통과 여부)", file=sys.stderr)
-
-
 # ============================================================ 탭 열람 순서
-# 배우는 순서 = 탭 순서. 개념을 먼저 확인하고(퀴즈), 그다음 랩에서 손으로
-# 만들고(과제), 마지막에 그 결과를 기계가 본다(검증).
-# 전에는 과제가 퀴즈 앞에 있었는데, 과제 탭에는 제출할 것이 아무것도 없어서
-# 교육생이 "이걸 어디에 내라는 거지" 에서 멈췄다.
-TAB_ORDER = ["README", "quiz", "tasks", "verify"]
+# 배우는 순서 = 탭 순서. 교재를 따라 하며 만들고, 개념을 확인하고(퀴즈),
+# 마지막에 랩에 만든 것을 기계가 본다(검증).
+TAB_ORDER = ["README", "quiz", "verify"]
 
 
 def mark_tab_seen(username, module_id, kind):
@@ -362,7 +290,7 @@ def set_lab_console_password(value):
 #  왜 교육생 1인 1계정이 아니라 **랩당 1계정**인가
 #    · 계정을 하나로 통일하면 남의 랩 화면이 열린다. 노드 `lab` 비밀번호는
 #      전 랩 공용이라(위 lab_console_password), 화면만 열리면 바로 로그인된다.
-#      랩 격리도 시험도 그 자리에서 무너진다.
+#      랩 격리가 그 자리에서 무너진다.
 #    · 반대로 1인 1계정은 교육생이 늘 때마다 Proxmox 호스트에서 root 작업이 생긴다.
 #    · 같은 랩 교육생은 어차피 **같은 VM 전부**를 함께 쓴다. 랩 경계 안에서
 #      계정을 나눠 봐야 지키는 것이 없다.
@@ -727,21 +655,16 @@ def record_attempt(username, lab_id, module_id, kind, score, correct, total,
 
 
 def update_progress(username, module_id, quiz_passed=None, checks_passed=None,
-                    score=None, bump_try=False, module_complete=None,
-                    drill_passed=None):
+                    score=None, bump_try=False, module_complete=None):
     with connect() as con:
         con.execute("INSERT OR IGNORE INTO progress (username, module_id) VALUES (?,?)",
                     (username, module_id))
         sets, args = ["updated_at=datetime('now')"], []
         if quiz_passed is not None:
-            sets.append("quiz_passed=?"); args.append(1 if quiz_passed else 0)
+            # 한 번 통과한 것은 다시 풀다 틀려도 되돌리지 않는다.
+            sets.append("quiz_passed=MAX(quiz_passed, ?)"); args.append(1 if quiz_passed else 0)
         if checks_passed is not None:
-            sets.append("checks_passed=?"); args.append(1 if checks_passed else 0)
-        if drill_passed is not None:
-            # 한 번 통과하면 되돌리지 않는다 — 다음 모듈에서 랩을 초기화해도
-            # "그때 스스로 고쳤다" 는 사실은 그대로다.
-            sets.append("drill_passed=MAX(drill_passed, ?)")
-            args.append(1 if drill_passed else 0)
+            sets.append("checks_passed=MAX(checks_passed, ?)"); args.append(1 if checks_passed else 0)
         if score is not None:
             sets.append("best_score=MAX(best_score, ?)"); args.append(int(score))
         if bump_try:
@@ -805,196 +728,3 @@ def purge_old_attempts(days=7):
         con.execute("DELETE FROM login_attempts WHERE last_attempt < "
                     f"datetime('now', '-{int(days)} days') AND "
                     "(locked_until IS NULL OR locked_until < datetime('now'))")
-
-
-# ------------------------------------------------------- 서술형 제출물·검토
-def add_submission(username, lab_id, module_id, item_id, body,
-                   status="submitted", auto=None):
-    auto = auto or {}
-    with connect() as con:
-        cur = con.execute(
-            "INSERT INTO submissions (username, lab_id, module_id, item_id, body, "
-            "status, auto_hit, auto_total, auto_detail) VALUES (?,?,?,?,?,?,?,?,?)",
-            (username, lab_id, module_id, item_id, body, status,
-             int(auto.get("hit", 0)), int(auto.get("total", 0)),
-             json.dumps(auto.get("detail", []), ensure_ascii=False)))
-        return cur.lastrowid
-
-
-def latest_submissions(username, module_id=None):
-    """{item_id: row} — 항목마다 가장 최근 제출본 하나."""
-    q = ("SELECT * FROM submissions WHERE username=? "
-         + ("AND module_id=? " if module_id else "")
-         + "ORDER BY id DESC")
-    args = (username, module_id) if module_id else (username,)
-    out = {}
-    with connect() as con:
-        for r in con.execute(q, args):
-            key = r["item_id"] if module_id else (r["module_id"], r["item_id"])
-            if key not in out:
-                out[key] = _sub(r)
-    return out
-
-
-def pending_submissions(limit=200, module_id=None):
-    """관리자 검토가 필요한 것만. 각 (사람·모듈·항목)의 **최신 제출본**만 올린다."""
-    q = """
-        SELECT s.* FROM submissions s
-        WHERE s.status = 'submitted'
-          AND s.id = (SELECT MAX(id) FROM submissions t
-                      WHERE t.username = s.username AND t.module_id = s.module_id
-                        AND t.item_id = s.item_id)
-        {mf}
-        ORDER BY s.created_at ASC LIMIT ?
-    """.format(mf="AND s.module_id = ?" if module_id else "")
-    args = (module_id, limit) if module_id else (limit,)
-    with connect() as con:
-        return [_sub(r) for r in con.execute(q, args)]
-
-
-def count_pending():
-    with connect() as con:
-        return con.execute("""
-            SELECT COUNT(*) FROM submissions s WHERE s.status='submitted'
-              AND s.id = (SELECT MAX(id) FROM submissions t
-                          WHERE t.username=s.username AND t.module_id=s.module_id
-                            AND t.item_id=s.item_id)""").fetchone()[0]
-
-
-def get_submission(sub_id):
-    with connect() as con:
-        r = con.execute("SELECT * FROM submissions WHERE id=?", (sub_id,)).fetchone()
-        return _sub(r) if r else None
-
-
-def review_submission(sub_id, status, feedback, reviewer):
-    if status not in ("approved", "changes_requested"):
-        raise ValueError(status)
-    with connect() as con:
-        con.execute("UPDATE submissions SET status=?, feedback=?, reviewed_by=?, "
-                    "reviewed_at=datetime('now') WHERE id=?",
-                    (status, feedback or "", reviewer, sub_id))
-
-
-def _sub(r):
-    d = dict(r)
-    try:
-        d["auto_detail"] = json.loads(d.get("auto_detail") or "[]")
-    except Exception:
-        d["auto_detail"] = []
-    return d
-
-
-# ------------------------------------------------------------------ 시험 세션
-#  시각은 전부 SQLite 의 datetime('now') = UTC 로 통일한다.
-#  파이썬에서 시각을 만들어 넣으면 콘솔 프로세스의 시간대에 따라 마감이 어긋난다.
-def exam_open(username, lab_id, module_id, scenarios, minutes):
-    """새 세션을 연다. 같은 랩의 이전 세션은 이 행이 최신이 되면서 효력을 잃는다."""
-    with connect() as con:
-        cur = con.execute(
-            "INSERT INTO exams (username, lab_id, module_id, scenarios, minutes, "
-            "deadline_at) VALUES (?,?,?,?,?, datetime('now', ?))",
-            (username, lab_id, module_id, ",".join(scenarios), int(minutes),
-             f"+{int(minutes)} minutes"))
-        return exam_get(cur.lastrowid, con)
-
-
-def _exam(r):
-    if r is None:
-        return None
-    d = dict(r)
-    d["scenarios"] = [s for s in (d.get("scenarios") or "").split(",") if s]
-    try:
-        d["frozen"] = json.loads(d["frozen"]) if d.get("frozen") else None
-    except Exception:
-        d["frozen"] = None
-    d["open"] = d["closed_at"] is None
-    d["cancelled"] = d["closed_by"] == "cancelled"
-    d["locked"] = bool(d["closed_at"]) and not d["cancelled"]
-    return d
-
-
-_EXAM_SEL = ("SELECT *, CAST(strftime('%s', deadline_at) AS INTEGER) "
-             "         - CAST(strftime('%s', 'now') AS INTEGER) AS remaining, "
-             "       CAST(strftime('%s', started_at)  AS INTEGER) AS started_epoch, "
-             "       CAST(strftime('%s', deadline_at) AS INTEGER) AS deadline_epoch "
-             "FROM exams ")
-
-
-def exam_get(exam_id, con=None):
-    def _q(c):
-        return _exam(c.execute(_EXAM_SEL + "WHERE id=?", (exam_id,)).fetchone())
-    if con:
-        return _q(con)
-    with connect() as c:
-        return _q(c)
-
-
-def exam_latest(lab_id=None, username=None, module_id=None):
-    """가장 최근 세션 하나. 랩의 잠금 여부는 오직 이 행으로 판단한다."""
-    where, args = [], []
-    if lab_id is not None:
-        where.append("lab_id=?"); args.append(lab_id)
-    if username:
-        where.append("username=? COLLATE NOCASE"); args.append(username)
-    if module_id:
-        where.append("module_id=?"); args.append(module_id)
-    sql = _EXAM_SEL + ("WHERE " + " AND ".join(where) if where else "") + " ORDER BY id DESC LIMIT 1"
-    with connect() as con:
-        return _exam(con.execute(sql, args).fetchone())
-
-
-def exam_overdue():
-    """마감 시각이 지났는데 아직 확정되지 않은 세션. 콘솔 재시작 뒤에도 여기서 잡힌다."""
-    with connect() as con:
-        rows = con.execute(_EXAM_SEL + "WHERE closed_at IS NULL "
-                           "AND datetime(deadline_at) <= datetime('now') "
-                           "ORDER BY id").fetchall()
-    return [_exam(r) for r in rows]
-
-
-def exam_close(exam_id, by, result=None):
-    """확정. result 는 run-checks 결과 전체(JSON 으로 통째로 보관한다).
-
-    이미 닫힌 세션은 건드리지 않는다 — 확정본은 한 번만 만들어진다.
-    스위퍼와 관리자의 [즉시 마감]이 겹쳐도 먼저 닫은 쪽이 이긴다.
-    """
-    with connect() as con:
-        cur = con.execute(
-            "UPDATE exams SET closed_at=datetime('now'), closed_by=?, "
-            "frozen=?, ok=?, total=?, passed=? WHERE id=? AND closed_at IS NULL",
-            (by,
-             json.dumps(result, ensure_ascii=False) if result else None,
-             (result or {}).get("ok"), (result or {}).get("total"),
-             1 if (result or {}).get("passed") else 0,
-             exam_id))
-        changed = cur.rowcount
-        return _exam(con.execute(_EXAM_SEL + "WHERE id=?", (exam_id,)).fetchone()), bool(changed)
-
-
-def exam_extend(exam_id, minutes):
-    """분 단위 연장. 음수도 받는다 — 부호를 붙여야 SQLite 가 '+-5 minutes' 를 만들지 않는다."""
-    with connect() as con:
-        con.execute("UPDATE exams SET deadline_at=datetime(deadline_at, ?), "
-                    "minutes=MAX(1, minutes+?) WHERE id=? AND closed_at IS NULL",
-                    (f"{int(minutes):+d} minutes", int(minutes), exam_id))
-    return exam_get(exam_id)
-
-
-def exam_expire(exam_id):
-    """마감 시각을 지금으로 당긴다. 확정 자체는 스위퍼가 한다 —
-    관리자의 [즉시 마감]과 시간 초과가 **같은 경로**를 타야 결과가 어긋나지 않는다."""
-    with connect() as con:
-        con.execute("UPDATE exams SET deadline_at=datetime('now') "
-                    "WHERE id=? AND closed_at IS NULL", (exam_id,))
-    return exam_get(exam_id)
-
-
-def exam_list(limit=50, username=None):
-    where, args = [], []
-    if username:
-        where.append("username=? COLLATE NOCASE"); args.append(username)
-    sql = _EXAM_SEL + ("WHERE " + " AND ".join(where) if where else "") + \
-        " ORDER BY id DESC LIMIT ?"
-    with connect() as con:
-        return [_exam(r) for r in con.execute(sql, args + [int(limit)]).fetchall()]

@@ -1,10 +1,11 @@
-# M10 평가 — 퀴즈(NAT 종류 · stateful · 오해 교정) + 검사(양방향 NAT · **음성 검사** · 뒷정리)
+# M10 평가 — 퀴즈(NAT 종류 · stateful · 오해 교정) + 검사(양방향 NAT · **음성 검사**)
 #   ※ 검사 순서가 중요하다. pc1 의 SNAT 검사가 먼저 돌아야 edge 의 conntrack 검사에
 #      볼 만한 세션이 남는다. 항목 순서를 바꾸지 말 것.
 quiz:
   pass_score: 100
   questions:
     - id: q1
+      see: "2.1"
       type: single
       text: |
         내부 PC 여러 대가 **공인 IP 하나**로 인터넷에 나갑니다.
@@ -22,8 +23,9 @@ quiz:
         → 그래서 **한 공인 IP 로 동시에 열 수 있는 세션 수는 포트 수만큼**이 상한입니다 (M7 의 그 이야기).
 
     - id: q2
+      see: "2.1"
       type: multi
-      text: "SNAT 과 DNAT 의 설명으로 **옳은 것**을 모두 고르시오."
+      text: "SNAT 과 DNAT 의 설명으로 **옳은 것**을 모두 고르세요."
       choices:
         - "SNAT — 나가는 패킷의 출발지를 바꿉니다. 내부에서 외부로 나갈 때"
         - "DNAT — 들어오는 패킷의 목적지를 바꿉니다. 외부에 서버를 공개할 때"
@@ -36,10 +38,11 @@ quiz:
         `{{ (public.nat_pool.dnat | selectattr('node','equalto','web') | first).public }}` 는 web 을 공개하는 DNAT 주소입니다.
 
     - id: q3
+      see: "2.2"
       type: single
       text: |
         경계 장비의 방화벽 정책에 **"외부 → 내부" 를 허용하는 규칙이 두 개뿐**입니다.
-        그런데 내부 PC 가 외부 웹사이트에 접속하면 응답이 정상적으로 돌아옵니다. 왜인가?
+        그런데 내부 PC 가 외부 웹사이트에 접속하면 응답이 정상적으로 돌아옵니다. 왜인가요?
       choices:
         - "규칙이 잘못 적혀 있습니다. 의도보다 넓게 허용됐습니다"
         - "웹 트래픽(80·443)은 방화벽이 기본으로 통과시키도록 정책에 미리 들어가 있기 때문입니다"
@@ -53,10 +56,11 @@ quiz:
         오히려 필요 이상으로 열어 주는 셈이 됩니다.
 
     - id: q4
+      see: "2.4"
       type: single
       text: |
         "NAT 를 쓰니까 외부에서 내부로 못 들어옵니다. 그래서 NAT 는 보안 기능입니다."
-        무엇이 틀렸는가?
+        무엇이 틀렸나요?
       choices:
         - "NAT 는 주소를 바꾸는 변환일 뿐입니다. 외부 접속이 막힌 것은 부작용이고, 통제는 방화벽이 합니다"
         - "틀린 것이 없습니다. 외부에서 못 들어오면 그것이 곧 보안입니다"
@@ -71,10 +75,11 @@ quiz:
 
 
     - id: q5
+      see: "2.6"
       type: single
       text: |
         외부에서 공개 IP 의 **열려 있지 않은 포트**로 접속하니 `Connection refused` 가 아니라
-        **한참 매달리다 타임아웃**이 났습니다. 무엇을 뜻하는가?
+        **한참 매달리다 타임아웃**이 났습니다. 무엇을 뜻하나요?
       choices:
         - "서버가 죽었습니다 — 응답할 프로세스가 아예 없습니다"
         - "방화벽이 버리고 있습니다 — DROP 은 응답을 돌려주지 않습니다"
@@ -87,9 +92,10 @@ quiz:
         → **실패까지 걸린 시간이 "어디서 막혔는지" 를 말해 줍니다.** M7 감별표가 여기서 그대로 쓰입니다.
 
     - id: q6
+      see: "2.3"
       type: single
       text: |
-        방화벽 정책을 "외부 → 내부: 전부 허용, 그 앞줄에 특정 IP 차단" 순서로 썼습니다.
+        방화벽 정책을 "외부 → 내부: 전부 허용, 그 아랫줄에 특정 IP 차단" 순서로 썼습니다.
         차단이 동작하지 않는다면 가장 유력한 이유는?
       choices:
         - "차단 규칙의 문법이 틀려 규칙이 적재되지 않았습니다"
@@ -104,6 +110,7 @@ quiz:
         (참고: 이 랩의 nftables 는 마지막까지 안 걸리면 chain 의 `policy` 로 판정합니다)
 
     - id: q7
+      see: "2.5"
       type: single
       text: |
         FTP 서버가 NAT 뒤에 있습니다. 외부 클라이언트가 Passive 모드로 접속했더니
@@ -122,6 +129,7 @@ quiz:
         같은 이유로 데이터 포트 대역도 고정해야 방화벽 정책을 쓸 수 있습니다.
 
     - id: q8
+      see: "2.2"
       type: single
       text: |
         경계 장비에서 `conntrack -L` 을 실행했습니다. 여기서 볼 수 있는 것으로 옳은 것은?
@@ -137,10 +145,11 @@ quiz:
         → 외부에서 온 로그의 공인 IP·포트로 **내부 사용자를 역추적**할 때 쓰는 것이 이 표입니다.
 
     - id: q9
+      see: "2.2"
       type: single
       text: |
         같은 목적지로 가는 통신이 **경로에 따라 방화벽을 한쪽 방향만 지나간다**(비대칭 경로).
-        무슨 일이 생기는가?
+        무슨 일이 생기나요?
       choices:
         - "방화벽이 세션의 절반만 보게 되어, 나머지를 `invalid` 로 판단해 끊습니다"
         - "경로가 길어진 만큼 지연이 늘어 속도만 느려집니다"
@@ -149,15 +158,16 @@ quiz:
       answer: [0]
       explain: |
         stateful 장비는 **양방향을 다 봐야** 세션을 유지할 수 있습니다.
-        M4 에서 cost 를 한쪽만 바꿔 비대칭을 만들어 봤는데, **그 경로에 방화벽이 있으면 통신이 깨집니다.**
+        가는 길과 오는 길이 다른 것 자체는 문제가 아니지만, **그중 한쪽에만 방화벽이 있으면 통신이 깨집니다.**
         → 이중화 설계에서 방화벽을 어디에 둘지가 까다로운 이유입니다.
 
     # ── 2.7 헤어핀 · 2.8 상태 만료 ─────────────────────────────────────
     - id: q10
+      see: "2.7"
       type: single
       text: |
         외부에서는 공개 주소로 잘 접속됩니다. 그런데 **사내에서 같은 공개 주소로** 접속하면 실패합니다.
-        출발지에서 캡처하니 SYN-ACK 이 **서버의 사설 주소**에서 왔습니다. 무엇이 문제인가?
+        출발지에서 캡처하니 SYN-ACK 이 **서버의 사설 주소**에서 왔습니다. 무엇이 문제인가요?
       choices:
         - "리턴 트래픽이 경계 장비를 거치지 않아 역번역이 끝나지 않았습니다"
         - "DNAT 규칙이 빠져 있습니다. 목적지가 바뀌지 않았습니다"
@@ -171,9 +181,10 @@ quiz:
         한 문장으로: **번역이 낀 세션의 왕복은 같은 번역기를 지나야 합니다.**
 
     - id: q11
+      see: "2.7"
       type: single
       text: |
-        헤어핀을 **헤어핀 SNAT** 으로 고쳤습니다. 무엇을 잃는가?
+        헤어핀을 **헤어핀 SNAT** 으로 고쳤습니다. 무엇을 잃나요?
       choices:
         - "서버가 진짜 클라이언트 IP 를 못 봅니다. 로그가 경계 장비 주소로 남습니다"
         - "외부에서 오는 접속이 함께 막힙니다. 사내와 외부 중 하나만 됩니다"
@@ -187,10 +198,11 @@ quiz:
         규칙에 출발지 대역·목적지·포트 조건을 붙여 범위를 좁히는 이유도 이 대가를 줄이려는 것입니다.
 
     - id: q12
+      see: "2.8"
       type: single
       text: |
         잘 되던 연결이 **한동안 조용히 두면** 그 뒤로 데이터가 가지 않습니다.
-        양쪽 `ss` 에는 아직 `ESTAB` 으로 보이고, 짧은 요청은 전부 정상입니다. 무엇을 의심하는가?
+        양쪽 `ss` 에는 아직 `ESTAB` 으로 보이고, 짧은 요청은 전부 정상입니다. 무엇을 의심하나요?
       choices:
         - "중간 상태형 장비의 세션 항목이 수명을 다해 지워졌습니다"
         - "서버 프로세스가 죽었습니다. 재기동하면 되돌아옵니다"
@@ -210,6 +222,7 @@ checks:
   items:
     # --- SNAT 계열 (이 검사가 먼저 돌아야 아래 conntrack 검사에 세션이 남는다) ---
     - id: snat-outbound
+      see: "3.5"
       kind: connectivity
       title: "pc1 → 외부 사이트 HTTP 200 (SNAT) ★"
       host: pc1
@@ -221,8 +234,10 @@ checks:
           ② traceroute -n {{ public.external_site.inet_loopback }}   어디까지 가는가
           ③ edge 에서 sudo nft list ruleset     snat 규칙이 있는가
           ④ edge 의 eth2 에서 캡처              출발지가 공인으로 바뀌었는가
+        ① 은 교재 3.2, ③ 은 3.5 에서 만든 것입니다.
 
     - id: default-via-ospf
+      see: "3.2"
       kind: config
       title: "내부 라우터가 기본 경로를 OSPF 로 배웠는가"
       host: r1
@@ -230,10 +245,11 @@ checks:
       expect: "0.0.0.0/0"
       hint: |
         r4 의 `default-information originate` 가 내부에 기본 경로를 배포합니다 (M4).
-        이것이 없으면 내부에서 인터넷 방향을 아예 모릅니다.
+        이것이 없으면 내부에서 인터넷 방향을 아예 모릅니다. 교재 3.2 의 r4 블록을 다시 칩니다.
 
     # --- DNAT 계열 (외부에서 들어오는 방향) ---
     - id: dnat-web
+      see: "3.6"
       kind: connectivity
       title: "외부 → web 공개 IP HTTP 200 (DNAT)"
       host: inet
@@ -241,9 +257,10 @@ checks:
       expect_all: ["200", "X-Lab-Node: web", "ok"]
       hint: |
         edge 에서 sudo nft list ruleset 의 prerouting 체인에 dnat 규칙이 있는지 봐 주세요.
-        규칙은 있는데 안 되면 forward 체인의 허용 규칙을 봅니다 (DNAT 과 정책은 별개입니다).
+        규칙은 있는데 안 되면 forward 체인의 허용 규칙을 봅니다 (DNAT 과 정책은 별개입니다). 둘 다 교재 3.6 의 완성본에 있습니다.
 
     - id: dnat-ftp-passive
+      see: "3.6"
       kind: connectivity
       title: "외부 → FTP 공개 IP 로 Passive 전송이 되는가 ★"
       host: inet
@@ -263,6 +280,7 @@ checks:
 
     # --- 음성 검사 : 되면 안 되는 것이 안 되는가 ---
     - id: private-not-routable
+      see: "3.2"
       kind: state
       title: "외부에서 **사설 IP 로는 닿지 않는가** (음성 검사) ★"
       host: inet
@@ -273,9 +291,11 @@ checks:
       hint: |
         **되면 안 되는 것이 되고 있습니다.** inet 에 사내 대역 경로가 생겼는지 확인할 것:
           ip route show | grep {{ lab_block }}
-        실습 중에 임시로 넣은 경로가 남아 있을 수 있습니다. 지울 것.
+        inet 에는 교재 3.2 에서 넣은 공인 대역 경로 하나만 있어야 합니다.
+        사내 대역 경로가 보이면 sudo ip route del {{ lab_block }} 로 지웁니다.
 
     - id: closed-port-dropped
+      see: "3.6"
       kind: state
       title: "공개 IP 의 열지 않은 포트는 **조용히 버려지는가**"
       host: inet
@@ -289,6 +309,7 @@ checks:
 
     # --- 설정 · 상태 ---
     - id: nat-rules
+      see: "3.6"
       kind: config
       title: "경계 장비에 SNAT · DNAT 규칙이 다 있는가"
       host: edge
@@ -300,10 +321,11 @@ checks:
         - "{{ (public.nat_pool.dnat | selectattr('node','equalto','ftp') | first).public }}"
         - "ct state established,related accept"
       hint: |
-        sudo nft -f /etc/nftables.conf 로 설정 파일 기준으로 되돌릴 수 있습니다.
-        (파일 첫 줄이 flush ruleset 이라 전체가 원래대로 돌아옵니다)
+        교재 3.6 의 완성본을 /etc/nftables.conf 에 다시 쓰고
+        sudo nft -f /etc/nftables.conf 로 읽혀 주세요.
 
     - id: conntrack-session
+      see: "3.5"
       kind: state
       title: "세션 테이블에 방금 나간 통신이 기록돼 있는가"
       host: edge
@@ -317,6 +339,7 @@ checks:
         비어 있다면 애초에 나가지 못한 것입니다 — SNAT 검사부터 봐 주세요.
 
     - id: ftp-pasv-address
+      see: "3.6"
       kind: config
       title: "FTP 서버가 밖에 알려 줄 **공개 주소**를 설정하고 있는가"
       host: ftp
@@ -324,39 +347,5 @@ checks:
       expect: "1"
       hint: |
         이 줄이 없으면 227 응답에 **사설 IP** 가 실려 나가 외부 클라이언트가 데이터 채널을 못 엽니다.
-        [장애 연습] 에서 m10-04 를 골라 [복구], 또는 [이 모듈 적용].
-
-written:
-  items:
-    - id: nat-diagnosis
-      title: "장애 원인 서술 — 경계에서 무슨 일이 일어났는가 ★"
-      kind: text
-      review: optional
-      auto_pass: true
-      min_chars: 260          # 다섯 항목을 다 짚은 완결된 답이 286자였습니다
-      prompt: |
-        장애 주입(m10-01 ~ m10-04) 중 하나를 골라 적을 것.
-        **경계 장비의 어느 단계에서 무슨 일이 일어났는지**가 드러나야 합니다.
-
-          1. 증상 — 무엇이 안 되고 무엇은 됐는가 (되는 것도 중요한 단서입니다)
-          2. 어디서 캡처했는가 — **경계 장비의 안쪽과 바깥쪽 중 어디를 봤는가** (M8)
-          3. 캡처에서 무엇이 보였는가 — 주소가 바뀌었는가 · 나갔는데 안 돌아왔는가
-          4. 원인 — NAT 인가 정책인가 라우팅인가. 그렇게 판단한 근거
-          5. 조치와 원복
-      rubric:
-        - key: 증상범위
-          desc: "되는 것과 안 되는 것을 나눠 적었는가"
-          any: ["되는데", "만 안", "은 되고", "정상인데", "되는 것은", "안 되는 것은",
-                 "내부는", "외부에서는", "안에서는", "밖에서는"]
-        - key: 캡처지점
-          desc: "경계의 어느 쪽에서 봤는지 밝혔는가"
-          any: ["eth1", "eth2", "안쪽", "바깥", "inside", "outside", "edge 에서", "양쪽"]
-        - key: 변환관찰
-          desc: "주소 변환 여부를 관찰했는가"
-          any: ["출발지", "목적지", "바뀌", "변환", "snat", "dnat", "SNAT", "DNAT", "공인", "사설"]
-        - key: 원인구분
-          desc: "NAT · 정책 · 라우팅 중 무엇인지 가렸는가"
-          any: ["정책", "방화벽", "라우팅", "경로", "NAT", "conntrack", "세션", "established"]
-        - key: 조치
-          desc: "고친 방법과 되돌린 사실을 적었는가"
-          any: ["복구", "추가", "삭제", "원복", "되돌", "다시 넣", "규칙을 다시", "nft -f", "nft add"]
+        ftp 노드의 /etc/vsftpd.conf 에 pasv_address={{ (public.nat_pool.dnat | selectattr('node','equalto','ftp') | first).public }} 을 넣고
+        sudo systemctl restart vsftpd 를 합니다. (M9 의 FTP 설정에서 적은 줄입니다)

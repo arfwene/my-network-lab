@@ -1,0 +1,180 @@
+<!-- 자동 생성. 원본: docs/appendix/linux.md.j2  ·  생성: make appendix -->
+
+# 부록 ⑥ 리눅스 첫걸음 — 터미널이 처음이라면
+
+이 랩의 노드는 전부 리눅스입니다. 교재는 명령을 그대로 적어 주지만, 화면을 읽는 법과
+막혔을 때 빠져나오는 법은 따로 알아야 합니다. M0 를 시작하기 전에 한 번 읽고,
+실습 중에 막히면 다시 펼쳐 보세요.
+
+---
+
+## 1. 프롬프트 읽기 — 지금 어디에 있나
+
+명령을 기다리는 줄을 **프롬프트**라고 합니다. 명령보다 먼저 이 줄을 읽는 습관을 들이세요.
+
+```
+lab@pc1:~$            ← 계정 lab, 노드 pc1, 홈 디렉터리(~), 일반 권한($)
+root@pc1:~#           ← 관리자(root) 권한(#). 실수가 그대로 반영됩니다
+r1#                   ← 라우터 CLI(vtysh) 안. 리눅스 명령이 안 통합니다
+r1(config)#           ← vtysh 의 설정 모드. 친 명령이 즉시 반영됩니다
+r1(config-if)#        ← 인터페이스 하나를 고치는 중
+```
+
+터미널을 여러 개 띄우면 어느 창이 어느 노드인지 금방 헷갈립니다.
+명령을 치기 전에 `@` 뒤의 이름을 보면 엉뚱한 노드를 고치는 일이 없습니다.
+
+## 2. 명령의 생김새
+
+```
+sudo   ip   addr   show   dev eth1
+ │     │    └─────┬─────┘  └──┬───┘
+ │     │       하위 명령      옵션(어느 것을)
+ │     └ 프로그램
+ └ 관리자 권한으로 실행
+```
+
+- 띄어쓰기가 구분자입니다. `ip addr` 와 `ipaddr` 는 다른 명령입니다.
+- 대소문자를 가립니다. `eth1` 과 `ETH1` 은 다른 이름입니다.
+- `-` 로 시작하는 것은 옵션입니다. `ping -c 3` 은 "세 번만" 이라는 뜻입니다.
+
+## 3. 손이 덜 가는 키
+
+| 키 | 하는 일 | 언제 |
+|---|---|---|
+| `Tab` | 명령·파일 이름 자동 완성. 두 번 누르면 후보 목록 | 이름을 끝까지 칠 필요가 없습니다 |
+| `↑` `↓` | 앞서 친 명령 불러오기 | 같은 명령을 다시 칠 때 |
+| `Ctrl` + `C` | 지금 도는 명령 멈추기 | `ping` · `tcpdump` 가 안 끝날 때 |
+| `Ctrl` + `D` | 접속 끊기 · vtysh 나가기 | 일을 마쳤을 때 (`exit` 와 같습니다) |
+| `Ctrl` + `L` | 화면 지우기 | 출력이 뒤섞였을 때 (`clear` 와 같습니다) |
+| `Ctrl` + `R` | 예전 명령을 글자로 찾기 | "아까 친 그 tcpdump" 를 찾을 때 |
+| `q` | 페이지 보기(`less` · `man`)에서 나가기 | 화면 아래에 `:` 이나 `(END)` 가 보일 때 |
+
+`ping` 은 멈추라고 할 때까지 계속 보냅니다. 화면이 끝없이 흐르면 고장이 아니라
+`Ctrl` + `C` 를 누를 차례입니다.
+
+## 4. sudo — 관리자 권한
+
+인터페이스를 내리거나, 캡처를 하거나, 설정 파일을 고치는 일은 관리자만 할 수 있습니다.
+명령 앞에 `sudo` 를 붙이면 그 한 줄만 관리자 권한으로 돕니다.
+
+```bash
+ip link set eth1 down          # RTNETLINK answers: Operation not permitted
+sudo ip link set eth1 down     # 됩니다
+```
+
+`Operation not permitted` 나 `Permission denied` 가 나오면 대개 `sudo` 를 빼먹은 것입니다.
+보기만 하는 명령(`ip addr` · `ip route`)은 `sudo` 가 없어도 됩니다.
+
+> 주의 — `sudo` 로 친 명령은 되묻지 않습니다. 관리망 인터페이스(`mgmt0`)를 내리면 SSH 가 그 자리에서 끊깁니다. 치기 전에 인터페이스 이름을 한 번 더 보세요.
+
+## 5. 출력이 길 때 — 파이프와 grep
+
+네트워크 명령은 출력이 깁니다. 필요한 줄만 골라 보는 것이 기본기입니다.
+`|`(파이프)는 앞 명령의 출력을 뒤 명령에 넘깁니다.
+
+```bash
+ip route | grep default           # 'default' 가 들어간 줄만
+ss -tan | grep :80                # 80번 포트가 들어간 줄만
+ip -br addr | grep -v DOWN        # DOWN 이 '없는' 줄만 (-v)
+sudo nft list ruleset | less      # 한 화면씩 넘겨 보기 (Space 다음, q 나가기)
+journalctl -u frr | tail -20      # 마지막 20줄만
+```
+
+| 명령 | 하는 일 |
+|---|---|
+| `grep 글자` | 그 글자가 든 줄만. `-i` 는 대소문자 무시, `-v` 는 반대로 |
+| `less` | 한 화면씩. `/글자` 로 찾기, `n` 으로 다음 찾기 |
+| `head -20` · `tail -20` | 처음 · 마지막 20줄 |
+| `wc -l` | 몇 줄인지 세기 |
+
+## 6. 파일 보기와 고치기
+
+이 랩에서 손으로 고치는 파일은 드뭅니다. 그래도 설정을 확인할 때 파일을 엽니다.
+
+| 하려는 것 | 명령 |
+|---|---|
+| 파일 전체 보기 | `cat /etc/hosts` |
+| 긴 파일 넘겨 보기 | `less /etc/frr/frr.conf` |
+| 지금 위치 · 목록 | `pwd` · `ls -l` |
+| 위치 옮기기 | `cd /etc/frr` · `cd ~`(홈으로) |
+| 파일 고치기 | `sudo nano 파일이름` |
+| 고치기 전에 사본 | `sudo cp 파일 파일.bak` |
+
+`nano` 는 화면 아래에 단축키가 적혀 있습니다. `^` 는 `Ctrl` 입니다.
+`Ctrl` + `O` 다음 `Enter` 로 저장하고, `Ctrl` + `X` 로 나갑니다.
+
+`vi` 가 열려 버렸다면 `Esc` 를 누른 뒤 `:q!` 와 `Enter` 를 치세요. 고친 것을 버리고 나갑니다.
+
+## 7. 서비스와 기록
+
+라우터 데몬(FRR), 웹 서버(nginx), DNS(bind9) 같은 프로그램은 뒤에서 계속 돕니다.
+이것을 **서비스**라고 하고 `systemctl` 로 다룹니다.
+
+```bash
+systemctl status frr              # 살아 있나, 최근 기록 몇 줄
+sudo systemctl restart nginx      # 다시 띄우기
+journalctl -u nginx -n 30         # 그 서비스의 마지막 기록 30줄
+journalctl -u frr -f              # 기록을 실시간으로 (Ctrl+C 로 멈춤)
+```
+
+`status` 의 `Active:` 줄을 봅니다. `active (running)` 이면 돌고 있고,
+`failed` 면 바로 아래 기록에 이유가 있습니다.
+
+> 실무 — 서비스가 안 뜨면 재시작을 반복하기 전에 `journalctl` 부터 봅니다. 대개 설정 파일 몇 번째 줄이 틀렸는지 거기 적혀 있습니다.
+
+## 8. 라우터 CLI(vtysh) 와 셸 오가기
+
+라우터 노드(r1~r5)에는 리눅스 셸과 라우터 CLI 가 함께 있습니다.
+
+```bash
+lab@r1:~$ sudo vtysh              # 라우터 CLI 로 들어갑니다
+r1# show ip route                 # 라우터 명령
+r1# configure terminal            # 설정 모드
+r1(config)# end                   # 설정 모드에서 나옵니다
+r1# exit                          # 셸로 돌아갑니다
+lab@r1:~$
+```
+
+`r1#` 에서 `ip addr` 를 치면 `Unknown command` 가 나옵니다. 리눅스 명령은 셸(`$`)에서,
+라우터 명령은 vtysh(`#`)에서 칩니다. 어느 쪽인지 모르겠으면 프롬프트를 보세요.
+vtysh 안에서도 `?` 를 치면 그 자리에 올 수 있는 단어가 나옵니다.
+
+## 9. 출력을 옮겨 적기
+
+명령 출력을 남겨 두면 나중에 비교할 수 있습니다. 화면에서 끌어 복사해도 되지만,
+길면 파일로 남기는 편이 정확합니다.
+
+```bash
+ip route > ~/route-before.txt           # 출력을 파일로 (덮어씀)
+ip route >> ~/route-before.txt          # 파일 끝에 덧붙임
+ip route | tee ~/route-before.txt       # 화면에도 보이고 파일에도 남김
+diff ~/route-before.txt ~/route-after.txt   # 바꾸기 전과 후 비교
+```
+
+`diff` 가 아무것도 출력하지 않으면 두 파일이 같다는 뜻입니다.
+바꾸기 전에 `-before`, 바꾼 뒤에 `-after` 를 남기는 습관이 장애 보고서의 근거가 됩니다.
+
+## 10. 자주 보는 오류
+
+| 화면에 나온 말 | 뜻 | 할 일 |
+|---|---|---|
+| `command not found` | 명령 이름이 틀렸거나 vtysh 명령을 셸에서 쳤습니다 | 철자 · 프롬프트 확인 |
+| `Unknown command` | 셸 명령을 vtysh 에서 쳤습니다 | `exit` 로 셸로 나와서 |
+| `Operation not permitted` · `Permission denied` | 관리자 권한이 필요합니다 | 앞에 `sudo` |
+| `Cannot find device "eth9"` | 그런 인터페이스가 없습니다 | `ip -br link` 로 이름 확인 |
+| `No such file or directory` | 경로가 틀렸습니다 | `ls` 로 실제 이름 확인. `Tab` 을 쓰면 안 틀립니다 |
+| 아무 반응이 없고 커서만 깜빡임 | 명령이 아직 돌고 있거나 입력을 기다립니다 | `Ctrl` + `C` |
+| `>` 만 보이고 명령이 안 끝남 | 따옴표를 열고 안 닫았습니다 | `Ctrl` + `C` 하고 다시 |
+
+## 11. 처음에 익혀 둘 명령
+
+이 과정을 끝까지 가는 데 필요한 리눅스 명령은 많지 않습니다.
+아래가 손에 붙으면 나머지는 교재가 그때그때 알려 줍니다.
+모르는 명령은 `man 명령` 으로 설명서를 열 수 있습니다 (`q` 로 나갑니다).
+
+```
+ip -br addr        ip -br link        ip route           ip neigh
+ping -c 3 대상     traceroute 대상    ss -tan            sudo tcpdump -ni eth1
+sudo vtysh         systemctl status   journalctl -u      cat · less · grep
+sudo nano          diff               man 명령
+```

@@ -189,13 +189,13 @@ scp /tmp/lab.img root@<proxmox>:/var/lib/vz/template/lab/
 ```
 
 점프 계정은 **셸이 없고 자기 랩 노드로만 나간다** (`ForceCommand` + nologin, `PermitOpen` = 자기 랩 14대:22).
-운영 서버 셸을 주면 강사용 해설(`answers.md`)과 장애 대응표를 읽을 수 있기 때문이다.
+운영 서버 셸을 주면 퀴즈 정답(`assessment.yml`)과 API 토큰이 있는 자리에 닿기 때문이다.
 
 **관리자가 할 일**
 - `[관리자 → 계정 관리]` 에서 계정 발급. 그 뒤는 자동이다.
 - 교육생이 첫 로그인에서 비밀번호를 바꾸고 `[접속 키]` 에 공개키를 등록하면 콘솔이 점프 계정 적용과 랩 노드 반영을 **자동으로 건다**.
 - 손으로 걸 때만 `[관리자 → 설치] → [점프 계정 적용]`. 콘솔에서 사라진 사람은 **접근을 회수한다**.
-- 랩 구성(주소 · 랩 수)을 바꿨으면: `python3 tools/gen-policy.py | sudo tee /etc/my-network-lab/policy.json >/dev/null`
+- 랩 구성(주소 · 랩 수 · 노드)을 바꿨으면 운영 서버에서 `./install.sh --no-apt` 를 한 번 실행하고 `[점프 계정 적용]` 을 누른다. 접속 허용 목록은 root 만 고칠 수 있어 화면에서 바꾸지 못한다. 빠뜨리면 관리자 화면 위에 「접속 허용 목록」 띠가 뜬다.
 
 **교육생이 할 일** — `[접속 키]` 에서 공개키 등록, 그리고 쓰는 프로그램에 맞는 접속 설정 내려받기. 관리자가 파일을 나눠 줄 일이 없다.
 
@@ -319,7 +319,7 @@ sudo systemctl restart my-network-lab
 | 랩 삭제 | `[삭제]` 또는 `cd infra/terraform/envs/lab1 && terraform destroy` |
 | 계정 목록 | `[관리자 → 계정 관리]` 또는 `make users` |
 
-**백업 — `var/` 하나다.** 계정 · 비밀번호 해시 · 진도 · 시험 기록 · API 토큰이 전부 여기 있다.
+**백업 — `var/` 하나다.** 계정 · 비밀번호 해시 · 진도 · API 토큰이 전부 여기 있다.
 
 ```bash
 tar czf var-$(date +%F).tar.gz var/     # 0600 으로 보관할 것
@@ -388,7 +388,6 @@ sudo rm /etc/systemd/system/my-network-lab.service && sudo systemctl daemon-relo
 | `[이 모듈 적용]` | `make reset LAB=1 STAGE=m3` |
 | `[검증]` 탭 | `python3 tools/run-checks.py --lab 1 --module m03` |
 | `[연결 확인]` | `make verify LAB=1 STAGE=m3` |
-| `[주입]` / `[복구]` | `make break SCENARIO=m03-01` / `make fix SCENARIO=m03-01` |
 | `[내 SSH 설정 내려받기]` | `python3 tools/gen-ssh-config.py --lab 1 --user trainee01` |
 | `[Xshell 세션 내려받기]` | `make xshell LAB=1` |
 | `[계정 관리]` | `python3 tools/console-user.py add trainee01 --lab 1` |

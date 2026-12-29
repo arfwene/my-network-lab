@@ -289,4 +289,4 @@ stages:
   m8: {nodes: [],               desc: "tcpdump 심화 (기존 노드 활용)"}
   m9: {nodes: [ftp, dns],       desc: "DNS / HTTP / FTP"}
   m10: {nodes: [edge, inet],     desc: "NAT · 방화벽 · 사설↔공인 경계"}
-  m11: {nodes: [],              desc: "장애 주입 캡스톤 (전체 토폴로지)"}
+  m11: {nodes: [],              desc: "마무리 — 점검 순서 (전체 토폴로지)"}

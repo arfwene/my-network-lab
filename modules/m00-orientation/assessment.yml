@@ -3,9 +3,10 @@ quiz:
   pass_score: 100
   questions:
     - id: q1
+      see: "2"
       type: single
       text: |
-        동료가 이렇게 보고했습니다. 무엇이 잘못됐는가?
+        동료가 이렇게 보고했습니다. 무엇이 잘못됐나요?
         "pc1 에서 pc2 의 관리망 IP 로 ping 해보니 정상 응답합니다. 네트워크 문제는 아닌 것 같습니다."
       choices:
         - "pc2 가 아니라 pc1 에서 쳤어야 합니다. 확인 방향이 반대입니다"
@@ -14,12 +15,13 @@ quiz:
         - "관리망은 랩 설정과 무관하게 항상 통하므로 아무것도 검증되지 않았습니다"
       answer: [3]
       explain: |
-        관리망(mgmt0)은 서비스망과 분리돼 있어 랩을 다 망가뜨려도 통합니다.
+        관리망(mgmt0)은 서비스망과 분리돼 있어 서비스망 설정과 무관하게 통합니다.
         모든 통신 확인은 eth1 이후의 서비스망 IP 주소로 해야 합니다.
 
     - id: q2
+      see: "2"
       type: single
-      text: "랩 노드에서 `sudo ip link set eth1 down` 을 실행했습니다. SSH 접속은 어떻게 되는가?"
+      text: "랩 노드에서 `sudo ip link set eth1 down` 을 실행했습니다. SSH 접속은 어떻게 되나요?"
       choices:
         - "끊기지 않습니다. SSH 는 관리망(mgmt0)으로 들어와 있기 때문입니다"
         - "즉시 끊깁니다. SSH 세션이 eth1 을 통해 들어와 있기 때문입니다"
@@ -29,8 +31,9 @@ quiz:
       explain: "SSH 세션은 mgmt0 위에 맺혀 있습니다. eth1 은 실습 대상이라 SSH 경로와 무관합니다."
 
     - id: q3
+      see: "3.1"
       type: single
-      text: "`sudo ip link set mgmt0 down` 으로 접속이 끊겼습니다. 어떻게 복구하는가?"
+      text: "`sudo ip link set mgmt0 down` 으로 접속이 끊겼습니다. 어떻게 복구하나요?"
       choices:
         - "Proxmox 웹 콘솔로 화면에 직접 접속해 링크를 올립니다"
         - "[랩 삭제] 후 [랩 생성] 으로 그 노드를 다시 만듭니다"
@@ -39,11 +42,12 @@ quiz:
       answer: [0]
       explain: |
         콘솔은 네트워크와 무관하게 화면에 붙습니다. 실장비의 콘솔 케이블·터미널 서버와 같은 역할입니다.
-        SSH 만 알고 있으면 자기가 만든 장애를 스스로 복구하지 못합니다.
+        SSH 가 관리망을 타고 들어온다는 것(2장)과 콘솔이 네트워크를 거치지 않는다는 것(3장)을 이으면 답이 나옵니다.
 
     - id: q4
+      see: "5"
       type: multi
-      text: "다음 중 **L3 도달성만** 확인하는 도구를 모두 고르시오."
+      text: "다음 중 **L3 도달성만** 확인하는 도구를 모두 고르세요."
       choices:
         - "ping"
         - "telnet <ip> 80"
@@ -53,11 +57,10 @@ quiz:
       explain: |
         ping 과 traceroute 는 L3 도달성을 봅니다.
         telnet <ip> <port> 와 curl 은 포트(L4)와 서비스 응답(L7)까지 확인합니다.
-        위층 도구가 실패하면서 아래층 고장을 알려 줄 수는 있습니다 — 실습 5 의
-        `ssh: ... No route to host` 가 그것입니다. 그래도 그 도구가 확인하는
-        범위는 위층입니다.
+        교재 5장의 표 바로 아래에 정리해 두었습니다.
 
     - id: q5
+      see: "5"
       type: short
       text: "실제로 패킷이 오갔는지 눈으로 확인할 때 쓰는 명령은? (명령 이름만)"
       answer: ["tcpdump", "tcp dump", "tcpdump 명령"]
@@ -70,32 +73,36 @@ checks:
     # 다만 실제로 확인하는 것은 pc1 하나뿐이므로 제목이 그렇게 말해야 한다.
     # (다른 노드는 각자의 검사가 실행되는지로 확인된다)
     - id: nodes-reachable
+      see: "4.2"
       kind: state
       title: "pc1 에 관리망으로 접속되는가"
       host: pc1
       run: "true"
-      hint: "노드가 기동되지 않았다면 [랩 생성] 을 먼저 누를 것"
+      hint: "노드가 기동되지 않았다면 [랩 생성] 을 먼저 누르세요"
 
     - id: pc1-lab-link
+      see: "4.3"
       kind: state
       title: "pc1 의 서비스망 링크(eth1)가 살아 있는가"
       host: pc1
       run: "cat /sys/class/net/eth1/operstate"
       expect: "up"
-      hint: "실습 4 에서 내린 링크를 되돌렸는지 확인할 것 — sudo ip link set eth1 up"
+      hint: "링크가 내려가 있습니다. [이 모듈 적용] 을 누르거나 pc1 에서 sudo ip link set eth1 up 을 치세요"
 
     - id: pc1-mgmt-link
+      see: "4.3"
       kind: state
       title: "pc1 의 관리망 링크(mgmt0)가 살아 있는가"
       host: pc1
       run: "cat /sys/class/net/mgmt0/operstate"
       expect: "up"
-      hint: "실습 5 에서 내린 관리 링크를 콘솔로 복구했는지 확인할 것"
+      hint: "관리망이 내려가 있습니다. 4.5 의 방법으로 콘솔에 들어가 sudo ip link set mgmt0 up 을 치세요"
 
     - id: pc2-lab-link
+      see: "4.4"
       kind: state
       title: "pc2 의 서비스망 링크(eth1)가 살아 있는가"
       host: pc2
       run: "cat /sys/class/net/eth1/operstate"
       expect: "up"
-      hint: "과제 3 에서 건드린 것을 되돌렸는지 확인할 것"
+      hint: "링크가 내려가 있습니다. [이 모듈 적용] 을 누르거나 pc2 에서 sudo ip link set eth1 up 을 치세요"

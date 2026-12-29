@@ -3,6 +3,7 @@ quiz:
   pass_score: 100
   questions:
     - id: q1
+      see: "2.2"
       type: single
       text: |
         "웹사이트가 안 열려요" 라는 신고를 받았습니다.
@@ -20,10 +21,11 @@ quiz:
         "인터넷이 안 돼요" 라는 신고의 **1차 분기점**이며, 30초면 끝납니다.
 
     - id: q2
+      see: "2.2"
       type: single
       text: |
         `dig +short web.{{ dns.zone }}` 은 **정상적으로 IP 를 돌려줍니다.**
-        그런데 그 이름으로 접속하면 실패합니다. IP 로 직접 접속해도 실패합니다. 무엇을 의심하는가?
+        그런데 그 이름으로 접속하면 실패합니다. IP 로 직접 접속해도 실패합니다. 무엇을 의심하나요?
       choices:
         - "DNS 서버 장애 — 응답이 늦어 접속이 실패한 것입니다"
         - "브라우저 캐시 — 오래된 주소를 들고 있는 것입니다"
@@ -35,10 +37,11 @@ quiz:
         여기서 DNS 를 더 파는 것은 시간 낭비입니다. M7 의 감별표로 넘어가면 됩니다.
 
     - id: q3
+      see: "2.2"
       type: single
       text: |
         이름은 잘 풀리는데, **돌아온 IP 가 엉뚱한 주소**다. 접속은 당연히 안 됩니다.
-        무엇이 문제인가?
+        무엇이 문제인가요?
       choices:
         - "DNS 서버가 죽었습니다 — 응답 자체가 오지 않습니다"
         - "네트워크 경로 문제 — 그 주소로 갈 길이 없습니다"
@@ -53,8 +56,9 @@ quiz:
         → 그래서 `dig` 결과를 볼 때 **값까지 확인**해야 합니다. 응답이 왔다고 넘어가면 안 됩니다.
 
     - id: q4
+      see: "2.1"
       type: multi
-      text: "DNS 레코드 타입의 설명으로 **옳은 것**을 모두 고르시오."
+      text: "DNS 레코드 타입의 설명으로 **옳은 것**을 모두 고르세요."
       choices:
         - "AAAA — 이름을 IPv6 주소로"
         - "A — 이름을 IPv4 주소로"
@@ -68,6 +72,7 @@ quiz:
         CNAME 은 **다른 이름**을 가리키므로, 클라이언트가 그 이름을 **한 번 더** 조회하게 됩니다.
 
     - id: q5
+      see: "2.3"
       type: single
       text: |
         `telnet {{ ip.web }} 80` 으로 붙은 뒤 HTTP 요청을 손으로 쓰려 합니다.
@@ -84,9 +89,10 @@ quiz:
         → HTTPS 에서는 암호화 전에 이 정보를 알려 주기 위해 **SNI** 라는 장치가 따로 필요합니다.
 
     - id: q6
+      see: "2.3"
       type: single
       text: |
-        HTTP 응답이 **502 Bad Gateway** 다. 책임 소재는 어디인가?
+        HTTP 응답이 **502 Bad Gateway** 입니다. 책임 소재는 어디인가요?
       choices:
         - "클라이언트 요청이 잘못됐습니다 — 헤더나 본문 형식이 규격에 맞지 않은 것입니다"
         - "이름 해석 실패 — 프록시가 백엔드 이름을 못 풀었습니다"
@@ -100,6 +106,7 @@ quiz:
         504 는 M7 감별표의 **②(DROP)** 나 **④(서비스 행)** 와 이어집니다.
 
     - id: q7
+      see: "2.4"
       type: single
       text: |
         HTTPS 가 HTTP 에 비해 **네트워크 관점에서** 추가하는 것으로 옳은 것은?
@@ -116,9 +123,10 @@ quiz:
         ② 인증서 만료 · 이름 불일치가 **네트워크와 무관한 새 실패 원인**으로 추가됩니다.
 
     - id: q8
+      see: "2.6"
       type: single
       text: |
-        FTP **Active** 모드에서 데이터 채널의 연결은 **누가 누구에게** 거는가?
+        FTP **Active** 모드에서 데이터 채널의 연결은 **누가 누구에게** 거나요?
       choices:
         - "서버 → 클라이언트 (서버의 20번 포트에서 역방향으로)"
         - "클라이언트 → 서버 (제어 채널과 같은 방향으로)"
@@ -131,6 +139,7 @@ quiz:
         Passive 는 정상 방향입니다 — 서버가 "이 포트로 오세요"(227 응답)라고 알려 주고 클라이언트가 겁니다.
 
     - id: q9
+      see: "2.7"
       type: single
       text: |
         회사 방화벽 뒤에 있는 PC 에서 FTP Active 모드가 실패합니다. 가장 정확한 이유는?
@@ -143,9 +152,10 @@ quiz:
       explain: |
         stateful 방화벽은 **안에서 나간 연결의 응답만** 자동으로 열어 줍니다 (M10).
         Active 의 데이터 연결은 **밖에서 새로 들어오는 연결**이라 그 규칙에 걸리지 않습니다.
-        → 그래서 현실의 FTP 는 거의 항상 **Passive** 다. M10 에서 NAT 를 붙여 직접 확인합니다.
+        → 그래서 현실의 FTP 는 거의 항상 **Passive** 다. M10 에서 이 방화벽을 직접 만듭니다.
 
     - id: q10
+      see: "2.5"
       type: single
       text: |
         `telnet` 으로 서버에 로그인하는 것과 `ssh` 로 로그인하는 것의 차이를
@@ -163,6 +173,7 @@ quiz:
         이 랩에서는 같은 성질을 FTP 로 확인합니다 (FTP 도 평문입니다).
 
     - id: q11
+      see: "2.2"
       type: single
       text: |
         같은 이름을 물었는데 어떤 때는 `status: SERVFAIL`, 어떤 때는 `status: NXDOMAIN`
@@ -177,13 +188,14 @@ quiz:
         `SERVFAIL` 은 그 존의 권한 서버인데 **파일을 못 읽거나 문법이 틀린** 경우입니다 —
         `named-checkzone` 이 몇 번째 줄인지 알려 줍니다. 재시작 전에 반드시 돌립니다.
         `NXDOMAIN` 은 서버가 정상인데 **그 이름이 존에 없다**는 확정된 답입니다. 오타이거나
-        아직 안 넣은 레코드입니다. 무응답과도 다릅니다 (5.2 · 5.3).
+        아직 안 넣은 레코드입니다. 무응답과도 다릅니다.
 
     - id: q12
+      see: "2.1"
       type: single
       text: |
         레코드를 고치고 존을 다시 읽혔는데 `dig` 가 계속 옛 IP 를 돌려줍니다.
-        응답의 TTL 값이 물을 때마다 줄어들고 있습니다. 무슨 일이고, 무엇을 했어야 하는가?
+        응답의 TTL 값이 물을 때마다 줄어들고 있습니다. 무슨 일이고, 무엇을 했어야 하나요?
       choices:
         - "존 파일 문법이 틀려 옛 존이 살아 있는 것입니다. serial 을 올렸어야 합니다"
         - "캐시에서 온 답입니다. 바꾸기 전에 미리 TTL 을 낮춰 뒀어야 합니다"
@@ -194,22 +206,24 @@ quiz:
         TTL 이 **줄어들고 있으면** 캐시에서 온 답입니다 (권한 서버의 답은 매번 같은 값입니다).
         TTL 이 지나기를 기다리거나 캐시를 비우는 수밖에 없습니다.
         그래서 변경이 예정돼 있으면 **미리 TTL 을 낮춰 둡니다** — 바꾸고 나서 낮추면 이미 늦습니다.
-        serial 을 안 올린 경우는 증상이 다릅니다 (5.4 · 5.5).
+        serial 을 안 올린 경우는 보조 서버가 새 내용을 받아 가지 않습니다.
 
 checks:
   required: true
   items:
     - id: resolv-conf
+      see: "3.3"
       kind: config
       title: "pc1 의 이름 서버 설정이 들어갔는가"
       host: pc1
       run: "cat /etc/resolv.conf"
       expect_all: ["{{ dns.server }}", "{{ dns.zone }}"]
       hint: |
-        M9 부터 이름 해석이 켜집니다. 없으면 이 단계 설정이 안 올라온 것입니다.
-        [이 모듈 적용] 을 누르면 들어갑니다.
+        pc1 이 이름을 물어볼 서버를 모르는 상태입니다.
+        교재 3.3 의 pc1 블록을 그대로 다시 붙여 주세요.
 
     - id: dns-a-record
+      see: "3.2"
       kind: connectivity
       title: "DNS 서버가 web 의 A 레코드를 정확히 답하는가"
       host: pc1
@@ -218,9 +232,10 @@ checks:
       hint: |
         응답이 오는 것과 **맞는 값이 오는 것**은 다릅니다.
         빈 응답이면 서버·존 문제, 다른 값이면 레코드가 틀린 것입니다.
-        dns 노드에서: sudo systemctl status named
+        교재 3.2 의 존 파일을 다시 보고, dns 노드에서 sudo systemctl restart named 를 합니다.
 
     - id: dns-via-resolver
+      see: "3.3"
       kind: connectivity
       title: "resolv.conf 를 통한 이름 해석이 되는가 (`dig` 없이)"
       host: pc1
@@ -231,9 +246,10 @@ checks:
       expect: "{{ ip.web }}"
       hint: |
         `dig @서버` 는 되는데 이것이 안 되면 **클라이언트 설정** 문제입니다.
-        (resolv.conf 의 nameserver 가 틀렸거나 systemd-resolved 가 가로채는 중)
+        pc1 의 /etc/resolv.conf 를 교재 3.3 과 비교해 주세요.
 
     - id: dns-cname
+      see: "3.2"
       kind: connectivity
       title: "CNAME(www)이 최종 A 레코드까지 따라가는가"
       host: pc1
@@ -241,19 +257,21 @@ checks:
       expect: "{{ ip.web }}"
       hint: |
         www 는 web 을 가리키는 별칭(CNAME)입니다.
-        출력에 이름과 IP 가 함께 나오면 정상 — 클라이언트가 한 번 더 조회한 결과입니다.
+        출력에 이름과 IP 가 함께 나오면 정상입니다. 안 나오면 교재 3.2 의 존 파일에 www 줄이 있는지 봅니다.
 
     - id: http-by-name
+      see: "3.3"
       kind: connectivity
       title: "**이름으로** HTTP 접속이 되는가 ★"
       host: pc1
       run: "curl -sS -m5 -i http://web.{{ dns.zone }}/health"
       expect_all: ["200", "X-Lab-Node: web", "ok"]
       hint: |
-        IP 로는 되는데 이것만 안 되면 DNS 문제입니다 (판별표의 첫 줄).
+        IP 로는 되는데 이것만 안 되면 DNS 문제입니다 (교재 2.2 표의 첫 줄).
         curl -sS -m5 -i http://{{ ip.web }}/health 와 비교해 봐 주세요.
 
     - id: ftp-banner
+      see: "3.4"
       kind: connectivity
       title: "FTP 제어 채널(21)이 배너로 응답하는가"
       host: pc1
@@ -262,8 +280,10 @@ checks:
       hint: |
         220 은 "서비스 준비됨" 입니다. 아무것도 안 오면 ftp 노드에서:
           sudo systemctl status vsftpd
+        꺼져 있으면 교재 3.4 의 설정을 다시 넣고 재시작합니다.
 
     - id: ftp-passive-transfer
+      see: "3.4"
       kind: connectivity
       title: "FTP Passive 모드로 파일을 실제로 받아오는가 ★"
       host: pc1
@@ -272,48 +292,4 @@ checks:
       hint: |
         배너(21)는 뜨는데 이것만 안 되면 **데이터 채널** 문제입니다.
         Passive 대역({{ services.ftp.passive_range }})이 막혔거나 pasv_enable 이 꺼진 것입니다.
-        제어 채널과 데이터 채널은 **별개의 연결**이라는 것이 여기서 드러납니다.
-
-    - id: vsftpd-config-restored
-      kind: config
-      title: "vsftpd 의 Passive 설정이 원래대로인가"
-      host: ftp
-      run: "grep -c '^pasv_enable=YES' /etc/vsftpd.conf || true"
-      expect: "1"
-      hint: |
-        장애 주입 m09-04 를 복구하지 않았을 수 있습니다.
-        [장애 연습] 에서 m09-04 를 골라 [복구], 또는 [이 모듈 적용].
-
-written:
-  items:
-    - id: dns-or-network
-      title: "DNS 실패인가 네트워크 실패인가 — 어떻게 갈랐는가 ★"
-      kind: text
-      review: optional
-      auto_pass: true
-      min_chars: 250
-      prompt: |
-        장애 주입(m09-01 ~ m09-03) 중 하나를 골라, **판별 과정**을 적을 것.
-        결론이 아니라 **무엇을 보고 무엇을 배제했는지**를 남깁니다.
-
-          1. 증상 — 사용자가 뭐라고 신고했는가
-          2. **이름이 IP 로 풀렸는가** — 어떤 명령으로 확인했고 결과는 무엇이었는가
-          3. **IP 로 직접 접속하면 되는가** — 그 결과가 무엇을 배제해 주는가
-          4. 두 결과를 조합해 내린 결론 (DNS 인가 · 네트워크인가 · **레코드가 틀린 것**인가)
-          5. 원인과 조치, 그리고 되돌렸다는 사실
-      rubric:
-        - key: 이름해석
-          desc: "이름 해석 여부를 명령으로 확인했는가"
-          any: ["dig", "getent", "nslookup", "이름 해석", "이름이 풀"]
-        - key: IP직접
-          desc: "IP 직접 접속으로 대조했는가"
-          any: ["IP 로", "IP로", "직접 접속", "curl http://10", "주소로"]
-        - key: 판별
-          desc: "두 결과를 조합해 범위를 갈랐는가"
-          any: ["DNS 문제", "DNS 는 정상", "네트워크 문제", "레코드", "배제", "갈렸"]
-        - key: 근거
-          desc: "명령 결과를 근거로 적었는가"
-          any: ["응답", "출력", "결과", "돌아온", "타임아웃", "SERVFAIL", "NXDOMAIN"]
-        - key: 조치
-          desc: "고친 방법과 되돌린 사실을 적었는가"
-          any: ["복구", "수정", "재시작", "원복", "되돌", "다시 시작", "다시 넣", "resolv.conf"]
+        530 이 나오면 계정 문제입니다. 둘 다 교재 3.4 에서 만든 것입니다.

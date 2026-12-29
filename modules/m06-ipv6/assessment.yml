@@ -1,10 +1,9 @@
-# M6 평가 — 퀴즈(축약·대조·개념) + 검사(dual-stack 이 실제로 도는가 · 뒷정리)
-#   서술 과제는 두지 않는다 (PLAN 6.6). M6 는 대조 학습이 중심이고,
-#   진단 서술은 M7 의 "연결 실패 4종 감별" 에서 받는다.
+# M6 평가 — 퀴즈(축약·대조·개념) + 검사(dual-stack 이 실제로 도는가)
 quiz:
   pass_score: 100
   questions:
     - id: q1
+      see: "2.2"
       type: short
       text: |
         `2001:0db8:0000:0000:0008:0800:200c:417a` 를 **가장 짧게 축약**해 써 주세요.
@@ -20,9 +19,10 @@ quiz:
 
 
     - id: q2
+      see: "2.3"
       type: single
       text: |
-        인터페이스에 `fe80::5054:ff:fe11:1` 이라는 주소가 자동으로 붙어 있습니다. 이것은 무엇인가?
+        인터페이스에 `fe80::5054:ff:fe11:1` 이라는 주소가 자동으로 붙어 있습니다. 이것은 무엇인가요?
       choices:
         - "Link-local 주소 — 같은 링크 안에서만 쓰이는 자동 주소라서"
         - "DHCPv6 서버에서 받은 주소 — 임대 기간이 지나면 사라집니다"
@@ -36,6 +36,7 @@ quiz:
         169.254 는 "주소를 못 받아서 생긴 사고" 이고, fe80 은 **정상 동작의 일부**다.
 
     - id: q3
+      see: "2.4"
       type: single
       text: |
         IPv4 의 **사설 IP(RFC1918)** 에 대응하는 IPv6 주소 유형은?
@@ -49,9 +50,10 @@ quiz:
         사설(RFC1918) ↔ **ULA** `fd00::/8` · 공인 ↔ **GUA** `2000::/3` 로 대응됩니다.
         이 랩의 `{{ v6.vlan10 }}` 이 ULA 입니다.
         ULA 도 사설과 똑같이 **조직마다 겹칠 수 있습니다.** 그래서 `fd` 뒤 40비트는 **난수**로 만들어야 합니다
-        (이 랩은 교육용 가독성 때문에 일부러 규칙적으로 만들었고, `validate-site.py` 가 그 점을 경고합니다).
+        (이 랩은 읽기 쉽게 하려고 규칙적으로 만들었습니다).
 
     - id: q4
+      see: "2.4"
       type: single
       text: |
         "IPv6 에는 NAT 가 기본적으로 필요 없다" 는 말의 근거로 가장 정확한 것은?
@@ -68,8 +70,9 @@ quiz:
         IPv6 에서 그 역할을 하는 것은 **방화벽 정책**입니다 (M10).
 
     - id: q5
+      see: "2.5"
       type: multi
-      text: "IPv4 와 IPv6 의 대응으로 **옳은 것**을 모두 고르시오."
+      text: "IPv4 와 IPv6 의 대응으로 **옳은 것**을 모두 고르세요."
       choices:
         - "ICMP  ↔  IPv6 에는 ICMP 가 없습니다"
         - "DHCP  ↔  SLAAC (또는 DHCPv6)"
@@ -83,10 +86,11 @@ quiz:
         IPv4 시절 "ICMP 는 막아도 된다" 는 습관이 그대로 넘어오면 사고가 납니다.
 
     - id: q6
+      see: "2.5"
       type: single
       text: |
         pc1 이 같은 대역의 상대에게 처음 통신을 시도합니다. IPv4 라면 ARP Request 를 **브로드캐스트**로 뿌립니다.
-        IPv6 는 어떻게 하는가?
+        IPv6 는 어떻게 하나요?
       choices:
         - "IPv6 에도 브로드캐스트가 있으므로 세그먼트 전체에 뿌리고 해당 노드만 응답합니다"
         - "기본 게이트웨이에 물어보면 라우터가 대신 상대를 찾아 알려 줍니다"
@@ -100,6 +104,7 @@ quiz:
         이것이 IPv6 가 대규모 세그먼트에서 유리한 이유 중 하나입니다.
 
     - id: q7
+      see: "2.7"
       type: single
       text: |
         pc1 에서 `ping {{ ip.web }}` 은 되는데 `ping6 {{ ip6.web }}` 만 실패합니다.
@@ -116,11 +121,12 @@ quiz:
         링크가 살아 있으니 L1/L2 는 이미 배제된 상태입니다 — 그 위부터 IPv6 쪽만 따라가면 됩니다.
 
     - id: q8
+      see: "2.6"
       type: single
       text: |
-        6.6 에서 `r1` 의 RA 를 켜고 `pc1` 이 그것을 받아들이게 하자, 아무도 배정해 주지
-        않은 주소 `{{ slaac6.pc1 }}/64` 가 하나 더 붙었습니다.
-        이 주소의 앞 64비트와 뒤 64비트는 각각 어디서 온 것인가?
+        SLAAC 를 쓰는 망에서 `r1` 이 RA 를 보내고 `pc1` 이 그것을 받아들이면, 손으로 넣지
+        않은 주소 `{{ slaac6.pc1 }}/64` 가 하나 더 붙습니다.
+        이 주소의 앞 64비트와 뒤 64비트는 각각 어디서 온 것인가요?
       choices:
         - "앞뒤 모두 라우터가 RA 로 통째로 내려 준 것입니다"
         - "앞은 라우터의 RA, 뒤는 단말이 자기 MAC 으로 만든 것(EUI-64)입니다"
@@ -132,9 +138,10 @@ quiz:
         DHCP 서버도 릴레이도 없이 주소와 기본 경로가 함께 배정됩니다 —
         M2 에서 DHCP 브로드캐스트가 라우터를 못 넘어 릴레이가 필요했던 것과 대조해 볼 것.
         대신 **누가 어느 주소를 쓰는지 아무 기록이 안 남습니다.** 추적이 필요한 조직이
-        DHCPv6 를 함께 쓰는 이유입니다 (2.6 · 6.6).
+        DHCPv6 를 함께 쓰는 이유입니다 (2.6).
 
     - id: q9
+      see: "2.8"
       type: single
       text: |
         OSPFv3(IPv6용 OSPF)에 대한 설명으로 옳은 것은?
@@ -154,6 +161,7 @@ quiz:
     #    (assess.grade_quiz 가 answer 를 렌더한다) 랩이 바뀌면 정답도 따라 바뀐다.
 
     - id: q10
+      see: "2.2"
       type: short
       text: "`2001:db8:0:0:1:0:0:1` 을 **가장 짧게** 축약하면? (주소만)"
       notation: true
@@ -164,6 +172,7 @@ quiz:
 
 
     - id: q11
+      see: "2.5"
       type: short
       text: |
         `{{ ip6.web }}` 에게 NS(Neighbor Solicitation)를 보낼 때, 그 프레임의 **목적지 MAC** 은? (콜론 표기)
@@ -173,6 +182,7 @@ quiz:
         ARP 가 브로드캐스트로 전 포트를 깨우는 것과 달리, NDP 는 이 주소를 듣는 장비만 깨웁니다.
 
     - id: q12
+      see: "2.6"
       type: short
       text: "`{{ mac.pc2 }}` 를 EUI-64 로 만들어 붙인 **링크로컬 주소**는? (주소만)"
       answer: ["{{ lladdr6.pc2 }}"]
@@ -187,6 +197,7 @@ checks:
   required: true
   items:
     - id: pc1-v6-addr
+      see: "3.2"
       kind: config
       title: "pc1 에 IPv6 주소가 배정됐는가"
       host: pc1
@@ -194,9 +205,10 @@ checks:
       expect: "{{ ip6.pc1 }}"
       hint: |
         관리망(mgmt0)에는 IPv6 가 없습니다. **반드시 eth1 기준**으로 확인해 주세요.
-        sudo netplan apply 로 되돌릴 수 있습니다.
+        비어 있으면 3.2 의 pc1 쪽 명령을 칩니다.
 
     - id: pc1-v6-default
+      see: "3.6"
       kind: config
       title: "pc1 의 IPv6 기본 경로가 있는가"
       host: pc1
@@ -204,28 +216,31 @@ checks:
       expect: "via {{ gw6.vlan10 }}"
       hint: |
         IPv4 기본 경로와 **별개**다. IPv4 가 멀쩡해도 이쪽만 없을 수 있습니다.
-        sudo netplan apply
+        3.6 의 명령을 칩니다: sudo ip -6 route add default via {{ gw6.vlan10 }}
 
     - id: r1-ospf6-neighbors
+      see: "3.5"
       kind: state
       title: "r1 의 OSPFv3 인접 2개가 Full 인가 ★"
       host: r1
       run: "vtysh -c 'show ipv6 ospf6 neighbor' | grep -c Full"
       expect: "2"
       hint: |
-        OSPF(v2)와 **다른 프로세스**다. IPv4 인접이 Full 이어도 이쪽은 따로 확인해야 합니다.
+        OSPF(v2)와 **다른 프로세스**다. IPv4 인접이 Full 이어도 이쪽은 따로 확인해야 합니다 (3.5 · 6.3).
           r1# show ipv6 ospf6 neighbor
           r1# show ipv6 ospf6 interface eth2
 
     - id: r1-ospf6-routes
+      see: "3.5"
       kind: config
       title: "서버망 IPv6 대역을 OSPFv3 로 학습했는가"
       host: r1
       run: "vtysh -c 'show ipv6 route ospf6'"
       expect: "{{ v6.vlan40 }}"
-      hint: "아무것도 없으면 인접부터 확인해 주세요. 인접이 없으면 배울 수도 없습니다."
+      hint: "아무것도 없으면 인접부터 확인해 주세요. 인접이 없으면 배울 수도 없습니다. 인접이 있으면 r4 의 서버망 포트에 area 를 넣었는지 봅니다 (3.5)."
 
     - id: v6-cross-site
+      see: "3.6"
       kind: connectivity
       title: "pc1 → web IPv6 통신이 되는가 ★"
       host: pc1
@@ -239,6 +254,7 @@ checks:
           ④ traceroute6 {{ ip6.web }} 어디까지 가는가
 
     - id: v6-http
+      see: "4"
       kind: connectivity
       title: "IPv6 로 HTTP 응답이 오는가"
       host: pc1
@@ -249,65 +265,10 @@ checks:
         ping6 은 되는데 이것만 안 되면 경로가 아니라 서비스 문제입니다.
 
     - id: dual-stack
+      see: "3.7"
       kind: connectivity
       title: "같은 상대에게 IPv4 · IPv6 가 **둘 다** 되는가 (dual-stack)"
       host: pc1
       run: "ping -c1 -W2 {{ ip.web }} >/dev/null && ping6 -c1 -W2 {{ ip6.web }} >/dev/null && echo BOTH"
       expect: "BOTH"
       hint: "한쪽만 되면 그쪽 스택만 따라가면 됩니다. 둘은 완전히 별개의 경로를 갖습니다."
-
-    - id: pc1-no-extra-v6
-      kind: config
-      title: "6.6(SLAAC)에서 생긴 임시 주소를 정리했는가"
-      host: pc1
-      run: "ip -6 addr show dev eth1 scope global | grep -c 'inet6' || true"
-      expect: "1"
-      hint: |
-        SLAAC 로 생긴 주소가 남아 있습니다.
-          sudo sysctl -w net.ipv6.conf.eth1.accept_ra=0
-          sudo ip -6 addr del <자동생성된주소>/64 dev eth1
-        (또는 sudo netplan apply 후 인터페이스 재기동)
-
-    - id: r1-no-leftover
-      kind: config
-      title: "실습에서 넣은 임시 설정(RA · OSPFv3 cost)을 정리했는가"
-      host: r1
-      run: "vtysh -c 'show running-config'"
-      expect_none: ["ipv6 ospf6 cost", "no ipv6 nd suppress-ra"]
-      hint: |
-        sudo systemctl restart frr 로 설정 파일 기준으로 되돌릴 수 있습니다.
-        cost 가 남으면 IPv4 와 IPv6 가 계속 다른 길로 다니고, 그때는 아무도 이상하다고 느끼지 못합니다.
-
-written:
-  items:
-    - id: v6-only-broken
-      title: "IPv4 는 되는데 IPv6 만 안 될 때 — 어떻게 갈랐는가 ★"
-      kind: text
-      review: optional
-      auto_pass: true
-      min_chars: 250
-      prompt: |
-        5장의 증상 하나 또는 장애 주입 중 하나를 골라, 아래 순서로 적을 것.
-        **결론이 아니라 판별 과정**을 남깁니다.
-
-          1. 증상 — IPv4 로는 무엇이 됐고, IPv6 로는 무엇이 안 됐는가
-          2. IPv4 가 된다는 사실이 **무엇을 이미 보증해 주었는가** (그래서 무엇을 건너뛰었는가)
-          3. 어느 명령으로 좁혔는가 — `-6` 를 붙인 것들을 순서대로
-          4. 주소 · 이웃(NDP) · 경로 중 어디서 끊겼는가, 그 근거가 된 출력 한 줄
-          5. 조치와, 되돌렸다는 사실
-      rubric:
-        - key: 증상
-          desc: "IPv4/IPv6 의 차이를 구체적으로 적었는가"
-          any: ["ping6", "IPv6", "ipv6", "-6", "IPv4 는", "dual", "듀얼"]
-        - key: 범위축소
-          desc: "IPv4 가 된다는 사실로 무엇을 뺐는지 적었는가"
-          any: ["L1", "L2", "케이블", "링크", "물리", "건너", "제외", "보증"]
-        - key: 명령
-          desc: "실제로 친 명령을 남겼는가"
-          any: ["ip -6", "ping6", "traceroute6", "ip -6 neigh", "ip -6 route", "show ipv6"]
-        - key: 절단지점
-          desc: "주소·이웃·경로 중 어디였는지 짚었는가"
-          any: ["주소", "이웃", "neigh", "NDP", "NS", "NA", "경로", "route", "기본 경로", "default"]
-        - key: 조치
-          desc: "고친 방법과 되돌린 사실을 적었는가"
-          any: ["복구", "추가", "삭제", "원복", "되돌", "다시", "설정"]

@@ -23,22 +23,22 @@
       <select name="module" onchange="this.form.submit()">
         <option value="">전체</option>
         {% for mid, m in modules.items() %}
-        <option value="{{ mid }}" {{ 'selected' if mid == module_filter }}>{{ mid | upper }}. {{ m.title }}</option>
+        <option value="{{ mid }}" {{ 'selected' if mid == module_filter }}>{{ mid | mno }}. {{ m.title }}</option>
         {% endfor %}
       </select>
     </label>
-    <span class="who-now">지금 보는 이력 — <b>{{ target }}</b>{% if module_filter %} · {{ module_filter | upper }}{% endif %}</span>
+    <span class="who-now">지금 보는 이력 — <b>{{ target }}</b>{% if module_filter %} · {{ module_filter | mno }}{% endif %}</span>
   </form>
 
   <section class="card">
     <h3>진도 <small>{{ target }}</small></h3>
     <table class="users">
-      <thead><tr><th>모듈</th><th>퀴즈</th><th>검사</th><th>최고 점수</th><th>시도</th><th>통과 시각</th></tr></thead>
+      <thead><tr><th>모듈</th><th>퀴즈</th><th>검증</th><th>최고 점수</th><th>시도</th><th>통과 시각</th></tr></thead>
       <tbody>
       {% for mid, m in modules.items() if not module_filter or mid == module_filter %}
         {% set p = progress.get(mid) %}
         <tr>
-          <td><b>{{ mid | upper }}</b> {{ m.title }}</td>
+          <td><b>{{ mid | mno }}</b> {{ m.title }}</td>
           <td>{% if p and p.quiz_passed %}<span class="badge ok">통과</span>{% else %}<span class="muted">-</span>{% endif %}</td>
           <td>{% if p and p.checks_passed %}<span class="badge ok">통과</span>{% else %}<span class="muted">-</span>{% endif %}</td>
           <td>{{ p.best_score if p else 0 }}%</td>
@@ -50,34 +50,6 @@
     </table>
   </section>
 
-  {% if not submissions %}
-  <section class="card">
-    <h3>서술 과제</h3>
-    <p class="muted">낸 서술 과제가 없습니다.{% if module_filter %} ({{ module_filter | upper }} 기준){% endif %}</p>
-  </section>
-  {% else %}
-  <section class="card">
-    <h3>서술 과제 <small>{{ submissions | length }}건</small></h3>
-    <table class="users">
-      <thead><tr><th>모듈</th><th>항목</th><th>상태</th><th>자동 사전검토</th><th>피드백</th><th>제출 시각</th></tr></thead>
-      <tbody>
-      {% for key, sub in submissions.items() %}
-        <tr>
-          <td><b>{{ sub.module_id | upper }}</b></td>
-          <td>{{ sub.item_id }}</td>
-          <td><span class="badge {{ {'auto_ok':'ok','approved':'ok','submitted':'warn','changes_requested':'off'}[sub.status] }}">
-            {{ {'auto_ok':'자동 통과','approved':'승인됨','submitted':'검토 대기','changes_requested':'재제출 요청'}[sub.status] }}</span></td>
-          <td class="muted">{% if sub.auto_total %}{{ sub.auto_hit }}/{{ sub.auto_total }}{% else %}-{% endif %}</td>
-          <td class="muted small">{{ sub.feedback or '-' }}{% if sub.reviewed_by %} <i>({{ sub.reviewed_by }})</i>{% endif %}</td>
-          <td class="muted">{{ sub.created_at }}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    <p class="note">가장 최근 제출본만 보입니다. 재제출하면 이전 것도 DB 에 남습니다.</p>
-  </section>
-  {% endif %}
-
   <section class="card">
     <h3>제출 이력 <small>{{ attempts | length }}건</small></h3>
     {% if not attempts %}<p class="muted">아직 제출한 기록이 없습니다.</p>{% endif %}
@@ -87,8 +59,8 @@
       {% for a in attempts %}
         <tr>
           <td class="muted">{{ a.created_at }}</td>
-          <td>{{ a.module_id | upper }}</td>
-          <td>{{ '퀴즈' if a.kind == 'quiz' else '검사' }}</td>
+          <td>{{ a.module_id | mno }}</td>
+          <td>{{ '퀴즈' if a.kind == 'quiz' else '검증' }}</td>
           <td>
             <span class="badge {{ 'ok' if a.passed else 'off' }}">
               {{ '통과' if a.passed else '미통과' }}</span>
