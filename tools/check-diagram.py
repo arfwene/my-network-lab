@@ -32,6 +32,12 @@ def hit(a, b, pad=1.0):
             and a[1] < b[3] - pad and b[1] < a[3] - pad)
 
 
+def inside(a, b):
+    def within(x, y):
+        return x[0] >= y[0] and x[1] >= y[1] and x[2] <= y[2] and x[3] <= y[3]
+    return within(a, b) or within(b, a)
+
+
 def crosses(p1, p2, b):
     """가로 · 세로 선분이 상자를 지나는가."""
     (x1, y1), (x2, y2) = p1, p2
@@ -150,7 +156,8 @@ def check_docs(err):
                       for b in s.boxes + s.glyphs]
                 for i in range(len(bx)):
                     for j in range(i + 1, len(bx)):
-                        if hit(bx[i], bx[j], pad=2):
+                        # 안에 통째로 든 것은 일부러 싼 것이다 (path 의 점, nest 의 안쪽 칸)
+                        if hit(bx[i], bx[j], pad=2) and not inside(bx[i], bx[j]):
                             err(where, "상자끼리 겹친다")
     return n
 

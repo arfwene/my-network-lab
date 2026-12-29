@@ -2,232 +2,215 @@
 
 # 부록 ① 한 장 치트시트
 
-> **인쇄해서 키보드 옆에 두세요.** 명령이 생각나지 않을 때 바로 찾을 수 있습니다.
-> 주소는 이 랩(lab {{ lab_id }})의 실제 값입니다 — `config/site.yml` 이 바뀌면 이 문서도 따라 바뀝니다.
+명령이 생각나지 않을 때 찾아보는 문서입니다. 인쇄해서 옆에 두면 편합니다.
+주소는 지금 쓰는 랩의 실제 값입니다.
 
 ---
 
-## 0. 순서 — 이것부터
+## 0. 확인하는 순서
 
-```
-① 범위를 규정한다      누가 / 어디서 / 언제부터 / 전부인가 일부인가 / 최근 변경
-                      ★ 되는 것을 하나 찾으면 그 경로 전체가 후보에서 사라진다
-② 링크               ip -br link          UP 인가, NO-CARRIER 는 없는가
-③ L3 도달            ping · traceroute    어디까지 가는가
-④ 포트·서비스         telnet · ss · curl   응답하는가
-⑤ 바꾸기 전           지금 상태를 저장하고 되돌리는 명령을 적는다
+```labdiagram
+kind: flow
+title: 통신이 안 될 때 확인하는 순서
+rows:
+  - [ { title: "① 누가, 어디서, 언제부터", lines: ["되는 것을 하나 찾습니다"] } ]
+  - [ { title: "② 링크가 UP 인가", lines: ["ip addr"] } ]
+  - [ { title: "③ 상대까지 가는가", lines: ["ping · traceroute"] } ]
+  - [ { title: "④ 서비스가 응답하는가", lines: ["curl · dig"] } ]
+  - [ { title: "⑤ 고치기 전에", lines: ["show running-config 를 저장합니다"] } ]
 ```
 
-**아래가 깨져 있으면 위는 볼 필요조차 없습니다.**
+앞 단계가 안 되면 뒤 단계도 안 됩니다. 순서대로 봅니다.
 
 ---
 
-## 1. 링크 · 물리 (M1)
+## 1. PC 와 서버에서 쓰는 명령 일곱 개
 
 | 무엇을 볼 때 | 명령 | 정상이면 |
 |---|---|---|
-| 링크 전체 | `ip -br link` | `UP`, `NO-CARRIER` 없음 |
-| 주소 전체 | `ip -br addr` | 설계 주소 + 올바른 프리픽스 |
-| 한 인터페이스 | `ip -d link show eth1` | `state UP`, MTU {{ 1500 }} |
-| 링크 올리기 | `sudo ip link set eth1 up` | — |
-| MTU 확인 | `cat /sys/class/net/eth1/mtu` | `1500` |
+| 인터페이스와 주소 | `ip addr` | `state UP`, 설계한 주소와 prefix |
+| 라우팅 테이블 | `ip route` | `default via {{ gw.vlan10 }}` |
+| ARP 표 | `ip neigh` | 상대 IP 옆에 올바른 MAC |
+| 상대까지 가는가 | `ping -c 3 {{ ip.web }}` | `3 received` |
+| 어디를 거쳐 가는가 | `traceroute -n {{ ip.web }}` | {{ gw.vlan10 }} → {{ p2p['r1-r2'].addresses.r2 }} → {{ p2p['r2-r4'].addresses.r4 }} → {{ ip.web }} |
+| 웹 서버 응답 | `curl -i http://{{ ip.web }}/health` | `200` |
+| 이름 → IP | `dig +short @{{ ip.dns }} web.{{ dns.zone }}` | `{{ ip.web }}` |
 
-```
-DOWN  <NO-CARRIER,...,UP>   → 내가 켰는데 상대가 없다. 케이블·상대 포트
-DOWN  <BROADCAST,MULTICAST> → 내가 꺼 놨다. ip link set up
-UP    <...,LOWER_UP,UP>     → 정상
-```
+IPv6 는 `ip -6 addr` · `ip -6 route` · `ip -6 neigh` · `ping -6` · `traceroute -6` 입니다.
 
-## 2. L2 · 스위칭 (M1 · M2)
+`ip addr` 의 꺾쇠 안을 보면 링크 상태를 알 수 있습니다.
 
-| 무엇을 볼 때 | 명령 (sw1 · sw2) | 정상이면 |
-|---|---|---|
-| 포트가 꽂혀 있는가 | `bridge link show` | 있어야 할 eth 가 다 보입니다 |
-| MAC 학습 | `bridge fdb show br br0` | 상대 MAC 이 올바른 포트에 |
-| 트렁크 VLAN | `bridge vlan show dev eth3` | {{ vlans[10].id }}·{{ vlans[20].id }} 태그, {{ vlans[999].id }} `PVID Untagged` |
-| 포트 붙이기 | `sudo ip link set eth2 master br0` | — |
-| ARP 캐시 | `ip neigh show` | 상대가 `REACHABLE` |
-| ARP 비우기 | `sudo ip neigh flush all` | — |
-
-> `ip neigh` 에 **항목이 있다고 정상이 아닙니다.** MAC **값**이 맞는지 봅니다.
-> `PERMANENT` 가 보이면 누군가 정적 ARP 를 박아 둔 것입니다.
-
-## 3. L3 · 라우팅 (M2 · M3 · M4)
-
-| 무엇을 볼 때 | 명령 | 정상이면 |
-|---|---|---|
-| 경로 표 | `ip route show` | `default via {{ gw.vlan10 }}` |
-| **이 목적지는 어디로?** | `ip route get {{ ip.web }}` | 예상한 `via` 와 `dev` |
-| 실제 경로 | `traceroute -n -w1 -q1 {{ ip.web }}` | {{ gw.vlan10 }} → {{ p2p['r1-r2'].addresses.r2 }} → {{ p2p['r2-r4'].addresses.r4 }} → {{ ip.web }} |
-| 포워딩 켜짐 | `cat /proc/sys/net/ipv4/ip_forward` | `1` (라우터) |
-
-**라우터 (FRR · vtysh)** — `sudo vtysh` 로 들어간 뒤 칩니다.
-
-```
-r1# show ip route                     전체
-r1# show ip route ospf                OSPF 로 배운 것만
-r1# show ip route static              정적만  <- m11 에서는 비어 있어야 정상
-r1# show ip ospf neighbor             인접 (r1·r4 는 2개가 정상)
-r1# show ip ospf interface eth2
-r1# show running-config
-```
-
-셸에서 한 줄로 끝내고 싶거나 파이프·리다이렉트가 필요하면 `-c` 를 씁니다.
-
-```bash
-sudo vtysh -c 'show ip route' | grep -c '^O'
-```
-
-```
-S>* 10.10.32.0/19 via ...    S=정적  >=선택됨  *=커널에 올라감
-O   10.10.40.0/24 ...        O=OSPF 로 배움
-                             ▶ '>' 가 없으면 테이블에 있어도 안 쓰인다
-```
-
-**OSPF 인접이 안 설 때 — 이 순서로**
-
-```
-① Area ID   ② 같은 서브넷/마스크   ③ MTU   ④ Hello/Dead 타이머   ⑤ 인증
-   ExStart / Exchange 에서 멈춰 있다  →  곧장 ③ MTU
-```
-
-## 4. IPv6 (M6)
-
-| 무엇을 볼 때 | 명령 | 정상이면 |
-|---|---|---|
-| 주소 | `ip -6 -br addr show eth1` | `{{ ip6.pc1 }}` + `fe80::…` |
-| **DAD 실패 확인** | `ip -6 addr show eth1` | `dadfailed` 가 **없어야** 합니다 |
-| 기본 경로 | `ip -6 route show default` | `via {{ gw6.vlan10 }}` |
-| 이웃 (ARP 대응) | `ip -6 neigh show` | `REACHABLE` |
-| 라우터 | `sudo vtysh` 로 들어가 `show ipv6 ospf6 neighbor` | 2개 |
-
-> `-br` 를 붙이면 `dadfailed` 가 **안 보입니다.** IPv6 주소가 있는데 통신이 안 되면
-> `-br` 를 빼고 다시 봐 주세요.
-
-## 5. 전송 · 포트 (M7)
-
-| 무엇을 볼 때 | 명령 | 정상이면 |
-|---|---|---|
-| 듣고 있는가 (서버) | `ss -ltnp` | 그 포트가 목록에 |
-| 세션 | `ss -tan state established` | 방금 연 연결이 보입니다 |
-| 포트 열림 확인 | `nc -vz {{ ip.web }} 80` | `succeeded` |
-| ephemeral 범위 | `cat /proc/sys/net/ipv4/ip_local_port_range` | `32768 60999` |
-
-**★★ 연결 실패 4종 감별 — 이 표 하나가 M7 전부입니다**
-
-| 증상 | 시간 | 캡처에서 SYN 에 대한 응답 | 원인 |
-|---|---|---|---|
-| `Network is unreachable` | 즉시 | **패킷이 나가지도 않습니다** | 경로 없음 |
-| 매달리다 타임아웃 | 10초+ | 아무것도 안 옵니다 | **DROP** |
-| `Connection refused` | 즉시 | `RST` | 포트 미개방 · REJECT |
-| 연결은 되는데 응답 없음 | 무한 | `SYN-ACK` 까지 정상, 그 뒤 침묵 | **서비스 행** |
-
-## 6. 서비스 (M9)
-
-| 무엇을 볼 때 | 명령 | 정상이면 |
-|---|---|---|
-| 이름 해석 (서버 지정) | `dig +short @{{ ip.dns }} web.{{ dns.zone }}` | `{{ ip.web }}` |
-| 이름 해석 (설정 경유) | `getent hosts web.{{ dns.zone }}` | `{{ ip.web }}` |
-| 클라이언트 설정 | `cat /etc/resolv.conf` | `nameserver {{ ip.dns }}` |
-| HTTP | `curl -sS -i http://{{ ip.web }}/health` | `200` + `X-Lab-Node: web` |
-| FTP (Passive) | `curl -sS ftp://{{ ip.ftp }}/hello.txt` | 파일 내용 |
-
-```
-이름 X · IP 로는 O   → DNS
-이름 O · IP 로도 X   → 경로 · 방화벽 · 서비스
-이름 O(값이 틀림)     → DNS 레코드 오류   ← 가장 놓치기 쉽다
-```
-
-## 7. 경계 · NAT · 방화벽 (M10)
-
-| 무엇을 볼 때 | 명령 (edge) | 정상이면 |
-|---|---|---|
-| 규칙 전체 | `sudo nft list ruleset` | snat · dnat · `ct state established` |
-| 세션 표 | `sudo conntrack -L` | 방금 나간 통신이 보입니다 |
-| 세션 비우기 | `sudo conntrack -F` | (전체가 지워집니다 — 주의) |
-
-```
-SNAT  나갈 때 출발지를 바꾼다   {{ lab_block }} → {{ public.nat_pool.snat_address }}
-DNAT  들어올 때 목적지를 바꾼다  공개 IP → 사설 IP
-      ▶ 리턴 트래픽을 여는 것은 ct state established,related accept 한 줄이다
-```
-
-## 8. 캡처 (M8)
-
-```bash
-sudo tcpdump -i eth1 -n -e 'not port 22'              # 기본형 (SSH 제외 필수)
-sudo tcpdump -i eth1 -n 'host {{ ip.web }} and tcp port 80'
-sudo tcpdump -i eth1 -n 'vlan and icmp'               # ★ 트렁크에서는 vlan 을 앞에
-sudo tcpdump -i eth1 -n 'tcp[tcpflags] & (tcp-syn|tcp-ack) == tcp-syn'   # SYN 만
-sudo tcpdump -i eth1 -w /tmp/a.pcap -C 10 -W 5        # 링 버퍼 (10MB × 5개)
-tcpdump -r /tmp/a.pcap -n | head                      # 읽기
-```
-
-| 옵션 | 뜻 |
+| 보이는 것 | 뜻 |
 |---|---|
-| `-n` / `-nn` | 이름 / 이름·포트 해석 안 함 |
-| `-e` | 이더넷 헤더까지 (MAC 확인) |
-| `-w` / `-r` | 파일로 저장 / 파일 읽기 |
-| `-s <n>` | 패킷마다 앞 n 바이트만 |
-| `-C` `-W` | 링 버퍼 크기 · 개수 |
+| `UP,LOWER_UP` | 정상입니다 |
+| `NO-CARRIER` 와 `UP` | 이쪽은 켰지만 상대 신호가 없습니다. 케이블과 상대 포트를 봅니다 |
+| `UP` 이 없음 | 이쪽 인터페이스가 꺼져 있습니다 |
 
-**어디에 걸 것인가**
+---
+
+## 2. 라우터에서 쓰는 명령
+
+`sudo vtysh` 로 들어간 뒤 칩니다. 따로 적은 것이 없으면 Cisco IOS 에서도 같습니다.
+
+| 무엇을 볼 때 | 명령 | 정상이면 |
+|---|---|---|
+| 라우팅 테이블 | `show ip route` | 가려는 대역에 `>` 가 붙은 줄 |
+| OSPF 로 배운 경로 | `show ip route ospf` | 다른 사이트의 대역 |
+| static route | `show ip route static` | m11 단계에서는 비어 있습니다 |
+| OSPF neighbor | `show ip ospf neighbor` | r1 · r4 는 `Full` 이 2개 |
+| OSPF 인터페이스 | `show ip ospf interface eth2` | area · cost · timer 값 |
+| IPv6 라우팅 테이블 | `show ipv6 route` | `O` 로 배운 IPv6 대역 |
+| OSPFv3 neighbor | `show ipv6 ospf6 neighbor` (IOS 는 `show ipv6 ospf neighbor`) | 2개 |
+| VRRP 상태 | `show vrrp` | 한쪽만 `Master` |
+| 전체 설정 | `show running-config` | — |
+
+#### 라우팅 테이블 읽기
 
 ```
-pc1 --- sw1 --- r1 === r2 === r4 --- sw2 --- web
- A               B           C              D
+S>* 10.10.32.0/19 via ...
+O   10.10.40.0/24 ...
+```
 
-출발지(A)부터 → 나가기는 하는가
-안 보이면 A 문제. 보이면 가운데(C)로 이등분
-한 장비에서도 양쪽을 본다 — 들어오는 if 에는 있는데 나가는 if 에 없으면 그 장비가 버린 것
+| 표시 | 뜻 |
+|---|---|
+| `S` · `O` · `C` | static · OSPF · connected (직접 연결) |
+| `>` | 선택된 경로입니다. 이 표시가 없으면 쓰이지 않습니다 |
+| `*` | 실제 전달에 쓰는 표(FIB)에 올라갔습니다 |
+
+IOS 에는 `>` 가 없습니다. `show ip route` 에 선택된 경로만 나옵니다.
+
+#### 자주 쓰는 설정
+
+| 하는 일 | 명령 |
+|---|---|
+| 설정 모드 | `configure terminal` |
+| static route | `ip route {{ zone['site-b'] }} {{ p2p['r1-r2'].addresses.r2 }}` |
+| 기본 경로 | `ip route 0.0.0.0/0 <다음 홉>` |
+| OSPF 켜기 | `router ospf` → `network <대역> area 0` |
+| cost 바꾸기 | `interface eth2` → `ip ospf cost 10` |
+| 저장 | `write memory` |
+
+IOS 와 다른 점은 [부록] → 벤더 CLI 매핑 에 있습니다.
+
+#### OSPF neighbor 가 되지 않을 때
+
+양쪽에서 이 다섯 가지가 같아야 합니다.
+
+1. area
+2. 서브넷과 마스크
+3. MTU. `ExStart` 나 `Exchange` 에서 멈췄으면 이것부터 봅니다
+4. Hello · Dead timer
+5. 인증
+
+---
+
+## 3. 연결이 안 될 때 (M7)
+
+| 보이는 것 | 걸린 시간 | 원인 |
+|---|---|---|
+| `Network is unreachable` | 바로 | 경로가 없습니다 |
+| `timed out` | 오래 | 방화벽이 버렸거나(DROP) 상대가 응답하지 않습니다 |
+| `Connection refused` | 바로 | 상대까지 갔지만 포트가 닫혀 있거나 방화벽이 거절했습니다(REJECT) |
+| 연결 후 응답 없음 | 오래 | 서버 프로그램이 멈췄습니다(hang) |
+
+포트는 `nc -vz {{ ip.web }} 80`, 서버가 연 포트는 `ss -ltn` 으로 봅니다.
+
+## 4. 이름이 안 될 때 (M9)
+
+| 이름으로 접속 | IP 로 접속 | 원인 |
+|---|---|---|
+| 안 됨 | 됨 | DNS |
+| 안 됨 | 안 됨 | 경로 · 방화벽 · 서비스 |
+| 엉뚱한 곳으로 감 | 됨 | DNS 레코드의 값이 틀렸습니다 |
+
+## 5. NAT 와 방화벽 (M10)
+
+```labdiagram
+kind: path
+nodes: [사내, edge, 인터넷]
+cases:
+  - title: "SNAT — 나갈 때 출발지를 바꿉니다"
+    hops:
+      - { from: 사내, to: edge, label: "{{ ip.pc1 }}" }
+      - { from: edge, to: 인터넷, label: "{{ public.nat_pool.snat_address }}" }
+  - title: "DNAT — 들어올 때 목적지를 바꿉니다"
+    hops:
+      - { from: 인터넷, to: edge, label: "공인 IP" }
+      - { from: edge, to: 사내, label: "사설 IP" }
+```
+
+돌아오는 패킷은 `ct state established,related accept` 규칙이 허용합니다.
+
+---
+
+## 6. 교재에 나오는 설정 명령
+
+외울 필요는 없습니다. 교재의 명령을 그대로 붙여 넣고, 뜻이 궁금할 때 찾아보세요.
+
+| 명령 | 하는 일 |
+|---|---|
+| `ip addr add … dev eth1` | 인터페이스에 IP 주소를 줍니다 |
+| `ip route add default via …` | default gateway 를 정합니다 |
+| `ip link set eth1 up` | 인터페이스를 켭니다 (`no shutdown`) |
+| `ip link add link eth1 name eth1.10 …` | VLAN 10 용 서브인터페이스를 만듭니다 (router-on-a-stick) |
+| `bridge fdb show br br0` | 스위치의 MAC 테이블을 봅니다 |
+| `bridge vlan add … pvid untagged` | access port 로 만들거나 native VLAN 을 정합니다 |
+| `bridge vlan add dev … vid 10` | trunk 에서 VLAN 10 을 허용합니다 |
+| `bridge vlan show` | 포트마다 어떤 VLAN 이 있는지 봅니다 |
+| `nft -f /etc/nftables.conf` | 방화벽 · NAT 규칙을 적용합니다 |
+| `nft list ruleset` | 방화벽 · NAT 규칙을 봅니다 |
+
+## 7. 캡처 (M8)
+
+```bash
+sudo tcpdump -i eth1 -n -e 'not port 22'              # 기본형 (SSH 제외)
+sudo tcpdump -i eth1 -n 'host {{ ip.web }} and tcp port 80'
+sudo tcpdump -i eth1 -n 'vlan and icmp'               # trunk 에서는 vlan 을 앞에
+```
+
+`-i` 는 인터페이스, `-n` 은 주소를 이름으로 바꾸지 않기, `-e` 는 MAC 주소까지 보기입니다.
+
+경로가 길면 가운데에서 캡처해 절반씩 좁혀 갑니다(Divide-and-Conquer).
+
+```labdiagram
+kind: flow
+title: pc1 에서 web 까지 어디서 끊겼는지 찾기
+rows:
+  - [ { shape: start, title: "pc1 에서는 요청이 보입니다" } ]
+  - [ { shape: decision, title: "r2 에서도 보이나" } ]
+  - [ { label: 예, title: "뒤쪽 절반", lines: ["r4 · sw2 · web"] },
+      { label: 아니오, title: "앞쪽 절반", lines: ["sw1 · r1"] } ]
 ```
 
 ---
 
-## 9. 이 랩의 주소
+## 8. 이 랩의 주소
 
 | 구역 | 대역 | 게이트웨이 | 비고 |
 |---|---|---|---|
 | VLAN{{ vlans[10].id }} `{{ vlans[10].name }}` | `{{ cidr.vlan10 }}` | `{{ gw.vlan10 }}` | pc1 `{{ ip.pc1 }}` |
 | VLAN{{ vlans[20].id }} `{{ vlans[20].name }}` | `{{ cidr.vlan20 }}` | `{{ gw.vlan20 }}` | pc2 `{{ ip.pc2 }}` |
 | VLAN{{ vlans[40].id }} `{{ vlans[40].name }}` | `{{ cidr.vlan40 }}` | `{{ gw.vlan40 }}` | web `{{ ip.web }}` · ftp `{{ ip.ftp }}` · dns `{{ ip.dns }}` |
-| Site-A 요약 | `{{ zone['site-a'] }}` | — | 광고 단위 |
-| Site-B 요약 | `{{ zone['site-b'] }}` | — | 광고 단위 |
+| Site-A 전체 | `{{ zone['site-a'] }}` | — | route summarization 단위 |
+| Site-B 전체 | `{{ zone['site-b'] }}` | — | route summarization 단위 |
 | 주 경로 r1↔r2 | `{{ p2p['r1-r2'].cidr }}` | — | cost {{ p2p['r1-r2'].ospf_cost }} |
 | 백업 r1↔r3 | `{{ p2p['r1-r3'].cidr }}` | — | cost {{ p2p['r1-r3'].ospf_cost }} |
 | 백업 게이트웨이 r5↔r2 | `{{ p2p['r5-r2'].cidr }}` | — | cost {{ p2p['r5-r2'].ospf_cost }} |
 | 백업 게이트웨이 r5↔r3 | `{{ p2p['r5-r3'].cidr }}` | — | cost {{ p2p['r5-r3'].ospf_cost }} |
 | 공인 회선 | `{{ public.transit.cidr }}` | — | edge `{{ public.transit.addresses.edge }}` · inet `{{ public.transit.addresses.inet }}` |
-| 관리망 (lab {{ lab_id }}) | `{{ mgmt_cidr }}` | — | **랩 설정과 무관하게 항상 통합니다** |
+| 관리망 | `{{ mgmt_cidr }}` | — | 랩 설정과 상관없이 항상 통합니다 |
 
-> **관리망으로 한 확인은 아무것도 검증하지 않습니다.** 서비스망(`eth1`)으로 확인해 주세요.
-
----
-
-## 10. 바꾸기 전 5초
-
-```bash
-sudo vtysh -c 'show running-config' > /tmp/before-$(date +%H%M%S).conf   # 라우터
-ip addr show > /tmp/addr-before.txt && ip route show > /tmp/route-before.txt
-sudo nft list ruleset > /tmp/nft-before.txt                              # 경계
-
-# 되돌린 뒤 확인 — "되돌렸다고 생각하는 것"과 "되돌아간 것"은 다르다
-sudo vtysh -c 'show running-config' | diff /tmp/before-XXXXXX.conf -
-```
-
-**한 번에 하나만 바꾸고, 바꾼 즉시 검증합니다.**
+> 주의 — 관리망 주소로 한 `ping` 은 확인이 되지 않습니다. 서비스망(`eth1` 이후)의 주소로 확인하세요.
 
 ---
 
-## 11. 자주 틀리는 것
+## 9. 자주 틀리는 것
 
-| 하는 실수 | 실제 |
+| 잘못 아는 것 | 실제 |
 |---|---|
-| 관리망으로 ping 해 보고 "정상" | 관리망은 항상 통합니다. 아무것도 검증되지 않았습니다 |
-| `ping` 되니 네트워크는 정상 | ICMP 와 TCP 는 정책이 다릅니다. `telnet <ip> <포트>` 까지 |
-| 트렁크에서 `tcpdump ... icmp` | 802.1Q 로 오프셋이 밀립니다. `vlan and icmp` |
-| `show ip route` 에 있으니 쓰입니다 | `>` 가 없으면 안 쓰입니다 |
-| 통신 되니 이중화도 정상 | 이중화는 **확인해야 존재합니다** (`show ip ospf neighbor`) |
-| 프로세스 살아 있으니 서비스 정상 | `SIGSTOP` 을 보라. 연결은 되고 응답만 없습니다 |
-| DNS 응답 왔으니 DNS 정상 | **값**이 틀릴 수 있습니다 |
-| `-br` 로 IPv6 주소 확인 | `dadfailed` 가 안 보입니다 |
+| `ping` 이 되면 서비스도 정상입니다 | `ping` 은 장비까지만 봅니다. `curl` 로 서비스까지 확인합니다 |
+| ARP 표에 있으면 정상입니다 | MAC 주소의 값이 맞는지 봅니다 |
+| 라우팅 테이블에 있으면 쓰입니다 | `>` 가 붙은 경로만 쓰입니다 |
+| 통신이 되면 이중화도 정상입니다 | 한쪽만 살아 있어도 통신은 됩니다. `show ip ospf neighbor` 와 `show vrrp` 로 확인합니다 |
+| DNS 응답이 오면 정상입니다 | 응답에 적힌 주소가 맞는지 봅니다 |
+| IPv6 주소가 있으면 쓸 수 있습니다 | `ip -6 addr` 에 `dadfailed` 가 있으면 주소가 중복된 것입니다 |

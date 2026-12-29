@@ -63,8 +63,6 @@ def tables(t):
 SHAPE_OK = {
     # 틀린 단정 자체가 시험하려는 오해인 것들. '항상' 을 빼면 문제가 사라진다.
     ("m04", "q3"), ("m04", "q4"), ("m07", "q10"),
-    # 정답이 긴 이유가 내용이 아니라 묻고 있는 대상(bpf 식) 자체인 것.
-    ("m08", "q6"),
     # 다섯 중 넷이 정답이라 '가장 긴 것' 요령이 통하지 않는다.
     ("m08", "q4"),
 }
@@ -296,6 +294,25 @@ def fenced_in_quote(mod_dir):
     return out
 
 
+#  강조 기호와 뜻풀이 번역어 (docs/STYLE.md 16). 부록과 퀴즈까지 함께 본다.
+BANNED = re.compile(
+    r"[★☆⭐✨※]|매달리|매달림|매달려|매달린|매달렸|두드려|두드리|창구|서비스 행|엔드투엔드|이등분|감별"
+    r"|절단 지점|플러딩|리턴 경로|비대칭 경로|단편화|수렴|인접이|인접을|인접은|인접 관계|포트를 듣|듣고 있")
+
+
+def banned(only=None):
+    """쓰지 않기로 한 말. [(파일, 줄번호, 말)] 을 돌려준다."""
+    out = []
+    for f in sorted([*(ROOT / "modules").glob("*/*.j2"), *(ROOT / "modules").glob("*/*.yml"),
+                     *(ROOT / "docs/appendix").glob("*.j2")]):
+        if only and not f.parent.name.startswith(only):
+            continue
+        for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            for w in BANNED.findall(line):
+                out.append((f"{f.parent.name}/{f.name}", i, w))
+    return out
+
+
 def main(only=None):
     files = sorted((ROOT / "modules").glob("*/README.md.j2"))
     if only:
@@ -379,7 +396,10 @@ def main(only=None):
     for name, n in over:
         print(f"{R}✘{N} {name} 의 퀴즈가 {n}문항이다 — {QUIZ_MAX}문항까지만 둔다 "
               f"(modules/{name}/assessment.yml)")
-    return 1 if (over or leaks or mds or sudos or ctxs) else 0
+    words = banned(only)
+    for name, ln, w in words:
+        print(f"{R}✘{N} {name}:{ln} 쓰지 않기로 한 표현 「{w}」 (docs/STYLE.md 16)")
+    return 1 if (over or leaks or mds or sudos or ctxs or words) else 0
 
 
 if __name__ == "__main__":

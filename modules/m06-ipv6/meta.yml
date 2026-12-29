@@ -3,10 +3,10 @@ title: "IPv6 — 주소가 넉넉하면 무엇이 달라지는가"
 stage: m6
 duration: "3시간"
 competencies: [C3, C4, C9]
-summary: "지금까지 만든 망을 IPv6 로 한 번 더 훑습니다. ARP 대신 NDP 를 캡처하고, 사설/공인 개념이 ULA/GUA 로 어떻게 대응되는지 확인합니다."
+summary: "지금까지 만든 네트워크에 IPv6 를 더해 dual-stack 으로 만듭니다. ARP, DHCP, 사설 IP 가 IPv6 에서 무엇으로 바뀌는지 배웁니다."
 objectives:
-  - "IPv6 주소를 축약·확장하고 주소 유형(Link-local / ULA / GUA / Multicast)을 구분할 수 있습니다 (C3)"
-  - "ARP·DHCP·브로드캐스트에 대응하는 NDP·SLAAC·멀티캐스트를 대조 설명할 수 있습니다 (C4)"
-  - "dual-stack 을 구성하고 IPv4 와 IPv6 가 **서로 다른 라우팅 테이블**을 갖는다는 것을 확인할 수 있습니다 (C4)"
-  - "ULA/GUA 를 사설/공인 IP 와 대조하고, IPv6 에 NAT 가 기본적으로 필요 없는 이유를 설명할 수 있습니다 (C9)"
-  - "IPv6 통신을 주소 · 이웃 · 경로 순서로 IPv4 와 따로 확인할 수 있습니다"
+  - "IPv6 주소를 축약·확장하고 주소 유형(link-local / ULA / GUA / multicast)을 구분할 수 있습니다 (C3)"
+  - "ARP·DHCP·브로드캐스트에 대응하는 NDP·SLAAC·multicast 를 비교해 설명할 수 있습니다 (C4)"
+  - "dual-stack 을 구성하고 IPv4 와 IPv6 가 서로 다른 라우팅 테이블을 쓴다는 것을 확인할 수 있습니다 (C4)"
+  - "ULA/GUA 를 사설/공인 IP 와 비교하고, IPv6 에 NAT 가 기본적으로 필요 없는 이유를 설명할 수 있습니다 (C9)"
+  - "IPv6 통신을 주소 · 기본 경로 · OSPFv3 순서로 IPv4 와 따로 확인할 수 있습니다"

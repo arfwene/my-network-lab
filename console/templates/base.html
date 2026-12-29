@@ -3,19 +3,58 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
   <title>{% block title %}{{ site_name }}{% endblock %}</title>
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="{{ asset('app.css') }}">
   {# 지난번에 고른 모드를 **그리기 전에** 박는다. 나중에 적용하면 화이트 화면이
      한 번 번쩍인 뒤 어두워진다. 고른 적이 없으면 아무것도 하지 않고, 그러면
      CSS 의 기본값인 화이트로 열린다. #}
   <script>
     try { var t = localStorage.getItem('theme');
-          if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; }
+          if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+          if (t === 'dark') document.querySelector('meta[name=theme-color]').content = '#0a0a0a'; }
     catch (e) {}
   </script>
 </head>
-<body>
+<body{% block bodyattr %}{% endblock %}>
+{# 휴대폰 브라우저가 「데스크톱 사이트」로 열면 PC 화면이 통째로 줄어 나온다. app.js 가 알아보고 연다. #}
+<div class="pcview" id="pcview" role="status" hidden>
+  <div><b>휴대폰용 화면이 따로 있습니다</b>
+    <p id="pcview-how">브라우저 오른쪽 위 ⋮ 메뉴에서 「데스크톱 사이트」 체크를 풀어 주세요.</p></div>
+  <button type="button" id="pcview-close">닫기</button>
+</div>
+{% if lab_view %}<div id="labbar" class="labbar" role="status" hidden></div>{% endif %}
 {% block body %}{% endblock %}
+{% if lab_view %}
+{# 터미널. 모든 화면의 맨 아래에 붙는다 (term.js). #}
+<section id="term" aria-label="터미널" hidden data-css="{{ asset('vendor/xterm.css') }}"
+         data-xterm="{{ asset('vendor/xterm.js') }}" data-fit="{{ asset('vendor/xterm-fit.js') }}">
+  <div class="ttygrip" title="끌어서 높이를 바꿉니다"></div>
+  <header>
+    <div class="ttabs" role="tablist"></div>
+    <select class="ttynew" aria-label="장비 열기"></select>
+    <span class="spacer"></span>
+    <div class="tsplit" role="group" aria-label="분할 화면">
+      <span>분할 화면</span>
+      <button type="button" data-n="1" title="한 칸" aria-label="한 칸"><svg viewBox="0 0 18 14" width="18" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1" y="1" width="16" height="12" rx="2"/></svg></button>
+      <button type="button" data-n="2" title="두 칸" aria-label="두 칸"><svg viewBox="0 0 18 14" width="18" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1" y="1" width="16" height="12" rx="2"/><path d="M9 1v12"/></svg></button>
+      <button type="button" data-n="4" title="네 칸" aria-label="네 칸"><svg viewBox="0 0 18 14" width="18" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1" y="1" width="16" height="12" rx="2"/><path d="M9 1v12M1 7h16"/></svg></button>
+    </div>
+    <button type="button" class="ttytab" title="터미널만 새 탭으로 옮깁니다">새 탭에서 보기</button>
+    <button type="button" class="ttymax">크게</button>
+    <button type="button" class="ttymin">접기</button>
+  </header>
+  <p class="ttymsg" role="alert" hidden></p>
+  <div class="ttys"><div class="ttyempty"><p></p><div class="ttypick"></div></div></div>
+  <div class="ttykeys" hidden>
+    <button type="button" data-k="esc">Esc</button><button type="button" data-k="tab">Tab</button>
+    <button type="button" data-k="cc">Ctrl+C</button><button type="button" data-k="up">↑</button>
+    <button type="button" data-k="down">↓</button><button type="button" data-k="left">←</button>
+    <button type="button" data-k="right">→</button>
+  </div>
+</section>
+<script type="application/json" id="labdata">{{ lab_view | tojson }}</script>
+{% endif %}
 
 {% if user %}
 {# Proxmox 상태 팝업 — 헤더 칩을 누르면 열린다. 모든 화면에서 같은 내용을 본다. #}
@@ -43,8 +82,10 @@
     <button class="btn lb-close" type="button">닫기</button>
   </div>
   <div class="lb-inner"></div></div>
-<script src="/static/health.js"></script>
+<script src="{{ asset('health.js') }}"></script>
+{% if lab_view %}<script src="{{ asset('lab.js') }}"></script>
+<script src="{{ asset('term.js') }}"></script>{% endif %}
 {% endif %}
-<script src="/static/app.js"></script>
+<script src="{{ asset('app.js') }}"></script>
 </body>
 </html>

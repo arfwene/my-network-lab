@@ -36,7 +36,8 @@ sys.path.insert(0, str(HERE.parent / "tools"))
 
 import labdesign as L          # noqa: E402
 import preflight              # noqa: E402  (tools/ — make doctor 와 같은 검사)
-import assess, auth, autokey, db, docs, jobs, passwords, pve, sshkeys, state, topology_svg  # noqa: E402
+import assess, auth, db, docs, jobs, passwords, pve, state, topology_svg  # noqa: E402
+import catalog, labs, term      # noqa: E402
 import topodrawio, diagramdrawio  # noqa: E402  (tools/ — topology_svg 가 경로를 먼저 넣는다)
 import setup_auto          # noqa: E402  (설치 절차 자동 진행기)
 
@@ -49,19 +50,17 @@ runner = jobs.Runner()
 
 @asynccontextmanager
 async def lifespan(_app):
-    """배경 작업을 띄운다 — 접속 키 자동 반영과 설치 자동 진행."""
-    # 점프 헬퍼를 쓸 수 있는지 묻는 방법을 autokey 에 꽂는다. 판단은 한 곳에만 둔다.
-    autokey.ready = _jump_apply_ready
-    setup_auto.ready_jump = _jump_apply_ready
+    """배경 작업을 띄운다."""
     setup_auto.ready_mgmt = _mgmt_apply_ready
-    tasks = [asyncio.create_task(autokey.worker(runner)),
-             # 설치 절차를 스스로 끝까지 진행한다 — 관리자가 누를 것을 없앤다.
-             asyncio.create_task(setup_auto.worker(runner))]
+    tasks = [asyncio.create_task(setup_auto.worker(runner)),   # 설치 절차를 스스로 끝까지 진행한다
+             asyncio.create_task(labs.watch(runner)),          # 시간이 다 된 랩을 지운다
+             asyncio.create_task(term.sweep())]
     try:
         yield
     finally:
         for t in tasks:
             t.cancel()
+        term.close_where()
 
 
 app = FastAPI(title="my-network-lab console", docs_url=None, redoc_url=None,
@@ -112,14 +111,18 @@ def _labtext(value):
 
 tpl.env.filters["labtext"] = _labtext
 # 모듈 id(m00)를 교재가 부르는 이름(M0)으로.
+# 화면 파일이 바뀌면 주소도 바뀌게 한다. 그래야 업데이트한 뒤 브라우저가 묵은 것을 쓰지 않는다.
+#   휴대폰에는 강력 새로고침(Ctrl+F5)이 없다.
+tpl.env.globals["asset"] = lambda f: f"/static/{f}?v={int((HERE / 'static' / f).stat().st_mtime)}"
+tpl.env.globals["art"] = catalog.art
 tpl.env.filters["mno"] = lambda s: re.sub(r"^m0*(?=\d)", "M", str(s or ""))
 
 
 # ------------------------------------------------------------------ 헬퍼
-def current_user(request):
+def current_user(request, touch=True):
     """세션에는 username 만 있다. 권한은 매 요청 DB 에서 다시 읽는다.
 
-    쿠키에 role/lab_id 를 넣어두면 계정을 막거나 랩 배정을 바꿔도
+    쿠키에 role 을 넣어두면 계정을 막거나 권한을 바꿔도
     이미 로그인한 세션에는 반영되지 않는다(권한 회수 불가).
     """
     sess = request.session.get("user") or {}
@@ -133,13 +136,14 @@ def current_user(request):
         request.session.clear()
         return u
     # 세션을 건드려야 쿠키가 다시 구워지고 유효기간이 밀린다.
-    if now - seen >= SESSION_TOUCH:
+    #   화면이 혼자 되묻는 요청(touch=False)은 사람이 쓰고 있다는 뜻이 아니다.
+    if touch and now - seen >= SESSION_TOUCH:
         request.session["user"] = {**sess, "seen": now}
     return u
 
 
 def require(request, cap=None, skip_setup=False):
-    """로그인 → 비밀번호 변경 → 접속 키 등록 → 최초 연결 설정 확인 → 권한 확인 순.
+    """로그인 → 비밀번호 변경 → 최초 연결 설정 확인 → 권한 확인 순.
 
     Proxmox 접속 정보 확인을 비밀번호 변경 바로 다음에 두는 이유:
     이 값이 틀리면 어떤 버튼도 동작하지 않는다. 교육생이 먼저 부딪히기 전에
@@ -150,47 +154,11 @@ def require(request, cap=None, skip_setup=False):
         return None, RedirectResponse("/login", status_code=303)
     if u.get("must_change_password"):
         return None, RedirectResponse("/password", status_code=303)
-    # "첫 로그인" 이 아니라 **끝났는가**로 판단한다. 비밀번호만 바꾸고 나갔다가
-    # 다시 들어오는 사람이 있고, 그 사람에게 절차가 끝난 척하면 안 된다.
-    #   · 랩이 만들어졌는가 — state 에 적어 둔 마지막 값 (진실은 Proxmox 이고,
-    #     마법사가 들어갈 때 다시 물어 이 값을 고친다. 요청마다 API 를 두드리지 않는다)
-    #   · 내 접속 키가 등록됐는가 — u 는 요청마다 DB 에서 다시 읽은 값이다
-    # 가둬 두지는 않는다. [나중에 하기] 로 넘어갈 수 있고, 그 표시는 세션에만 남아
-    # 다음 로그인 때 다시 묻는다.
-    if (not skip_setup and u.get("role") == "user"
-            and not request.session.get("onboard_later")
-            and _onboard_step(u) is not None):
-        return None, RedirectResponse("/onboard", status_code=303)
     if not skip_setup and auth.can(u, "user.manage") and not pve.confirmed():
         return None, RedirectResponse("/admin/settings?setup=1", status_code=303)
     if cap and not auth.can(u, cap):
         return None, HTMLResponse("권한이 없습니다.", status_code=403)
     return u, None
-
-
-def _onboard_step(user):
-    """이 사람에게 아직 남은 준비 단계. 없으면 None.
-
-    관문과 마법사가 **같은 함수**를 본다. 둘이 따로 판단하면 "관문은 보내는데
-    마법사는 할 일이 없다" 는 무한 되돌기가 생긴다.
-    """
-    if auth.can(user, "user.manage"):
-        return None                      # 관리자에게는 이 절차가 없다
-    lab_id = pick_lab(user)
-    if lab_id and state.provisioned(lab_id) is not True:
-        return 1                         # None(모름) 도 한 번 확인하러 보낸다
-    if not (user or {}).get("ssh_key"):
-        return 2
-    return None
-
-
-def pick_lab(user, requested=None):
-    labs = auth.allowed_labs(user)
-    if not labs:
-        return None
-    if requested is not None and int(requested) in labs:
-        return int(requested)
-    return labs[0]
 
 
 def _rev():
@@ -231,20 +199,11 @@ def admin_alerts(user):
     for step, why in (setup_auto.status().get("blocked") or {}).items():
         out.append({"level": "warn", "href": "/admin/setup",
                     "what": setup_auto.LABEL.get(step, step), "why": why})
-    for lab, why in setup_auto.acl_gap().items():
-        out.append({"level": "bad", "href": "/admin/setup",
-                    "what": f"lab{lab} 콘솔 계정 권한", "why": why})
-    stale = db.jump_stale_users()
-    if stale:
-        out.append({"level": "warn", "href": "/admin/setup", "what": "점프 계정",
-                    "why": f"교육생 {len(stale)}명의 키가 아직 반영되지 않았습니다 — "
-                           f"이 사람들은 ssh 첫 홉에서 막힙니다"})
-    gap = L.access_policy_gap()
-    if gap:
-        out.append({"level": "bad", "href": "/admin/setup", "what": "접속 허용 목록",
-                    "why": f"교육생이 {', '.join(gap)} 에 ssh 로 들어가지 못합니다 — 운영 서버에서 "
-                           f"./install.sh --no-apt 를 한 번 실행한 뒤 "
-                           f"[점프 계정 적용] 을 눌러 주세요"})
+    left = labs.leftovers()
+    if left:
+        out.append({"level": "warn", "href": "/admin", "what": "주인 없는 랩",
+                    "why": f"{', '.join(f'lab{n}' for n in left)} 이(가) 실습 자리를 차지하고 있습니다. "
+                           f"쓰지 않는다면 지워 주세요"})
     h = pve.last() or {}
     if h.get("level") == "error":
         out.append({"level": "bad", "href": "/admin/settings", "what": "Proxmox 연결",
@@ -254,7 +213,13 @@ def admin_alerts(user):
     return out
 
 
-def nav_ctx(user, here, lab_id=None):
+def my_lab(user):
+    """이 사람이 지금 쓰는 랩 번호. 실습을 시작하지 않았으면 None."""
+    le = db.lease_of(user["username"])
+    return le["lab_id"] if le else None
+
+
+def nav_ctx(user, here):
     """모든 화면이 같은 헤더를 그리는 데 필요한 것.
 
     전에는 템플릿마다 헤더를 손으로 썼고, 그래서 화면마다 링크가 달랐다.
@@ -264,59 +229,31 @@ def nav_ctx(user, here, lab_id=None):
     return {
         "nav": here,
         "nav_admin": is_admin,
-        "nav_labs": auth.allowed_labs(user),
-        "lab_id": lab_id,
+        "lab_view": labs.view(runner, user),
         "alerts": admin_alerts(user),
         "app_rev": APP_REV,
-        "has_ssh_key": bool((user or {}).get("ssh_key")),
         "health": pve.last(),
         "site_name": L.SITE["site"]["name"],
     }
 
 
-def progress_owner(user, lab_id):
-    """이 랩의 진도를 누구 것으로 보여 줄까.
-
-    `progress` 표는 **사람 기준**이고 랩을 구분하지 않는다. 교육생은 랩 하나만
-    쓰므로 문제가 없지만, 관리자는 랩을 옮겨 다니며 본다 — 그래서 예전에
-    자기가 통과시킨 모듈이 **아무 랩에서나 ✔ 로 따라다녔다.**
-
-    관리자에게 이 화면은 자기 성적표가 아니라 **그 랩의 현황**이다.
-    그래서 배정된 교육생의 진도를 보여 준다. 아무도 없으면 빈 진도다 —
-    주인이 없는 랩은 아무것도 통과하지 않은 것이 맞다.
-    자기 진도는 [내 제출 이력] 에서 본다.
-    """
-    if not auth.can(user, "lab.all"):
-        return user["username"]
-    return db.lab_owner(lab_id)
-
-
-def base_ctx(request, user, lab_id):
-    st = state.load(lab_id)
+def base_ctx(request, user):
     mods = docs.modules()
     is_admin = auth.can(user, "lab.all")
     unlocked = assess.unlocked_modules(user["username"], is_admin)
-    owner = progress_owner(user, lab_id)
-    reading = db.get_reading(owner)
+    reading = db.get_reading(user["username"])
     return {
-        **nav_ctx(user, "lab", lab_id),
-        "request": request, "user": user, "lab_id": lab_id,
-        "labs": auth.allowed_labs(user),
-        "modules": [{**m, "status": state.module_status(lab_id, m),
-                     "unlocked": unlocked.get(m["id"], False),
-                     "progress": assess.module_state(owner, m),
+        **nav_ctx(user, "lab"),
+        "request": request, "user": user,
+        "modules": [{**m, "unlocked": unlocked.get(m["id"], False),
+                     "progress": assess.module_state(user["username"], m),
                      "reading": reading.get(m["id"])}
                     for m in mods],
         "unlocked": unlocked,
         "is_admin": is_admin,
-        "progress_owner": owner,
-        "lab_state": st,
-        "busy": runner.busy(lab_id),
         "site_name": L.SITE["site"]["name"],
         "health": pve.last(),          # 마지막 점검 결과. 화면은 즉시 뜨고 JS 가 갱신한다
         "pve": pve.public(),
-        # 키를 안 넣으면 노드에 SSH 로 못 들어간다. 헤더에서 눈에 띄게 한다.
-        "has_ssh_key": bool((db.get_user(user["username"]) or {}).get("ssh_key")),
     }
 
 
@@ -381,381 +318,114 @@ async def password_change(request: Request, current: str = Form(""),
     return RedirectResponse("/", status_code=303)
 
 
-# ============================================================ SSH 접속 키
-#  교육생이 직접 등록한다. site.yml 에 두면 전 랩 전 노드에 박히고, 바꾸려면
-#  VM 을 다시 만들어야 한다. 여기 두면 **배정된 랩에만** 들어가고 즉시 반영된다.
-def _jump_account_exists(username):
-    """운영 서버에 이 교육생의 점프 계정이 있는가.
-
-    tools/gen-jumpaccess.py 가 만드는 계정이다. 관리자가 아직 안 돌렸으면 없다.
-    그 상태로 `ssh pc1` 을 하면 sshd 가 계정 열거를 막으려고 비밀번호를 묻는다 —
-    있지도 않은 비밀번호를. 무엇이 빠졌는지 여기서 먼저 말해 준다.
-    """
-    try:
-        import pwd                                     # noqa: PLC0415
-        pwd.getpwnam(username)
-        return True
-    except (KeyError, ImportError):
-        return False
-
-
-def _sshkey_ctx(request, user, errors=(), saved="", onboard=False, value=""):
-    lab_id = pick_lab(user)
-    raw = (db.get_user(user["username"]) or {}).get("ssh_key") or ""
-    node = L.TOPO["nodes"][0]["name"]
-    A = L.IPAM["access"]
-    return {**nav_ctx(user, "sshkey", lab_id),
-            # 거절당했을 때 붙여넣은 값을 그대로 되돌려 준다. 지워 버리면
-            # 어디가 잘못됐는지 보라고 해 놓고 볼 것을 없애는 셈이다.
-            "value": value,
-            "request": request, "user": user, "site_name": L.SITE["site"]["name"],
-            "health": pve.last(), "pve": pve.public(),
-            "lab_id": lab_id,
-            "lab_label": f"lab {lab_id}" if lab_id else "미배정",
-            "current": sshkeys.describe(raw) if raw else None,
-            # 저장은 밀리초까지 하지만(반영 여부 판정에 필요하다) 화면에는 초까지만.
-            "key_at": ((db.get_user(user["username"]) or {}).get("ssh_key_at") or "")[:19] or None,
-            "errors": list(errors), "saved": saved,
-            # 첫 로그인 안내 화면인가 (아직 키가 없어서 여기로 보내진 상태)
-            "onboard": bool(onboard),
-            # 자동 반영이 걸려 있는가 — 화면이 스스로 새로 고치며 기다린다
-            "auto_pending": autokey.pending(lab_id),
-            # "자동으로 반영한다" 고 말해 놓고 조용히 실패하는 것이 제일 나쁘다.
-            # 실패했으면 사유를 그대로 보여 주고, 손으로 거는 길을 알려 준다.
-            "auto_failed": autokey.failures(lab_id),
-            "busy": runner.busy(lab_id) if lab_id else True,
-            "jump_user": A["jump_host"]["user"], "jump_ip": A["jump_host"]["office_ip"],
-            "lab_user": A["lab_user"],
-            "example_node": node, "example_ip": L.mgmt_ip(lab_id or 1, node),
-            # Xshell 세션 zip 이 몇 개짜리인지 화면에 적는다
-            "node_count": len(L.TOPO["nodes"]),
-            # 교육생이 만들 키의 파일 이름. Xshell 이 파일 이름을 그대로
-            # 키 이름으로 쓰므로 여기서 정한 이름이 세션까지 이어진다.
-            "key_name": A.get("key_name") or "id_ed25519",
-            # 콘솔(화면) 접속용. SSH 는 키로만 받지만 콘솔은 키를 못 쓴다.
-            # 만들어져 있을 때만 보여준다 — 아직 배포 전이면 굳이 만들지 않는다.
-            "console_pw": db.lab_console_password(create=False),
-            # 점프 계정이 없으면 ssh 가 조용히 비밀번호를 묻는다(= 영원히 못 들어간다).
-            # 콘솔은 운영 서버에서 돌고 있으니 여기서 바로 확인해 알려준다.
-            "jump_ready": _jump_account_exists(user["username"]),
-            # 계정이 있는 것과 **지금 키가 거기 들어 있는 것**은 다르다.
-            "jump_stale": any(u["username"].lower() == user["username"].lower()
-                              for u in db.jump_stale_users()),
-            "pve_url": L.IPAM["access"]["proxmox"]["api_endpoint"],
-            "vm_name": L.vm_name(lab_id or 1, node),
-            # Proxmox 로그인 계정 — **자기 랩 것만**. 랩당 1계정이라 여기서 보여 줄 수 있고,
-            # 그래서 관리자가 사람마다 비밀번호를 전달할 일이 없다.
-            # create=False: 아직 만들지 않았으면 화면 여는 것만으로 만들지 않는다.
-            **dict(zip(("pve_user", "pve_pw"),
-                       db.lab_pve_account(lab_id, create=False) if lab_id else ("", "")))}
-
-
-# ------------------------------------------------------------------ 첫 로그인 마법사
-# 화면에 보여 줄 작업 이름. 무엇을 기다리는지 말해 주기 위한 것뿐이다.
-ACTION_LABEL = {"deploy": "랩 생성", "destroy": "랩 삭제", "reset": "이 모듈 적용",
-                "apply": "설정 적용", "verify": "연결 확인", "keys": "접속 키 반영",
-                "check": "검증"}
-
-
-def _running(lab_id):
-    """(job_id, action) — 그 랩에서 지금 도는 작업. 없으면 (None, None)."""
-    jid = runner.active.get(lab_id)
-    job = runner.jobs.get(jid) if jid else None
-    return (jid, job.action) if job else (None, None)
-
-
-def _deploy_job(lab_id):
-    jid, action = _running(lab_id)
-    return jid if action == "deploy" else None
-
-
-def _onboard_ctx(request, user, step, err=""):
-    lab_id = pick_lab(user)
-    have, total = (None, 0)
-    if lab_id:
-        # 마법사에 들어올 때만 Proxmox 에 직접 묻는다. 여기가 그 값을 고치는 자리다 —
-        # 관문은 이 결과를 적어 둔 것만 보고, 요청마다 API 를 두드리지 않는다.
-        have, total = pve.lab_vms(lab_id)
-        if have is not None and total:
-            state.set_provisioned(lab_id, have >= total)
-    return {
-        **nav_ctx(user, "onboard", lab_id),
-        "request": request, "user": user, "step": step, "err": err,
-        "lab_id": lab_id, "have": have, "total": total,
-        # 랩이 온전한가 · 아예 없는가 · 물어보지도 못했는가
-        "lab_ready": have is not None and total and have >= total,
-        "lab_unknown": have is None,
-        "busy": runner.busy(lab_id) if lab_id else True,
-        # **배포 작업일 때만** 붙잡는다. 예전에는 그 랩에서 도는 것이면 무엇이든
-        # 붙잡아서, [랩 삭제] 직후 이 화면이 삭제 작업을 지켜보며 0% 에 멈춰 있었다.
-        "active_job": _deploy_job(lab_id) if lab_id else None,
-        "has_key": bool((user or {}).get("ssh_key")),
-        # 키 파일 이름 — [접속 키] 화면과 같은 값을 써야 한다
-        "key_name": L.IPAM["access"].get("key_name") or "id_ed25519",
-    }
-
-
-@app.get("/onboard", response_class=HTMLResponse)
-async def onboard(request: Request, step: int = 0):
-    """첫 로그인 절차를 한 화면에서 끝낸다 — 랩 준비 → 접속 키 → 끝.
-
-    예전에는 교육생이 로그인한 뒤 무엇을 해야 하는지 화면이 말해 주지 않았고,
-    랩은 관리자가 따로 만들어 줘야 했다.
-    """
-    user = current_user(request)
-    if not user:
-        return RedirectResponse("/login", status_code=303)
-    if user.get("must_change_password"):
-        return RedirectResponse("/password", status_code=303)
-    if auth.can(user, "user.manage"):
-        return RedirectResponse("/", status_code=303)     # 관리자는 이 절차가 없다
-    # 어느 칸부터 보여 줄지는 **남은 일**이 정한다. 주소로 직접 고르면 그대로 따른다
-    # (다시 보고 싶을 수 있다). 아무것도 남지 않았으면 마지막 칸이다.
-    want = max(1, min(3, step)) if step else (_onboard_step(user) or 3)
-    ctx = await asyncio.to_thread(_onboard_ctx, request, user, want)
-    # Proxmox 에 물어보지도 못했다면, 여기서 붙잡아 두면 **영영 나갈 수 없다** —
-    # 관문은 '모른다' 를 보고 계속 이리로 되돌리고, 마법사는 계속 알아내지 못한다.
-    # 이 세션에서는 더 막지 않는다. 다음 로그인 때 다시 묻는다.
-    if ctx["lab_unknown"]:
-        request.session["onboard_later"] = True
-    return tpl.TemplateResponse(request, "onboard.html", ctx)
-
-
-@app.post("/onboard/deploy")
-async def onboard_deploy(request: Request):
-    """랩이 없으면 만든다. 화면이 열릴 때 자동으로 부른다.
-
-    GET 이 아니라 POST 다 — 화면을 새로 고치는 것만으로 VM 27개를 만들면 안 된다.
-    같은 랩의 두 번째 사람이 눌러도 Runner 의 랩 단위 잠금이 막고, 그 사람에게는
-    이미 도는 작업의 번호를 그대로 돌려준다. 그러면 둘이 같은 진행률을 본다.
-    """
-    user = current_user(request)
-    if not user:
-        return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
-    lab_id = pick_lab(user)
-    if not lab_id:
-        return JSONResponse({"error": "배정된 랩이 없습니다. 교육 담당자에게 문의해 주세요"},
-                            status_code=400)
-    jid, action = _running(lab_id)
-    if action == "deploy":
-        return JSONResponse({"job_id": jid, "joined": True})
-    if jid:
-        # 삭제나 설정 적용이 도는 중이다. 그것을 배포인 척 넘겨주면 화면이
-        # 엉뚱한 작업의 진행률을 그린다 — 기다리라고만 말하고 화면이 다시 묻는다.
-        return JSONResponse({"busy": True, "what": ACTION_LABEL.get(action, action)})
-    have, total = await asyncio.to_thread(pve.lab_vms, lab_id)
-    # VM 이 다 있다고 끝난 것이 아니다. 복제는 됐는데 설정에서 실패하면 —
-    # 실제로 VM.Config.CDROM 권한이 없어 전 노드가 그렇게 남았다 — 꺼진 채로
-    # 다 있다. 그걸 "준비됐다" 로 보면 교육생은 아무것도 안 도는 랩을 받는다.
-    # provisioned 는 **성공한 배포**에서만 True 가 된다.
-    #   None = 이 기능 이전에 만들어진 랩이다. 모르면 있는 것을 믿는다.
-    #   False = 배포가 실패했거나 지웠다. VM 이 다 있다면 앞엣것이다 — 이어서 끝낸다.
-    if have is not None and total and have >= total \
-            and await asyncio.to_thread(state.provisioned, lab_id) is not False:
-        await asyncio.to_thread(state.set_provisioned, lab_id, True)
-        return JSONResponse({"ready": True})
-    stage = state.load(lab_id).get("stage") or L.STAGES[0]
-    try:
-        job = await runner.submit(lab_id, "deploy", stage, user.get("username"),
-                                  on_done=lambda j: state.record(
-                                      j.lab_id, j.action, j.stage, j.status == "ok", j.id))
-        # state.record 가 성공한 deploy 에서 provisioned 를 True 로 적는다.
-    except (jobs.NotReady, RuntimeError, ValueError) as e:
-        return JSONResponse({"error": getattr(e, "message", None) or str(e)}, status_code=409)
-    return JSONResponse({"job_id": job.id})
-
-
-@app.get("/sshkey", response_class=HTMLResponse)
-async def sshkey_form(request: Request, onboard: int = 0, later: int = 0,
-                      applied: int = 0, changed: int = 0, removed: int = 0,
-                      applying: int = 0):
-    user = current_user(request)
-    if not user:
-        return RedirectResponse("/login", status_code=303)
-    if user.get("must_change_password"):
-        return RedirectResponse("/password", status_code=303)
-    if later:
-        # 지금은 키를 만들 수 없는 사람도 있다. 교재는 읽게 해 준다.
-        # 세션에만 남기므로 다음 로그인 때 다시 묻는다 — 잊고 넘어가지 않게.
-        request.session["onboard_later"] = True
-        return RedirectResponse("/", status_code=303)
-    msg = ""
-    if applied:
-        msg = ("등록했습니다. 점프 계정과 랩 노드에 자동으로 반영합니다 — 1~2분쯤 걸립니다. "
-               "이 화면은 스스로 새로 고쳐지니 기다리면 됩니다.")
-    elif changed:
-        msg = ("바꿨습니다. 점프 계정과 랩 노드에 자동으로 반영합니다 — "
-               "예전 키로는 곧 들어갈 수 없게 됩니다.")
-    elif removed:
-        msg = "키를 지웠습니다. 점프 계정과 랩 노드에서 자동으로 회수합니다."
-    elif applying:
-        msg = ("랩 노드에 키를 반영하고 있습니다 — 몇 초면 끝납니다. "
-               "진행 상황은 랩 화면의 실행 로그에 나옵니다.")
-    return tpl.TemplateResponse(request, "sshkey.html",
-                                _sshkey_ctx(request, user, saved=msg,
-                                            onboard=bool(onboard)))
-
-
-@app.post("/sshkey", response_class=HTMLResponse)
-async def sshkey_save(request: Request, key: str = Form(""), remove: str = Form(""),
-                      next: str = Form("")):
-    user = current_user(request)
-    if not user:
-        return RedirectResponse("/login", status_code=303)
-    if user.get("must_change_password"):
-        return RedirectResponse("/password", status_code=303)
-    if remove:
-        db.set_ssh_key(user["username"], "")
-        # 지운 것도 반영해야 한다 — 헬퍼가 그 계정의 접근을 회수한다.
-        autokey.request(pick_lab(user))
-        return RedirectResponse("/sshkey?removed=1", status_code=303)
-    try:
-        normalized = sshkeys.normalize(key)
-    except sshkeys.Invalid as e:
-        return tpl.TemplateResponse(request, "sshkey.html",
-                                    _sshkey_ctx(request, user, errors=[str(e)], value=key),
-                                    status_code=400)
-    # 처음 넣은 것인지 바꾼 것인지는 안내 문구만 가른다.
-    # **반영은 둘 다 자동으로 건다** — 바꿀 때만 손으로 눌러야 했더니,
-    # 누르는 것을 잊은 사람이 첫 홉에서 막히고 이유를 알지 못했다.
-    first = not (db.get_user(user["username"]) or {}).get("ssh_key")
-    db.set_ssh_key(user["username"], normalized)
-    autokey.request(pick_lab(user))
-    # 화면을 바로 그리지 않고 되돌린다(PRG). 자동 반영 중에는 이 화면이 스스로
-    # 새로 고쳐지는데, POST 응답을 새로 고치면 브라우저가 폼을 다시 보낸다.
-    # 마법사에서 왔으면 마법사의 다음 칸으로 돌아간다.
-    # 값은 우리가 만든 화면 안의 경로만 받는다 — 폼에 실려 오는 주소를 그대로
-    # 믿으면 로그인한 사람을 바깥 사이트로 튕겨 보낼 수 있다.
-    if next in ("/onboard?step=3",):
-        return RedirectResponse(next, status_code=303)
-    return RedirectResponse(f"/sshkey?{'applied' if first else 'changed'}=1", status_code=303)
-
-
-@app.get("/sshkey/config")
-async def sshkey_config(request: Request):
-    """이 교육생의 ~/.ssh/config 조각을 내려준다.
-
-    전에는 관리자가 `gen-ssh-config.py` 로 만들어 파일로 나눠 줘야 했다.
-    교재는 "배포받은 설정" 을 전제하는데 받을 방법이 없었다 —
-    교육생이 스스로 받아 가게 한다. 생성기는 CLI 와 같은 것을 쓴다.
-    """
-    user = current_user(request)
-    if not user:
-        return RedirectResponse("/login", status_code=303)
-    lab_id = pick_lab(user)
-    if not lab_id:
-        return HTMLResponse("배정된 랩이 없습니다.", status_code=403)
-    # 점프 계정 이름 = 콘솔 계정 이름 (tools/gen-jumpaccess.py 가 그렇게 만든다)
-    proc = await asyncio.to_thread(
-        subprocess.run,
-        [sys.executable, str(HERE.parent / "tools/gen-ssh-config.py"),
-         "--lab", str(lab_id), "--user", user["username"]],
-        capture_output=True, text=True)
-    if proc.returncode:
-        return HTMLResponse(f"설정을 만들지 못했다: {proc.stderr[:300]}", status_code=500)
-    return PlainTextResponse(
-        proc.stdout,
-        headers={"Content-Disposition":
-                 f'attachment; filename="ssh-config-lab{lab_id}"'})
-
-
-@app.get("/sshkey/xshell")
-async def sshkey_xshell(request: Request):
-    """이 교육생의 Xshell 세션 폴더를 zip 으로 내려준다.
-
-    `~/.ssh/config` 를 쓰지 않는 사람을 위한 두 번째 경로다. 받는 것은
-    **폴더 하나**라 Xshell 의 세션 폴더에 통째로 넣으면 끝난다.
-    생성기는 CLI(`make xshell`) 와 같은 것을 쓴다.
-    """
-    user = current_user(request)
-    if not user:
-        return RedirectResponse("/login", status_code=303)
-    lab_id = pick_lab(user)
-    if not lab_id:
-        return HTMLResponse("배정된 랩이 없습니다.", status_code=403)
-    proc = await asyncio.to_thread(
-        subprocess.run,
-        [sys.executable, str(HERE.parent / "tools/gen-xshell.py"),
-         "--lab", str(lab_id), "--user", user["username"], "--zip", "-"],
-        capture_output=True)
-    if proc.returncode:
-        return HTMLResponse(
-            f"세션을 만들지 못했다: {proc.stderr.decode(errors='replace')[:300]}",
-            status_code=500)
-    return Response(
-        proc.stdout, media_type="application/zip",
-        headers={"Content-Disposition":
-                 f'attachment; filename="my-network-lab-lab{lab_id}.zip"'})
-
-
-@app.post("/sshkey/apply")
-async def sshkey_apply(request: Request):
-    """접속 키만 랩 노드에 올린다 (common 역할의 keys 태그).
-
-    예전에는 site.yml 전체를 다시 돌렸다. 키 한 줄 넣자고 전 노드의 설정을 다시
-    올리느라 몇 분이 걸렸고, 교육생은 버튼이 먹통인 줄 알았다."""
-    user = current_user(request)
-    if not user:
-        return RedirectResponse("/login", status_code=303)
-    lab_id = pick_lab(user)
-    if not lab_id or lab_id not in auth.allowed_labs(user):
-        return RedirectResponse("/sshkey", status_code=303)
-    stage = state.load(lab_id).get("stage") or L.STAGES[0]
-    try:
-        await runner.submit(lab_id, "keys", stage, user.get("username"),
-                            on_done=lambda j: (
-                                state.record(j.lab_id, j.action, j.stage,
-                                             j.status == "ok", j.id),
-                                # 손으로 해결했으면 "자동 반영 실패" 안내도 걷는다
-                                j.status == "ok" and autokey.clear(lab_id=j.lab_id)))
-    except (jobs.NotReady, RuntimeError, ValueError) as e:
-        msg = getattr(e, "message", None) or str(e)
-        return tpl.TemplateResponse(request, "sshkey.html",
-                                    _sshkey_ctx(request, user, errors=[msg]), status_code=409)
-    # **이 화면에 남는다.** 예전에는 메인 화면으로 보냈는데, 이 화면은 누른 뒤에
-    # 할 일이 더 있는 자리다 — SSH 설정이나 Xshell 세션을 내려받아야 한다.
-    # 눌렀다고 딴 데로 보내면 그 자리를 다시 찾아와야 한다.
-    return RedirectResponse("/sshkey?applying=1", status_code=303)
-
-
 @app.get("/logout")
 async def logout(request: Request):
+    term.close_where(user=(request.session.get("user") or {}).get("username") or "")
     request.session.clear()
     return RedirectResponse("/login", status_code=303)
 
 
 # ------------------------------------------------------------------ 화면
-@app.get("/", response_class=HTMLResponse)
-async def index(request: Request, lab: int | None = None, m: str | None = None):
+def _course_view(c, ctx):
+    """코스 하나에 이 사람의 진도를 얹는다."""
+    by = {m["id"]: m for m in ctx["modules"]}
+    mods = [by[m] for m in c["modules"]]
+    done = {m["id"] for m in ctx["modules"] if m["progress"]["complete"]}
+    need = catalog.missing(c, done)
+    # 코스 하나가 통째로 남았으면 코스 이름으로, 아니면 모듈 이름으로 알려 준다.
+    names = []
+    for x in catalog.courses():
+        left = [m for m in x["modules"] if m in need]
+        if left:
+            names.append(f"「{x['title']}」" if len(left) == len(x["modules"])
+                         else " · ".join(f"「{by[m]['title']}」" for m in left))
+    nxt = next((m["id"] for m in mods if m["unlocked"] and not m["progress"]["complete"]), None)
+    return {**c, "mods": mods, "total": len(mods),
+            "done": sum(m["progress"]["complete"] for m in mods),
+            "open": any(m["unlocked"] for m in mods), "next": nxt,
+            "need_text": ", ".join(names)}
+
+
+def _resume(ctx):
+    """첫 화면의 「이어서 학습」. 마지막에 보던 모듈, 없으면 다음에 할 모듈."""
+    by = {m["id"]: m for m in ctx["modules"]}
+    left = [by[m] for c in catalog.courses() for m in c["modules"]
+            if by[m]["unlocked"] and not by[m]["progress"]["complete"]]
+    if not left:
+        return None
+    seen = db.get_reading(ctx["user"]["username"])
+    m = next((by[i] for i in seen if by.get(i) in left), left[0])
+    return {"module": m, "course": catalog.course_of(m["id"]), "reading": seen.get(m["id"]),
+            "fresh": not seen and not any(x["progress"]["complete"] for x in ctx["modules"])}
+
+
+def _home(request, view, **pick):
+    """첫 화면 · 카테고리 · 코스. (응답) 을 돌려준다."""
     user, redir = require(request)
     if redir:
         return redir
-    lab_id = pick_lab(user, lab)
-    if lab_id is None:
-        return HTMLResponse("배정된 랩이 없습니다. 교육 담당자에게 문의해 주세요.", status_code=403)
-    mods = docs.modules()
-    ctx = base_ctx(request, user, lab_id)
-    if m and ctx["unlocked"].get(m):
-        module = docs.get(m)
+    ctx = base_ctx(request, user)
+    ctx["view"] = view
+    if view == "home":
+        ctx["resume"] = _resume(ctx)
+        ctx["tracks"] = []
+        for t in catalog.tracks():
+            cs = [_course_view(c, ctx) for c in t["courses"]]
+            ctx["tracks"].append({**t, "total": sum(c["total"] for c in cs),
+                                  "done": sum(c["done"] for c in cs)})
+    elif view == "track":
+        t = catalog.track(pick["track"])
+        if not t:
+            return RedirectResponse("/", status_code=303)
+        ctx["track"] = {**t, "courses": [_course_view(c, ctx) for c in t["courses"]]}
+        ctx["page_name"] = t["title"]
     else:
-        # 마지막에 보던 모듈을 편다. 그 모듈을 이미 통과했거나 처음이면
-        # 열려 있는 모듈 중 마지막 = 지금 해야 할 모듈이다.
-        opened = [x for x in mods if ctx["unlocked"].get(x["id"])]
-        module = opened[-1] if opened else (mods[0] if mods else None)
-        last = next(iter(db.get_reading(user["username"])), None)
-        last = next((x for x in opened if x["id"] == last), None)
-        if last and (ctx["is_admin"]
-                     or not assess.module_state(user["username"], last)["complete"]):
-            module = last
+        c = catalog.course(pick["course"])
+        if not c or not c["modules"]:
+            return RedirectResponse("/", status_code=303)
+        ctx["course"] = _course_view(c, ctx)
+        ctx["page_name"] = c["title"]
+    return tpl.TemplateResponse(request, "home.html", ctx)
+
+
+@app.get("/", response_class=HTMLResponse)
+async def home(request: Request, m: str | None = None):
+    if m:                               # 모듈을 바로 가리키는 주소
+        return RedirectResponse("/learn?" + str(request.query_params), status_code=303)
+    return _home(request, "home")
+
+
+@app.get("/t/{track_id}", response_class=HTMLResponse)
+async def track_view(request: Request, track_id: str):
+    return _home(request, "track", track=track_id)
+
+
+@app.get("/c/{course_id}", response_class=HTMLResponse)
+async def course_view(request: Request, course_id: str):
+    return _home(request, "course", course=course_id)
+
+
+@app.get("/learn", response_class=HTMLResponse)
+async def index(request: Request, m: str | None = None):
+    user, redir = require(request)
+    if redir:
+        return redir
+    lab_id = my_lab(user)
+    ctx = base_ctx(request, user)
+    module = docs.get(m) if m and ctx["unlocked"].get(m) else None
+    if not module:
+        r = _resume(ctx)
+        if not r:
+            return RedirectResponse("/", status_code=303)
+        module = docs.get(r["module"]["id"])
     ctx["module"] = module
-    if module:
-        db.mark_tab_seen(user["username"], module["id"], "README")
-    ctx.update(_pages_ctx(module, lab_id, user) if module else {"module_html": ""})
-    ctx["topology_svg"] = topology_svg.render(module["stage"]) if module else ""
+    db.mark_tab_seen(user["username"], module["id"], "README")
+    ctx.update(_pages_ctx(module, lab_id, user))
+    ctx["topology_svg"] = topology_svg.render(module["stage"])
     ctx["kind"] = "README"
-    if module:
-        ctx.update(_assess_ctx(user, lab_id, module))
-        ctx.update(_tab_ctx(user, module))
+    ctx.update(_assess_ctx(user, lab_id, module))
+    ctx.update(_tab_ctx(user, module))
+    ctx["course"] = _course_view(ctx["course"], ctx)
     return tpl.TemplateResponse(request, "index.html", ctx)
 
 
@@ -763,9 +433,9 @@ def _module_html(module, lab_id, user, kind="README"):
     if kind == "answers":
         # 해설은 관리자만 본다(위에서 이미 걸렀다). 퀴즈 정답을 assessment.yml 에서
         # 그때 만든다 — 옮겨 적으면 문항을 고칠 때 한쪽만 고치게 된다.
-        text = assess.quiz_answers_md(module, lab_id)
+        text = assess.quiz_answers_md(module, lab_id or 1)
     else:
-        text = docs.render_markdown(module, lab_id, kind)
+        text = docs.render_markdown(module, lab_id or 1, kind)
         # 소요 시간과 단계는 화면 머리에 이미 있다.
         text = re.sub(r"^> \*\*소요 시간\*\*.*\n", "", text or "", count=1, flags=re.M)
     if not text:
@@ -800,12 +470,12 @@ async def save_page(request: Request, module_id: str, page: str = Form(...),
 
 
 @app.get("/m/{module_id}", response_class=HTMLResponse)
-async def module_view(request: Request, module_id: str, lab: int | None = None,
+async def module_view(request: Request, module_id: str,
                       kind: str = "README"):
     user, redir = require(request)
     if redir:
         return redir
-    lab_id = pick_lab(user, lab)
+    lab_id = my_lab(user)
     module = docs.get(module_id)
     if not module:
         return HTMLResponse("없는 모듈", status_code=404)
@@ -822,7 +492,7 @@ async def module_view(request: Request, module_id: str, lab: int | None = None,
             f'교재 → 퀴즈 → 검증 순서로 진행합니다.</div>',
             status_code=403)
     db.mark_tab_seen(user["username"], module_id, kind)
-    ctx = base_ctx(request, user, lab_id)
+    ctx = base_ctx(request, user)
     if not ctx["unlocked"].get(module_id, False):
         return HTMLResponse(
             '<div class="notice">앞 모듈을 통과해야 열립니다. '
@@ -847,19 +517,17 @@ def _tab_ctx(user, module):
 
 
 def _assess_ctx(user, lab_id, module):
-    mods = docs.modules()
-    ids = [m["id"] for m in mods]
-    i = ids.index(module["id"])
+    course = catalog.course_of(module["id"])
+    rest = course["modules"][course["modules"].index(module["id"]) + 1:]
     return {
-        "quiz": assess.quiz_for_client(module, lab_id) if assess.has_quiz(module) else None,
+        "course": course,
+        "quiz": assess.quiz_for_client(module, lab_id or 1) if assess.has_quiz(module) else None,
         "has_checks": assess.has_checks(module),
-        "check_items": assess.check_items(module, lab_id),
-        "mstate": assess.module_state(progress_owner(user, lab_id), module),
+        "check_items": assess.check_items(module, lab_id or 1),
+        "mstate": assess.module_state(user["username"], module),
         "last_quiz": db.latest_attempt(user["username"], module["id"], "quiz"),
         "last_checks": db.latest_attempt(user["username"], module["id"], "checks"),
-        "next_module": mods[i + 1] if i + 1 < len(mods) else None,
-        # 이 모듈을 하기에 랩이 모자란가 · 맞는가 · 앞서 있는가
-        "stage_gap": state.stage_gap(lab_id, module["stage"]),
+        "next_module": docs.get(rest[0]) if rest else None,      # 이 코스의 다음 모듈
     }
 
 
@@ -872,7 +540,7 @@ async def submit(request: Request, module_id: str):
     module = docs.get(module_id)
     if not module:
         return JSONResponse({"error": "없는 모듈"}, status_code=404)
-    lab_id = pick_lab(user, None)
+    lab_id = my_lab(user)
     form = await request.form()
     # 어느 단계에서 낸 것인가. 퀴즈는 개념 확인이라 랩을 건드리지 않는다 —
     # 랩 검사를 같이 돌리면 아직 설정도 안 한 랩에서 검사가 무조건 실패한다.
@@ -886,11 +554,17 @@ async def submit(request: Request, module_id: str):
         for k in form.keys():
             if k.startswith("q_"):
                 answers[k[2:]] = form.getlist(k)
-        quiz_res = assess.grade_quiz(module, lab_id, answers)
-    assess.sync_progress(user["username"], lab_id, module, quiz=quiz_res)
+        quiz_res = assess.grade_quiz(module, lab_id or 1, answers)
+    assess.sync_progress(user["username"], lab_id or 0, module, quiz=quiz_res)
 
     if phase == "quiz" or not assess.has_checks(module):
         return JSONResponse({"quiz": quiz_res, "job_id": None})
+
+    le = db.lease_of(user["username"])
+    if not le or le["status"] != "ready":
+        return JSONResponse({"quiz": quiz_res, "job_id": None,
+                             "error": "실습 환경이 준비된 뒤에 확인할 수 있습니다. 교재 탭에서 [실습 시작] 을 눌러 주세요"},
+                            status_code=409)
 
     def done(job):
         res = assess.read_checks_result(job.lab_id, job.module)
@@ -965,7 +639,7 @@ async def diagram_drawio(request: Request, module: str = "", n: int = 0):
     mod = docs.get(module)
     if not mod:
         return PlainTextResponse("없는 모듈입니다", status_code=404)
-    specs = docs.diagram_specs(mod, pick_lab(user, None) or 1)
+    specs = docs.diagram_specs(mod, my_lab(user) or 1)
     if not 0 <= n < len(specs):
         return PlainTextResponse("없는 구성도입니다", status_code=404)
     return PlainTextResponse(
@@ -993,36 +667,25 @@ async def topology_drawio(request: Request, stage: str = "m11"):
                  f'attachment; filename="lab-topology-{stage}.drawio"'})
 
 
-@app.get("/status", response_class=HTMLResponse)
-async def status(request: Request, lab: int | None = None):
-    user, redir = require(request)
-    if redir:
-        return redir
-    lab_id = pick_lab(user, lab)
-    return tpl.TemplateResponse(request, "_status.html", base_ctx(request, user, lab_id))
-
-
-def _job_done(j):
-    state.record(j.lab_id, j.action, j.stage, j.status == "ok", j.id)
-
-
 # ------------------------------------------------------------------ 실행
 @app.post("/action")
-async def action(request: Request, lab: int = Form(...), action: str = Form(...),
-                 stage: str = Form(...), module: str = Form("")):
+async def action(request: Request, action: str = Form(...)):
+    """내 랩에서 [연결 확인] 을 돌린다. 만들고 맞추고 지우는 일은 /lab/ 이 맡는다."""
     user = current_user(request)
     if not user:
         return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
     if user.get("must_change_password"):
         return JSONResponse({"error": "비밀번호를 먼저 변경해 주세요"}, status_code=403)
-    cap = auth.ACTION_CAP.get(action)
-    if not cap or not auth.can(user, cap):
+    if action != "verify":
         return JSONResponse({"error": f"'{action}' 권한이 없습니다"}, status_code=403)
-    if lab not in auth.allowed_labs(user):
-        return JSONResponse({"error": "이 랩에 대한 권한이 없습니다"}, status_code=403)
+    le = db.lease_of(user["username"])
+    if not le or le["status"] != "ready":
+        return JSONResponse({"error": "실습 환경이 준비된 뒤에 확인할 수 있습니다"}, status_code=409)
+    lab = le["lab_id"]
     try:
-        job = await runner.submit(lab, action, stage, user.get("username"),
-                                  on_done=_job_done, module=module or None)
+        job = await runner.submit(lab, "verify", state.load(lab).get("stage") or docs.get(le["module"])["stage"],
+                                  user["username"], on_done=lambda j: state.record(
+                                      j.lab_id, j.action, j.stage, j.status == "ok", j.id))
     except jobs.NotReady as e:
         return JSONResponse({"error": e.message, "health": e.health}, status_code=503)
     except RuntimeError as e:
@@ -1034,19 +697,16 @@ async def action(request: Request, lab: int = Form(...), action: str = Form(...)
 
 @app.get("/jobs/{job_id}")
 async def job_info(request: Request, job_id: str):
-    """작업 하나의 상태와 진행률. 온보딩 화면이 몇 초마다 물어본다.
-
-    로그 전체를 받는 스트림과 달리 아주 가볍다 — 진행 막대만 그리면 되는
-    화면이 수천 줄을 받을 이유가 없다.
+    """작업 하나의 상태와 진행률. 진행 막대만 그리면 되는 화면이 쓴다.
     """
     user = current_user(request)
     job = runner.jobs.get(job_id)
-    # 설치 작업(lab 0)은 배정된 랩이 아니다 — 아래 스트림과 **같은 기준**으로 연다.
+    # 설치 작업(lab 0)은 누구의 랩도 아니다 — 아래 스트림과 **같은 기준**으로 연다.
     # 전에는 여기만 빠져 있어서, 관리자가 로그는 볼 수 있는데 진행 상태는
     # 403 을 받았다. 두 경로가 다른 답을 하면 안 된다.
     allowed = bool(job) and (
         (job.lab_id == jobs.SETUP_LAB and auth.can(user, "user.manage"))
-        or job.lab_id in auth.allowed_labs(user))
+        or job.lab_id == my_lab(user))
     if not user or not allowed:
         return JSONResponse({"error": "권한 없음"}, status_code=403)
     return JSONResponse(job.as_dict())
@@ -1056,9 +716,9 @@ async def job_info(request: Request, job_id: str):
 async def job_stream(request: Request, job_id: str):
     user = current_user(request)
     job = runner.jobs.get(job_id)
-    # 설치 작업(lab 0)은 배정된 랩이 아니다 — 관리자에게만 연다.
+    # 설치 작업(lab 0)은 누구의 랩도 아니다 — 관리자에게만 연다.
     allowed = (job and job.lab_id == jobs.SETUP_LAB and auth.can(user, "user.manage")) \
-        or (job and job.lab_id in auth.allowed_labs(user))
+        or (job and job.lab_id == my_lab(user))
     if not user or not allowed:
         return JSONResponse({"error": "권한 없음"}, status_code=403)
 
@@ -1097,7 +757,136 @@ async def job_stream(request: Request, job_id: str):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+# ------------------------------------------------------------------ 실습 랩
+def _api_user(request, touch=True):
+    """(사용자, 거절 응답). 화면이 아니라 스크립트가 부르는 주소가 쓴다."""
+    u = current_user(request, touch)
+    if not u or u.get("must_change_password"):
+        return None, JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
+    return u, None
+
+
+@app.get("/lab/state")
+async def lab_state(request: Request):
+    user, no = _api_user(request, touch=False)
+    return no or JSONResponse(labs.view(runner, user))
+
+
+@app.post("/lab/{op}")
+async def lab_op(request: Request, op: str, module: str = Form("")):
+    user, no = _api_user(request)
+    if no:
+        return no
+    try:
+        if op == "start":
+            mod = docs.get(module)
+            if not mod or not assess.unlocked_modules(
+                    user["username"], auth.can(user, "lab.all")).get(module):
+                return JSONResponse({"error": "열려 있지 않은 모듈입니다"}, status_code=404)
+            await labs.start(runner, user, mod)
+        elif op == "extend":
+            labs.extend(user)
+        elif op == "end":
+            labs.end(user["username"])
+        else:
+            return JSONResponse({"error": "없는 작업입니다"}, status_code=404)
+    except labs.Busy as e:
+        return JSONResponse({"error": str(e)}, status_code=409)
+    return JSONResponse(labs.view(runner, user))
+
+
+@app.post("/admin/leases/{lab_id}/end")
+async def admin_lease_end(request: Request, lab_id: int):
+    user, redir = require(request, "user.manage")
+    if redir:
+        return redir
+    if lab_id in labs.leftovers():
+        labs.clear(lab_id)
+    else:
+        labs.end(lab_id=lab_id)
+    return RedirectResponse(f"/admin?msg=lab{lab_id} 을 지우고 있습니다", status_code=303)
+
+
+# ------------------------------------------------------------------ 브라우저 터미널
+@app.get("/term/list")
+async def term_list(request: Request):
+    user, no = _api_user(request, touch=False)
+    return no or JSONResponse([{"s": t.id, "node": t.node, "lab": t.lab_id, "free": not t.watch}
+                               for t in term.mine(user["username"]) if t.alive])
+
+
+@app.post("/term/open")
+async def term_open(request: Request, node: str = Form(...),
+                    cols: int = Form(80), rows: int = Form(24)):
+    user, no = _api_user(request)
+    if no:
+        return no
+    v = labs.view(runner, user)
+    if node not in v["nodes"]:
+        return JSONResponse({"error": "실습 환경이 준비되면 열 수 있습니다" if not v["nodes"]
+                             else f"지금 랩에는 {node} 장비가 없습니다"}, status_code=409)
+    try:
+        t = await term.open_(user["username"], v["lab"], node, cols, rows)
+    except term.Full as e:
+        return JSONResponse({"error": str(e)}, status_code=409)
+    return JSONResponse({"s": t.id, "node": node, "lab": v["lab"]})
+
+
+@app.get("/term/stream")
+async def term_stream(request: Request, s: str = ""):
+    user, no = _api_user(request, touch=False)
+    if no:
+        return no
+    at = term.parse_at(s)
+    # 끊겼다 다시 붙을 때는 브라우저가 마지막으로 받은 자리를 알려 준다.
+    at.update({k: v for k, v in term.parse_at(request.headers.get("last-event-id")).items() if k in at})
+    name = user["username"]
+
+    def allowed():
+        u = auth.load_user(name)
+        return bool(u) and all(t.lab_id == my_lab(u) for t in term.mine(name))
+    return StreamingResponse(term.stream(name, at, allowed), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/term/{sid}/{op}")
+async def term_send(request: Request, sid: str, op: str):
+    user, no = _api_user(request)
+    if no:
+        return no
+    t = term.get(user["username"], sid)
+    if not t or t.lab_id != my_lab(user):
+        return JSONResponse({"error": "닫힌 터미널입니다"}, status_code=404)
+    if op == "in":
+        try:
+            t.write(await request.body())
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=413)
+    elif op == "size":
+        f = await request.form()
+        try:
+            t.resize(f["cols"], f["rows"])
+        except (KeyError, ValueError):
+            return JSONResponse({"error": "잘못된 크기"}, status_code=400)
+    elif op == "close":
+        t.close()
+    return Response(status_code=204)
+
+
 # ------------------------------------------------------------------ 부록
+@app.get("/terminal", response_class=HTMLResponse)
+async def terminal(request: Request):
+    """터미널만 있는 화면. [새 탭에서 보기] 가 연다."""
+    user, redir = require(request)
+    if redir:
+        return redir
+    return tpl.TemplateResponse(request, "terminal.html", {
+        **nav_ctx(user, "terminal"),
+        "request": request, "user": user, "site_name": L.SITE["site"]["name"],
+        "health": pve.last(), "pve": pve.public(),
+    })
+
+
 @app.get("/labmap", response_class=HTMLResponse)
 async def labmap(request: Request):
     """랩 지도. 교재가 상시 참조하라고 하는 문서다."""
@@ -1105,20 +894,17 @@ async def labmap(request: Request):
     if redir:
         return redir
     # 설계 파일에서 그 자리에 만든다 — 관리자가 미리 돌려 둘 것이 없다.
-    # 배정된 랩 기준이라 옆 랩 주소가 섞이지 않는다.
-    lab_id = pick_lab(user) or 1
-    md = docs.lab_map(lab_id)
+    md = docs.lab_map(my_lab(user) or 1)
     return tpl.TemplateResponse(request, "labmap.html", {
-        **nav_ctx(user, "labmap", lab_id),
+        **nav_ctx(user, "labmap"),
         "request": request, "user": user, "site_name": L.SITE["site"]["name"],
         "health": pve.last(), "pve": pve.public(),
-        "lab_id": lab_id,
         "doc_html": Markup(docs.to_html(md)),
     })
 
 
 @app.get("/appendix", response_class=HTMLResponse)
-async def appendix(request: Request, doc: str = "", lab: int | None = None):
+async def appendix(request: Request, doc: str = ""):
     """치트시트 · 플로우차트 · 용어집 · 벤더 CLI 매핑.
 
     모듈과 달리 **게이팅이 없다.** 부록은 곁에 두고 보는 것이다.
@@ -1126,16 +912,15 @@ async def appendix(request: Request, doc: str = "", lab: int | None = None):
     user, redir = require(request)
     if redir:
         return redir
-    lab_id = pick_lab(user, lab)
     docs_all = docs.appendix()
     if not docs_all:
         return HTMLResponse("부록이 아직 없습니다. <code>make appendix</code> 를 먼저 실행해 주세요.",
                             status_code=404)
     cur = docs.appendix_get(doc) or docs_all[0]
-    text = docs.render_appendix(cur["id"], lab_id)
+    text = docs.render_appendix(cur["id"], my_lab(user) or 1)
     return tpl.TemplateResponse(request, "appendix.html", {
-        **nav_ctx(user, "appendix", lab_id),
-        "request": request, "user": user, "lab_id": lab_id,
+        **nav_ctx(user, "appendix"),
+        "request": request, "user": user,
         "docs": docs_all, "doc": cur,
         "doc_html": docs.to_html(text) if text else "<p>문서를 찾을 수 없습니다.</p>",
         "health": pve.last(), "site_name": L.SITE["site"]["name"],
@@ -1162,49 +947,27 @@ def _setup_buttons(auto):
 
 
 #  콘솔이 **스스로** 하는 일에는 버튼을 두지 않는다 (console/setup_auto.py).
-#  버튼은 누군가 이 화면을 열어 봐야 눌린다 — 교육생이 키를 등록해도, 랩을 늘려도,
-#  그 사실을 아는 사람이 화면에 올 때까지 아무 일도 일어나지 않았다.
 #  여기 남는 것은 **자동으로 못 하는 것**뿐이다.
 #    · 문서 생성  — 언제 뽑을지는 관리자가 정한다 (교재를 인쇄해 나눠 줄 때)
 #    · 막힌 단계  — 아래 _setup_buttons 가 사유와 함께 그때만 끼워 넣는다
 SETUP_BUTTONS = [
     {"action": "setup-docs", "label": "문서 생성",
-     "what": "교재·부록·랩 지도·접속 안내를 dist/ 에 파일로 뽑습니다. "
+     "what": "교재·부록·랩 지도를 dist/ 에 파일로 뽑습니다. "
              "웹 화면은 이것 없이도 나옵니다 — 인쇄·배포용입니다.",
      "need": ""},
 ]
 
 #  막힌 단계에 끼워 넣을 버튼. 사유는 setup_auto 가 준다.
 BLOCKED_BUTTON = {
-    "access": {"action": "setup-access", "label": "교육생 접속 파일 만들기",
-               "what": "Proxmox 콘솔 계정 스크립트를 dist/ 에 다시 만듭니다."},
     "mgmt-bridge": {"action": "setup-mgmt", "label": "관리망 브리지 만들기",
                     "what": "Proxmox 에 VLAN 브리지 1개를 만듭니다. 전 랩 공용이라 최초 1회면 됩니다."},
     "mgmt-net": {"action": "setup-mgmt-net", "label": "이 서버를 관리망에 연결",
                  "what": "관리망 트렁크 NIC 을 붙이고 랩별 VLAN 주소를 올립니다."},
-    "jump": {"action": "setup-jump-apply", "label": "점프 계정 적용",
-             "what": "콘솔에 등록된 교육생 키로 운영 서버의 점프 계정을 만들고 "
-                     "sshd 제한을 갱신합니다."},
 }
 
 
 _HELPER_READY = {}
 _HELPER_READY_TTL = 60.0
-
-
-def _jump_apply_ready(force=False):
-    """콘솔이 점프 계정을 직접 적용할 수 있는가.
-
-    **실제로 한 번 실행해 본다.** 예전에는 `sudo -n -l HELPER` 로 물었는데,
-    그건 "권한 목록을 보여 달라" 는 요청이라 sudo 의 verifypw 기본값(all) 아래에서는
-    비밀번호를 요구한다 — 규칙이 NOPASSWD 로 제대로 걸려 있어도, 그 계정에
-    비밀번호가 필요한 다른 sudo 규칙이 하나라도 있으면(예: sudo 그룹) 실패한다.
-    그래서 install.sh 는 "설치됐다" 고 하는데 콘솔은 버튼을 영영 안 보여 줬다.
-
-    --probe 는 헬퍼가 아무것도 읽지 않고 바로 끝내는 길이다. 화면을 그릴 때마다
-    부르므로 결과를 잠깐 들고 있는다.
-    """
-    return _helper_ready(jobs.JUMP_HELPER, force)
 
 
 def _mgmt_apply_ready(force=False):
@@ -1229,7 +992,7 @@ def _helper_ready(helper, force=False):
     return val
 
 
-def _setup_manual(jump_ready=False, mgmt_ready=False):
+def _setup_manual(mgmt_ready=False):
     """콘솔이 대신 할 수 없는 절차. 왜 못 하는지까지 같이 적는다."""
     root = str(L.ROOT)
     node = L.SITE["access"]["proxmox"].get("node_name", "<노드>")
@@ -1249,25 +1012,6 @@ def _setup_manual(jump_ready=False, mgmt_ready=False):
                      "아래 한 줄을 한 번 실행해 두면 이 일도 콘솔이 스스로 합니다 — "
                      f"cd {root} && ./install.sh --no-apt"),
              "cmd": f"cd {root} && make mgmt-net"}]),
-        *([] if jump_ready else [
-            {"title": "점프 계정 적용",
-             "where": "이 운영 서버, sudo",
-             "why": ("OS 계정과 sshd 설정을 건드립니다. 교육생이 늘 때마다 필요합니다. "
-                     "아래 한 줄을 한 번 실행해 두면 이 일도 콘솔이 스스로 합니다 — "
-                     f"cd {root} && ./install.sh --no-apt"),
-             "cmd": (f"cd {root} && sudo ./dist/jump-access.sh\n"
-                     "sudo cp dist/jump-access.conf /etc/ssh/sshd_config.d/60-lab-jump.conf\n"
-                     "sudo sshd -t && sudo systemctl reload ssh")}]),
-        {"title": "Proxmox 콘솔 계정 적용",
-         "where": f"Proxmox 호스트({node}) 에서 root",
-         "why": ("pveum 은 Proxmox 호스트에만 있습니다 — 콘솔은 그 호스트에 셸이 없습니다. "
-                 "스크립트는 이미 dist/console-access.sh 에 만들어져 있습니다(랩 수만큼). "
-                 "옮겨서 한 번 실행하면 끝입니다. 권한을 랩 풀에 걸어 두므로 "
-                 "교육생이 늘어도, 랩을 지웠다 다시 만들어도 그대로 남습니다 — "
-                 "랩 수를 늘릴 때만 다시 실행합니다. "
-                 "비밀번호는 교육생이 [접속 키] 화면에서 직접 봅니다."),
-         "cmd": (f"scp {root}/dist/console-access.sh root@{node}:/tmp/\n"
-                 f"ssh root@{node} /tmp/console-access.sh")},
     ]
 
 
@@ -1284,7 +1028,6 @@ async def admin_setup(request: Request, lab: int = 1, fresh: int = 0):
     # 화면을 열 때마다 값이 달라지지 않는데, 그걸 매번 재느라 이 화면이 18초 걸렸다.
     # [다시 검사] 는 ?fresh=1 로 온다.
     checks = await asyncio.to_thread(preflight.collect, lab, False, bool(fresh))
-    jump_ready = await asyncio.to_thread(_jump_apply_ready, bool(fresh))
     mgmt_ready = await asyncio.to_thread(_mgmt_apply_ready, bool(fresh))
     auto = setup_auto.status()
     n = {"ok": 0, "warn": 0, "error": 0, "skip": 0}
@@ -1297,8 +1040,7 @@ async def admin_setup(request: Request, lab: int = 1, fresh: int = 0):
         "health": pve.last(),
         "checks": checks, "counts": n, "lab": lab,
         "buttons": _setup_buttons(auto), "auto": auto,
-        "jump_stale": db.jump_stale_users(),
-        "manual": _setup_manual(jump_ready, mgmt_ready), "jump_ready": jump_ready,
+        "manual": _setup_manual(mgmt_ready), "mgmt_ready": mgmt_ready,
         "busy": runner.busy(jobs.SETUP_LAB),
     })
 
@@ -1310,18 +1052,9 @@ async def admin_setup_run(request: Request, action: str):
         return JSONResponse({"error": "권한이 없습니다"}, status_code=403)
     if action not in jobs.SETUP_ACTIONS:
         return JSONResponse({"error": f"모르는 작업: {action}"}, status_code=400)
-    # 성공했을 때만 시각을 남긴다. 실패한 실행을 "반영했다" 로 기록하면
-    # 그 뒤로 아무도 밀린 키를 눈치채지 못한다.
-    # 시각은 **시작 시각**을 쓴다 — 헬퍼는 시작할 때의 DB 를 읽으므로,
-    # 도는 동안 들어온 키는 아직 반영되지 않았다.
-    done = None
-    if action == "setup-jump-apply":
-        started = await asyncio.to_thread(db.now_utc)
-        done = lambda j: j.status == "ok" and (db.mark_jump_applied(started),   # noqa: E731
-                                               autokey.clear(jump=True))
     try:
         job = await runner.submit(jobs.SETUP_LAB, action, "m11",
-                                  user.get("username"), on_done=done)
+                                  user.get("username"))
     except jobs.NotReady as e:
         return JSONResponse({"error": e.message, "health": e.health}, status_code=503)
     except RuntimeError as e:
@@ -1371,13 +1104,15 @@ async def admin_page(request: Request, msg: str = "", err: str = "", once: str =
     user, redir = require(request, "user.manage")
     if redir:
         return redir
-    lo, _ = L.SITE["labs"]["id_range"]
     return tpl.TemplateResponse(request, "admin.html", {
         **nav_ctx(user, "users"),
         "user": user, "users": db.list_users(), "msg": msg, "err": err,
         "secret": once_take(once),
         "health": pve.last(),
-        "labs": list(range(lo, L.SITE["labs"]["default_count"] + 1)),
+        "slots": len(labs.slots()), "leftovers": labs.leftovers(),
+        "console_user": L.IPAM["access"]["lab_user"], "console_pw": db.lab_console_password(create=False),
+        "leases": [{**x, "left": max(0, round((x["expires_at"] - time.time()) / 60))} for x in db.leases()],
+        "hours": labs.HOURS,
         "policy": passwords.policy_text(),
         "role_label": auth.ROLE_LABEL,
         "site_name": L.SITE["site"]["name"],
@@ -1386,7 +1121,7 @@ async def admin_page(request: Request, msg: str = "", err: str = "", once: str =
 
 @app.post("/admin/users")
 async def admin_create(request: Request, username: str = Form(...), name: str = Form(""),
-                       role: str = Form("user"), lab_id: str = Form(""),
+                       role: str = Form("user"),
                        password: str = Form("")):
     user, redir = require(request, "user.manage")
     if redir:
@@ -1399,21 +1134,18 @@ async def admin_create(request: Request, username: str = Form(...), name: str = 
         return RedirectResponse(f"/admin?err=이미 있는 계정: {username}", status_code=303)
     if role not in ("admin", "user"):
         return RedirectResponse("/admin?err=알 수 없는 계정 종류", status_code=303)
-    lab = int(lab_id) if lab_id else None
-    if role == "user" and lab is None:
-        return RedirectResponse("/admin?err=사용자 계정은 랩을 배정해야 합니다", status_code=303)
     pw = password or passwords.generate()
     errs = passwords.validate(pw, username)
     if errs:
         return RedirectResponse("/admin?err=" + " / ".join(errs), status_code=303)
-    db.add_user(username, auth.hash_password(pw), role=role, lab_id=lab,
+    db.add_user(username, auth.hash_password(pw), role=role,
                 name=name or username, must_change=True)
     tok = once_put({"username": username, "password": pw, "what": "생성됨"})
     return RedirectResponse(f"/admin?once={tok}", status_code=303)
 
 
 @app.post("/admin/users/{target}/{op}")
-async def admin_op(request: Request, target: str, op: str, lab_id: str = Form("")):
+async def admin_op(request: Request, target: str, op: str):
     user, redir = require(request, "user.manage")
     if redir:
         return redir
@@ -1429,11 +1161,14 @@ async def admin_op(request: Request, target: str, op: str, lab_id: str = Form(""
 
     if op == "disable":
         db.set_disabled(target, True)
+        term.close_where(user=target)
         m = f"{target} 차단됨 (진행 중인 세션도 즉시 막힙니다)"
     elif op == "enable":
         db.set_disabled(target, False)
         m = f"{target} 차단 해제"
     elif op == "delete":
+        labs.end(target)
+        term.close_where(user=target)
         db.delete_user(target)
         m = f"{target} 삭제됨"
     elif op == "reset":
@@ -1445,20 +1180,8 @@ async def admin_op(request: Request, target: str, op: str, lab_id: str = Form(""
     elif op == "unlock":
         db.clear_failures(target)
         m = f"{target} 로그인 잠금 해제"
-    elif op == "lab":
-        if t["role"] != "user":
-            return RedirectResponse("/admin?err=관리자에게는 랩을 배정하지 않습니다", status_code=303)
-        db.set_lab(target, int(lab_id))
-        m = f"{target} → lab{lab_id} 재배정 (즉시 반영)"
     else:
         return RedirectResponse("/admin?err=알 수 없는 작업", status_code=303)
-    # 차단·삭제·랩 이동은 **접근 권한이 바뀐 것**이다. 헬퍼가 없어진 사람의
-    # 점프 계정을 회수하고 남은 사람의 키를 다시 쓴다. 안 걸면 차단된 계정이
-    # 콘솔에서만 막히고 ssh 로는 그대로 들어온다.
-    if op in ("disable", "enable", "delete", "lab"):
-        autokey.request(t.get("lab_id"))
-        if op == "lab" and lab_id:
-            autokey.request(int(lab_id))
     return RedirectResponse(f"/admin?msg={m}", status_code=303)
 
 

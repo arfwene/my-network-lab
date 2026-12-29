@@ -53,7 +53,6 @@ def tf_cmd(sub, *extra):
         cmd.append(f"-parallelism={TF_PARALLELISM}")
     return cmd
 ANSIBLE = L.ROOT / "infra/ansible"
-JUMP_HELPER = "/usr/local/sbin/lab-access-apply"
 MGMT_HELPER = "/usr/local/sbin/lab-mgmt-apply"
 
 
@@ -62,14 +61,13 @@ def tf_env(lab_id):
 # 설치·준비 작업. 랩이 아니라 **환경**을 만드는 것이라 lab_id 0 (가상의 랩)에서 돈다.
 #   전에는 이것들이 전부 `make ...` 였다. 관리자가 서버에 SSH 로 들어가
 #   저장소 경로를 찾아 명령을 외워야 한다는 뜻이었고, 그게 배포를 어렵게 만든 주범이다.
-SETUP_ACTIONS = {"setup-mgmt", "setup-mgmt-net", "setup-docs", "setup-access",
-                 "setup-jump-apply"}
+SETUP_ACTIONS = {"setup-mgmt", "setup-mgmt-net", "setup-docs"}
 SETUP_LAB = 0
-ACTIONS = {"deploy", "destroy", "apply", "keys", "verify", "reset",
+ACTIONS = {"deploy", "destroy", "apply", "verify", "reset",
            "check"} | SETUP_ACTIONS
 # 문서·계정 파일 생성은 Proxmox 와 무관하다. 여기에 관문을 두면
 # "Proxmox 가 아직 안 되니 안내 문서도 못 만든다" 는 막다른 길이 생긴다.
-NO_PVE = {"setup-docs", "setup-access", "setup-jump-apply"}
+NO_PVE = {"setup-docs"}
 
 # Terraform 은 Proxmox API 를 직접 부른다 — 실패하면 상태 파일만 어긋난다.
 # 나머지도 결국 그 위의 VM 을 만지므로 모두 막되, 무거운 쪽만 캐시를 무시하고 새로 확인한다.
@@ -89,10 +87,10 @@ QUIET_FIRST = {
 
 
 # 끝났을 때 다음에 무엇을 누르면 되는지. 로그가 "완료" 에서 끊기면 사람은
-# **끝난 것인지 멈춘 것인지 구분하지 못한다** — 실제로 [랩 삭제] 뒤에 그랬다.
+# **끝난 것인지 멈춘 것인지 구분하지 못한다.**
 NEXT_HINT = {
-    "destroy": "   랩이 지워졌습니다. 다시 만들려면 [랩 생성] 을 누르세요 (1~2분).",
-    "deploy":  "   가상 장비가 준비됐습니다. 이제 [이 모듈 적용] 으로 설정을 올리세요.",
+    "destroy": "   랩이 지워졌습니다. 다시 하려면 [실습 시작] 을 누르세요.",
+    "deploy":  "   가상 장비가 준비됐습니다. 이어서 설정을 올립니다.",
     "reset":   "   이 모듈의 시작 상태입니다. 터미널에서 실습을 이어 가면 됩니다.",
 }
 
@@ -112,14 +110,14 @@ BUILD_STAGES = set(L.SITE.get("console", {}).get("build_stages") or [])
 
 
 def _prev_stage(stage):
-    if stage not in L.STAGES:          # 재시작 전이라 목록이 낡았다 (state.module_status 참조)
+    if stage not in L.STAGES:          # 재시작 전이라 목록이 낡았다
         return stage
     i = L.STAGES.index(stage)
     return L.STAGES[i - 1] if i > 0 else stage
 
 
-def build_steps(action, lab_id, stage, module=None):
-    """(작업 디렉토리, argv) 목록. 셸을 거치지 않는다."""
+def build_steps(action, lab_id, stage, module=None, vms=None):
+    """(작업 디렉토리, argv) 목록. 셸을 거치지 않는다. vms = 이 단계까지의 장비만 만든다."""
     if action not in ACTIONS:
         raise ValueError(f"허용되지 않은 작업: {action}")
     if stage not in L.STAGES:
@@ -131,25 +129,17 @@ def build_steps(action, lab_id, stage, module=None):
     gen_base = (L.ROOT, [PY, "tools/gen-inventory.py", "--lab", str(lab_id),
                          "--stage", stage, "--config-stage", _prev_stage(stage)]) \
         if stage in BUILD_STAGES else gen
-    gen_tf = (L.ROOT, [PY, "tools/gen-tfvars.py", "--lab", str(lab_id)])
+    if vms is not None and vms not in L.STAGES:
+        raise ValueError(f"허용되지 않은 단계: {vms}")
+    gen_tf = (L.ROOT, [PY, "tools/gen-tfvars.py", "--lab", str(lab_id)] + (["--vms", vms] if vms else []))
 
     if action == "setup-docs":
         # dist/ 산출물. 콘솔 화면은 이것 없이도 돌지만, 관리자가 손에 쥐는 문서다.
         return [(L.ROOT, [PY, "tools/render-modules.py",  "--lab", str(lab_id or 1)]),
                 (L.ROOT, [PY, "tools/render-appendix.py", "--lab", str(lab_id or 1)]),
                 (L.ROOT, [PY, "tools/render-labmap.py"]),
-                (L.ROOT, [PY, "tools/render-access.py"]),
                 (L.ROOT, [PY, "tools/render-host-guard.py"]),
                 (L.ROOT, [PY, "tools/render-opsvm.py"])]
-    if action == "setup-access":
-        # 교육생 접속에 필요한 두 스크립트. 만들기만 한다 — 적용은 root 가 한다.
-        return [(L.ROOT, [PY, "tools/gen-jumpaccess.py"]),
-                (L.ROOT, [PY, "tools/gen-console-access.py"])]
-    if action == "setup-jump-apply":
-        # root 헬퍼. 저장소가 아니라 **root 소유 /usr/local/sbin** 의 프로그램을 부른다.
-        # 여기서 저장소의 스크립트를 sudo 로 돌리면, 저장소를 쓸 수 있는 이 프로세스가
-        # 곧 root 가 된다 — sudo 를 나눈 의미가 사라진다.
-        return [(L.ROOT, ["sudo", "-n", JUMP_HELPER])]
     if action == "setup-mgmt":
         n = L.SITE["labs"]["default_count"]
         env = L.ROOT / "infra/terraform/envs/mgmt"
@@ -186,14 +176,6 @@ def build_steps(action, lab_id, stage, module=None):
     if action == "apply":
         return [gen, (ANSIBLE, [APB, "-i", inv, "playbooks/site.yml",
                                 "-e", f"lab_stage={stage}"])]
-    if action == "keys":
-        # 접속 키만. site.yml 을 통째로 다시 올리면 전 노드 × 전 역할이 다시 도는데,
-        # authorized_keys 한 줄 때문에 그럴 이유가 없다 — 태그로 세 작업만 고른다.
-        # 단계 설정은 건드리지 않으므로 state 의 stage 도 움직이지 않는다.
-        return [gen, (ANSIBLE, [APB, "-i", inv, "playbooks/site.yml",
-                                "-e", f"lab_stage={stage}",
-                                "-e", "gather_facts_on=false",
-                                "--tags", "keys"])]
     if action == "verify":
         return [(ANSIBLE, [APB, "-i", inv, "playbooks/verify.yml",
                            "-e", f"lab_stage={stage}"])]
@@ -306,10 +288,10 @@ class Runner:
         # 두 번째 요청이 통과한 뒤 큐에 쌓인다. 제출 시점에 동기적으로 표시한다.
         return lab_id in self.active
 
-    async def submit(self, lab_id, action, stage, user, on_done=None, module=None):
+    async def submit(self, lab_id, action, stage, user, on_done=None, module=None, vms=None):
         if self.busy(lab_id):
             raise RuntimeError(f"lab{lab_id} 에서 다른 작업이 실행 중이다")
-        steps = build_steps(action, lab_id, stage, module)   # 검증 먼저
+        steps = build_steps(action, lab_id, stage, module, vms)   # 검증 먼저
         # Proxmox 점검. 소켓을 쓰므로 이벤트 루프를 막지 않게 스레드로 돌린다.
         if action not in NO_PVE:
             ok, why, health = await asyncio.to_thread(

@@ -192,7 +192,7 @@ def check_tools():
 
 
 # ===================================================== 2. 설정
-def check_config(lab_id_for_keys=1):
+def check_config():
     section("설정")
 
     local = ROOT / "config/site.local.yml"
@@ -240,16 +240,6 @@ def check_config(lab_id_for_keys=1):
     else:
         ok("운영 서버 SSH 공개키", f"{len(good)}개")
 
-    # 교육생 키는 여기가 아니라 콘솔 DB 에 있다. 랩별로 몇 개인지만 알려준다.
-    if (L.ROOT / "var/console.db").exists():
-        try:
-            import db                                  # noqa: PLC0415
-            n = len(db.lab_keys(lab_id_for_keys))
-            ok(f"랩 {lab_id_for_keys} 교육생 등록 키", f"{n}개"
-               + ("" if n else " — 교육생이 콘솔 [접속 키] 에서 등록하면 늘어납니다"))
-        except Exception:                              # noqa: BLE001
-            pass
-
     priv = [p for p in ("id_ed25519", "id_rsa", "id_ecdsa")
             if (Path.home() / ".ssh" / p).exists()]
     if priv:
@@ -288,7 +278,7 @@ def check_proxmox(lab_id_for_pre=1, fresh=True):
     add({"ok": "ok", "warn": "warn", "error": "error"}.get(c["status"], "skip"),
         f"Proxmox · {c['title']}", c.get("detail", ""), c.get("hint", ""))
 
-    # 배포 전 검사 — 콘솔이 [랩 생성] 때 보는 것과 **같은 검사**를 여기서도 본다.
+    # 배포 전 검사 — 콘솔이 [실습 시작] 때 보는 것과 **같은 검사**를 여기서도 본다.
     #   VMID 충돌 · 템플릿이 정말 템플릿인지 · 관리망 브리지 존재와 vlan_aware ·
     #   호스트 대역 겹침. 파일이 아니라 Proxmox 에 물어본 결과다.
     try:
@@ -457,8 +447,6 @@ def check_runtime():
              "export PROXMOX_VE_API_TOKEN='terraform@pve!lab=...' "
              "— 없으면 terraform 이 credentials 오류로 멈춥니다")
 
-    check_students()
-
     port = int(os.environ.get("PORT", 8080))
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=1.0):
@@ -466,80 +454,6 @@ def check_runtime():
                  "콘솔이 이미 떠 있다면 정상. 아니면 PORT=... 로 바꿀 것")
     except OSError:
         ok(f"{port} 포트", "비어 있습니다")
-
-
-def check_students():
-    """등록된 교육생이 실제로 들어올 수 있는 상태인가.
-
-    콘솔에 계정을 만드는 것과 **운영 서버에 점프 계정을 만드는 것은 다른 일**이다.
-    둘째를 빠뜨리면 교육생이 `ssh pc1` 을 쳤을 때 있지도 않은 비밀번호를 묻는다.
-    그때서야 알게 되면 이미 수업 중이다. 여기서 먼저 잡는다.
-    """
-    if not (L.ROOT / "var/console.db").exists():
-        return
-    try:
-        import db                                       # noqa: PLC0415
-        with db.connect() as con:
-            rows = con.execute(
-                "SELECT username, ssh_key FROM users "
-                " WHERE role='user' AND disabled=0 ORDER BY username").fetchall()
-    except Exception as e:                              # noqa: BLE001
-        warn("교육생 계정", f"확인하지 못했다: {e}")
-        return
-    if not rows:
-        skip("교육생 계정", "아직 등록된 교육생이 없습니다")
-        return
-
-    import pwd                                          # noqa: PLC0415
-    no_jump, no_key = [], []
-    for r in rows:
-        try:
-            pwd.getpwnam(r["username"])
-        except KeyError:
-            no_jump.append(r["username"])
-        if not r["ssh_key"]:
-            no_key.append(r["username"])
-
-    if no_jump:
-        warn("교육생 점프 계정", f"{len(no_jump)}/{len(rows)} 명이 없다: "
-             + ", ".join(no_jump[:6]) + ("…" if len(no_jump) > 6 else ""),
-             "이 사람들은 ssh 로 랩에 못 들어갑니다 (비밀번호를 묻고 끝납니다).\n"
-             + ("콘솔 [관리자 → 설치] 의 [점프 계정 적용] 버튼을 누를 것"
-                if Path("/usr/local/sbin/lab-access-apply").exists() else
-                "콘솔 [관리자 → 설치] 에서 '교육생 접속 파일 만들기' 를 누른 뒤\n"
-                "  sudo ./dist/jump-access.sh\n"
-                "이 일을 버튼으로 바꾸려면 한 번만:  ./install.sh --no-apt"))
-    else:
-        ok("교육생 점프 계정", f"{len(rows)}명 모두 있습니다")
-
-    if no_key:
-        # 키는 본인이 등록하는 것이라 관리자 잘못이 아니다 — 그래서 오류가 아니다.
-        skip("교육생 SSH 키", f"{len(no_key)}명 미등록: "
-             + ", ".join(no_key[:6]) + ("…" if len(no_key) > 6 else "")
-             + " — 본인이 콘솔 [접속 키] 에서 등록합니다")
-    else:
-        ok("교육생 SSH 키", f"{len(rows)}명 모두 등록")
-
-    gap = L.access_policy_gap()
-    if gap:
-        warn("접속 허용 목록", f"교육생이 {', '.join(gap)} 에 ssh 로 들어가지 못한다",
-             "설계에 노드가 늘었는데 root 정책 파일이 예전 것입니다. 한 번만:\n"
-             "  ./install.sh --no-apt\n"
-             "그다음 콘솔 [관리자 → 설치] 의 [점프 계정 적용] 을 누를 것")
-
-    # 계정이 있는 것과 **지금 키가 거기 들어 있는 것**은 다르다.
-    # 키를 바꾼 뒤 [지금 랩에 반영] 만 누르면 랩 노드에는 들어가지만 점프 호스트는
-    # 옛 키 그대로다. 그러면 ssh 가 첫 홉에서 막히는데 아무도 이유를 모른다.
-    stale = [u["username"] for u in db.jump_stale_users()]
-    if stale:
-        warn("점프 계정 키 반영", f"{len(stale)}명이 밀려 있다: "
-             + ", ".join(stale[:6]) + ("…" if len(stale) > 6 else ""),
-             "이 사람들의 키가 운영 서버 점프 계정에 아직 안 들어갔습니다 — "
-             "ssh 가 **첫 홉에서** 막힙니다.\n"
-             "  콘솔 [관리자 → 설치] 의 [점프 계정 적용] 을 누를 것 "
-             "(키를 바꿀 때마다 필요합니다)")
-    elif db.jump_applied_at():
-        ok("점프 계정 키 반영", f"마지막 적용 {db.jump_applied_at()} UTC — 밀린 사람 없습니다")
 
 
 # ===================================================== 출력
@@ -571,7 +485,7 @@ def report():
     elif n["warn"]:
         print("\n경고는 배포를 막지 않습니다. 다만 무엇을 뜻하는지는 확인하고 넘어갈 것.")
     else:
-        print("\n준비됐습니다.  웹 콘솔에서 [랩 생성] 을 누르면 됩니다."
+        print("\n준비됐습니다.  웹 콘솔에서 교재를 열고 [실습 시작] 을 누르면 됩니다."
               "\n              (터미널로 하려면:  make deploy LAB=1  →  make config LAB=1 STAGE=m1)")
     return 1 if n["error"] else 0
 
@@ -585,7 +499,7 @@ def collect(lab_id=1, skip_proxmox=False, fresh=True):
     """
     RESULTS.clear()
     check_tools()
-    check_config(lab_id)
+    check_config()
     if skip_proxmox:
         section("Proxmox 연결")
         skip("전체", "건너뜀")
@@ -604,7 +518,7 @@ def main():
     a = ap.parse_args()
 
     check_tools()
-    check_config(a.lab)
+    check_config()
     if a.skip_proxmox:
         section("Proxmox 연결")
         skip("전체", "--skip-proxmox")

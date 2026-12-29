@@ -43,7 +43,7 @@ for d in p["nat_pool"]["dnat"]:
 print(f"  외부사이트 {p['external_site']['inet_loopback']:15s} {I['ipv6']['public']['external_site']}")
 
 H(f"관리망 (lab {lab})")
-print(f"  {L.mgmt_cidr(lab)}   GW {L.mgmt_gateway(lab)} (Proxmox)   점프 {L.jump_ip(lab)}")
+print(f"  {L.mgmt_cidr(lab)}   GW {L.mgmt_gateway(lab)} (Proxmox)   운영 서버 {L.jump_ip(lab)}")
 for n, o in I["management"]["hosts"].items():
     print(f"    {n:6s} {L.mgmt_ip(lab, n):15s} MAC 52:54:00:{o:02x}:00:*")
 

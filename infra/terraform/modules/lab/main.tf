@@ -25,9 +25,7 @@ resource "proxmox_virtual_environment_vm" "node" {
   description = "[lab${var.lab_id}] ${each.value.role} — ${each.value.desc}"
   tags        = ["my-network-lab", "lab${var.lab_id}", each.value.role]
 
-  # 교육생 콘솔 계정 권한은 이 풀에 걸려 있다 (dist/console-access.sh).
-  # VMID 에 걸면 랩을 지울 때 권한도 같이 지워져, 다시 만든 뒤 VM 이 안 보인다.
-  # 풀은 랩을 지워도 남으므로 여기에 넣기만 하면 권한이 따라온다.
+  # Proxmox 화면에서 랩별로 묶여 보이게 한다.
   # 풀 자체는 배포 직전에 tools/ensure-pool.py 가 만들어 둔다.
   pool_id = "lab${var.lab_id}"
 
@@ -84,7 +82,7 @@ resource "proxmox_virtual_environment_vm" "node" {
   #   이걸 두면 **설계에 포트를 더해도
   #   이미 있는 랩에는 영영 안 붙는다.** M5 가 sw1·r3 에 트렁크를 하나씩 더
   #   다는데, 랩을 지웠다 다시 만들지 않고는 방법이 없어진다.
-  #   설계가 진실이고, 손으로 바꾼 배선은 다음 [랩 생성] 에 원복된다.
+  #   설계가 진실이고, 손으로 바꾼 배선은 다음 배포에 원복된다.
 
   depends_on = [proxmox_virtual_environment_network_linux_bridge.link]
 }

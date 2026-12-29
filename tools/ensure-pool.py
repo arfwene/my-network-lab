@@ -5,16 +5,8 @@
 usage:  python3 tools/ensure-pool.py --lab 1
 
 왜 풀인가
-  교육생 콘솔 계정에 권한을 VMID 로 걸면(`/vms/900101`), Proxmox 가 VM 을
-  지울 때 그 권한까지 함께 지운다. 랩을 지웠다 다시 만들면 VM 은 같은 번호로
-  돌아오는데 권한만 안 돌아온다 — 로그인은 되고 화면은 비어 있다.
-
-  풀은 VM 이 아니라서 랩을 지워도 남는다. 권한은 풀에 한 번 걸어 두고,
-  Terraform 이 VM 을 만들 때 `pool_id` 로 풀에 넣는다.
-
-무엇을 하지 않는가
-  풀에 **권한을 걸지는 않는다.** 그건 root 만 할 수 있고
-  `dist/console-access.sh` 가 한다. 여기서는 그릇만 준비한다.
+  한 랩의 VM 을 `lab<N>` 풀에 모아 둔다. Proxmox 화면에서 랩별로 묶여 보이고,
+  랩을 지워도 풀은 남아 다음에 그대로 쓴다. VM 을 넣는 일은 Terraform 이 한다(`pool_id`).
 """
 import argparse
 import sys

@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import labdesign as L
 
 DB_PATH = L.ROOT / "var/console.db"
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -28,19 +28,26 @@ CREATE TABLE IF NOT EXISTS users (
     name                 TEXT NOT NULL DEFAULT '',
     role                 TEXT NOT NULL DEFAULT 'user'
                          CHECK (role IN ('admin', 'user')),
-    lab_id               INTEGER,
     password             TEXT NOT NULL,
     disabled             INTEGER NOT NULL DEFAULT 0,
     must_change_password INTEGER NOT NULL DEFAULT 0,
     created_at           TEXT NOT NULL DEFAULT (datetime('now')),
     password_changed_at  TEXT,
-    last_login           TEXT,
-    -- 교육생이 직접 넣는 SSH 공개키. 이 값은 **배정된 랩의 노드에만** 배포된다.
-    -- 여기 두는 이유: site.yml 에 두면 전 랩에 박히고, 바꾸려면 VM 을 다시 만들어야 한다.
-    ssh_key              TEXT NOT NULL DEFAULT '',
-    ssh_key_at           TEXT,
-    -- 사용자 계정은 반드시 랩이 배정되어야 한다. 스키마에서 강제한다.
-    CHECK (role <> 'user' OR lab_id IS NOT NULL)
+    last_login           TEXT
+);
+
+-- 실습 랩. 한 줄이 빌려준 랩 하나다 (labs.py). 시각은 전부 epoch 초.
+CREATE TABLE IF NOT EXISTS leases (
+    lab_id     INTEGER PRIMARY KEY,
+    username   TEXT NOT NULL COLLATE NOCASE,
+    module     TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    vms        TEXT NOT NULL,              -- 이 단계까지 나오는 장비를 만든다
+    built      TEXT NOT NULL DEFAULT '',   -- 만들어 둔 것
+    note       TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    ready_at   REAL,
+    expires_at REAL NOT NULL
 );
 
 -- 로그인 실패 추적. 존재하지 않는 계정도 기록해야 계정 열거를 막을 수 있다.
@@ -161,6 +168,7 @@ def init():
         v = con.execute("PRAGMA user_version").fetchone()[0]
         _upgrade_v1_to_v2(con, v)
         _upgrade_v5_to_v6(con, v)
+        _upgrade_v8_to_v9(con, v)
         con.executescript(SCHEMA)
         if v < SCHEMA_VERSION:
             con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -233,6 +241,60 @@ def _upgrade_v5_to_v6(con, version):
     print("[db] 스키마 v5 -> v6 (사용자별 SSH 공개키)", file=sys.stderr)
 
 
+def _upgrade_v8_to_v9(con, version):
+    """v8 -> v9: 실습할 때마다 랩을 빌려 쓴다 (leases).
+
+    사용자에 묶인 랩 번호와 SSH 공개키를 비운다. 장비 화면 비밀번호도 새로 만든다.
+    """
+    if not version or version >= 9:
+        return
+    con.execute("PRAGMA writable_schema=ON")
+    con.execute("UPDATE sqlite_master SET sql=replace(sql, "
+                "'CHECK (role <> ''user'' OR lab_id IS NOT NULL)', 'CHECK (1)') WHERE name='users'")
+    con.execute("PRAGMA writable_schema=RESET")
+    con.execute("UPDATE users SET lab_id=NULL, ssh_key='', ssh_key_at=NULL")
+    con.execute("DELETE FROM settings WHERE key='lab.console_password' OR key LIKE '%.pve_console_password'")
+    print("[db] 스키마 v8 -> v9 (실습할 때마다 랩을 빌려 쓴다)", file=sys.stderr)
+
+
+# ============================================================ 임시 랩
+def leases():
+    with connect() as con:
+        return [dict(r) for r in con.execute("SELECT * FROM leases ORDER BY lab_id")]
+
+
+def lease(lab_id):
+    with connect() as con:
+        r = con.execute("SELECT * FROM leases WHERE lab_id=?", (lab_id,)).fetchone()
+    return dict(r) if r else None
+
+
+def lease_of(username):
+    """이 사람이 쓰고 있는 임시 랩. 지우는 중인 것은 이미 돌려준 것이다."""
+    with connect() as con:
+        r = con.execute("SELECT * FROM leases WHERE username=? AND status<>'deleting'",
+                        (username,)).fetchone()
+    return dict(r) if r else None
+
+
+def add_lease(lab_id, username, module, vms, now, expires, status="creating"):
+    with connect() as con:
+        con.execute("INSERT INTO leases (lab_id, username, module, status, vms, created_at, expires_at) "
+                    "VALUES (?,?,?,?,?,?,?)", (lab_id, username, module, status, vms, now, expires))
+
+
+def set_lease(lab_id, **kw):
+    assert set(kw) <= {"status", "module", "vms", "built", "note", "ready_at", "expires_at"}
+    with connect() as con:
+        con.execute(f"UPDATE leases SET {', '.join(k + '=?' for k in kw)} WHERE lab_id=?",
+                    (*kw.values(), lab_id))
+
+
+def drop_lease(lab_id):
+    with connect() as con:
+        con.execute("DELETE FROM leases WHERE lab_id=?", (lab_id,))
+
+
 # ============================================================ 탭 열람 순서
 # 배우는 순서 = 탭 순서. 교재를 따라 하며 만들고, 개념을 확인하고(퀴즈),
 # 마지막에 랩에 만든 것을 기계가 본다(검증).
@@ -284,12 +346,8 @@ def tab_allowed(username, module_id, kind, is_admin=False):
 
 
 # ============================================================ 랩 콘솔 비밀번호
-#  랩 노드의 `lab` 계정 비밀번호. SSH 는 키로만 들어가지만, **콘솔은 키를 쓸 수 없다.**
-#  화면에 붙는 경로라 비밀번호 말고는 방법이 없다 (M0 실습 5 — 자기가 관리 링크를
-#  내렸을 때 되돌리는 유일한 길).
-#
-#  전 랩 공용이다. 랩을 나누는 것은 Proxmox 쪽 ACL 이 한다 —
-#  교육생은 자기 랩 VM 의 콘솔만 열 수 있다(tools/gen-console-access.py).
+#  랩 노드의 `lab` 계정 비밀번호. 콘솔이 붙는 SSH 는 키로만 들어가고, 이 값은 관리자가
+#  Proxmox 에서 장비 화면을 직접 열 때만 쓴다. 전 랩 공용이다.
 #
 #  파일로 내보내지 않는다. tfvars 는 생성물이라 재생성·복사된다.
 #  Terraform 에는 실행 시 TF_VAR_lab_password 로만 넘긴다.
@@ -308,122 +366,6 @@ def lab_console_password(create=True):
     return v
 
 
-def set_lab_console_password(value):
-    set_setting("lab.console_password", value or "")
-
-
-# ---------------------------------------------------------- Proxmox 콘솔 계정
-#  왜 교육생 1인 1계정이 아니라 **랩당 1계정**인가
-#    · 계정을 하나로 통일하면 남의 랩 화면이 열린다. 노드 `lab` 비밀번호는
-#      전 랩 공용이라(위 lab_console_password), 화면만 열리면 바로 로그인된다.
-#      랩 격리가 그 자리에서 무너진다.
-#    · 반대로 1인 1계정은 교육생이 늘 때마다 Proxmox 호스트에서 root 작업이 생긴다.
-#    · 같은 랩 교육생은 어차피 **같은 VM 전부**를 함께 쓴다. 랩 경계 안에서
-#      계정을 나눠 봐야 지키는 것이 없다.
-#  그래서 랩당 1개다. 만들 일은 랩을 늘릴 때뿐이고, 교육생 수와 무관하다.
-#
-#  비밀번호를 DB 에 두는 이유: 교육생 [접속 키] 화면이 **자기 랩 것만** 보여 준다.
-#  관리자가 사람마다 비밀번호를 전달하는 일 자체를 없앤다.
-PVE_CONSOLE_USER = "lab{lab_id}-console"
-# 헷갈리는 글자를 뺀다 (0/O, 1/l/I). 화면 보고 손으로 치는 값이다.
-PVE_PW_ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-
-
-def lab_pve_account(lab_id, create=True):
-    """그 랩의 Proxmox 콘솔 계정. (userid, 비밀번호) — 없으면 만든다."""
-    lab_id = int(lab_id)
-    uid = PVE_CONSOLE_USER.format(lab_id=lab_id) + "@pve"
-    key = f"lab{lab_id}.pve_console_password"
-    v = get_setting(key)
-    if not v and create:
-        # 콘솔 화면은 붙여넣기가 안 되는 경우가 많다. 불러 주기 쉬운 문자만 쓴다.
-        v = "".join(secrets.choice(PVE_PW_ALPHABET) for _ in range(14))
-        set_setting(key, v)
-    return uid, (v or "")
-
-
-def set_lab_pve_password(lab_id, value):
-    set_setting(f"lab{int(lab_id)}.pve_console_password", value or "")
-
-
-# ============================================================ SSH 공개키
-def set_ssh_key(username, key):
-    """공개키 저장(빈 문자열이면 제거). 검증은 부르는 쪽에서 한다."""
-    with connect() as con:
-        cur = con.execute(
-            # 밀리초까지 남긴다. 초 단위로는 [점프 계정 적용] 과 같은 초에 등록된 키를
-            # 반영됐는지 아닌지 가릴 수 없다 (jump_stale_users 가 이 값을 본다).
-            "UPDATE users SET ssh_key=?, ssh_key_at=CASE WHEN ?='' THEN NULL "
-            "ELSE strftime('%Y-%m-%d %H:%M:%f','now') END "
-            "WHERE username=? COLLATE NOCASE",
-            (key, key, username))
-        return cur.rowcount > 0
-
-
-# ------------------------------------------------------- 점프 계정 반영 시각
-#  교육생 키가 가는 곳은 **두 곳**이고 가는 길이 다르다.
-#    운영 서버 /home/<id>/.ssh/authorized_keys ← root 헬퍼 ([점프 계정 적용])
-#    랩 노드   ~lab/.ssh/authorized_keys       ← Ansible ([지금 랩에 반영])
-#  키를 바꾼 뒤 뒤쪽만 돌리면 랩 노드에는 들어가는데 점프 호스트는 옛 키 그대로다.
-#  그러면 ssh 가 첫 홉에서 막히는데 화면은 아무 말도 하지 않았다.
-#  여기서 "언제 반영했는가" 를 남겨 두고 users.ssh_key_at 과 비교한다.
-JUMP_APPLIED_KEY = "jump.applied_at"
-
-
-def now_utc():
-    """DB 가 쓰는 것과 **같은 시계·같은 형식**. 파이썬 시간을 섞으면 시간대가 어긋난다."""
-    with connect() as con:
-        return con.execute("SELECT strftime('%Y-%m-%d %H:%M:%f','now')").fetchone()[0]
-
-
-def mark_jump_applied(stamp=None):
-    """[점프 계정 적용] 이 성공했을 때 부른다.
-
-    stamp 는 **작업을 시작한 시각**을 넣는다. 끝난 시각이 아니다 —
-    헬퍼는 시작할 때의 DB 를 읽으므로, 도는 동안 등록된 키는 반영되지 않았다.
-    끝난 시각으로 적으면 그 키를 '반영됨' 으로 삼켜 버린다.
-    """
-    v = stamp or now_utc()
-    set_setting(JUMP_APPLIED_KEY, v)
-    return v
-
-
-def jump_applied_at():
-    return get_setting(JUMP_APPLIED_KEY) or ""
-
-
-def jump_stale_users():
-    """키가 점프 계정에 아직 반영되지 않은 교육생.
-
-    한 번도 반영한 적이 없으면 키를 가진 교육생 전부가 여기 들어온다 — 맞는 말이다.
-    """
-    applied = jump_applied_at()
-    with connect() as con:
-        rows = con.execute(
-            "SELECT username, name, ssh_key_at FROM users "
-            " WHERE role='user' AND disabled=0 AND ssh_key<>'' "
-            # julianday 로 비교한다. 밀리초까지 있는 값과 예전의 초 단위 값이
-            # 섞여 있어도 둘 다 제대로 파싱된다 — 문자열 비교로는 그게 안 된다.
-            "   AND (?='' OR julianday(ssh_key_at) > julianday(?)) "
-            " ORDER BY username", (applied, applied)).fetchall()
-    return [{"username": r["username"], "name": r["name"],
-             "ssh_key_at": r["ssh_key_at"]} for r in rows]
-
-
-def lab_keys(lab_id):
-    """이 랩에 배포할 공개키 목록.
-
-    **비활성 계정은 뺀다.** 그래야 퇴소 처리가 다음 설정 적용에서 그대로 반영된다.
-    관리자 계정의 키는 넣지 않는다 — 관리자는 운영 서버 키로 이미 들어간다.
-    """
-    with connect() as con:
-        rows = con.execute(
-            "SELECT username, name, ssh_key FROM users "
-            " WHERE lab_id=? AND role='user' AND disabled=0 AND ssh_key<>'' "
-            " ORDER BY username", (lab_id,)).fetchall()
-    return [{"username": r["username"], "name": r["name"], "key": r["ssh_key"]} for r in rows]
-
-
 def ensure_bootstrap_admin():
     """계정이 하나도 없으면 site.yml 의 초기 관리자를 만든다. 첫 로그인에 변경 강제."""
     if count_users() > 0:
@@ -432,9 +374,9 @@ def ensure_bootstrap_admin():
     cfg = L.SITE.get("console", {}).get("bootstrap_admin") or {}
     u, pw = cfg.get("username", "admin"), cfg.get("password", "admin")
     with connect() as con:
-        con.execute("INSERT INTO users (username, name, role, lab_id, password, "
-                    "must_change_password) VALUES (?,?,?,?,?,1)",
-                    (u, "관리자", "admin", None, passwords.hash_password(pw)))
+        con.execute("INSERT INTO users (username, name, role, password, "
+                    "must_change_password) VALUES (?,?,?,?,1)",
+                    (u, "관리자", "admin", passwords.hash_password(pw)))
     print(f"[db] 최초 관리자 계정 생성: {u} / {pw}  "
           f"— 첫 로그인에서 반드시 비밀번호를 바꿔야 한다.", file=sys.stderr)
     return u
@@ -457,10 +399,10 @@ def _migrate_from_yaml():
         for u in users:
             try:
                 con.execute(
-                    "INSERT INTO users (username, name, role, lab_id, password) "
-                    "VALUES (?,?,?,?,?)",
+                    "INSERT INTO users (username, name, role, password) "
+                    "VALUES (?,?,?,?)",
                     (u["username"], u.get("name", u["username"]),
-                     u.get("role", "trainee"), u.get("lab_id"), u["password"]))
+                     u.get("role", "user"), u["password"]))
             except sqlite3.IntegrityError:
                 pass
         if data.get("session_secret"):
@@ -525,19 +467,9 @@ def list_users():
 
 
 def lab_owner(lab_id):
-    """이 랩에 배정된 교육생. 없으면 None.
-
-    두 곳이 이것을 묻는다 — 관리자에게 **누구 진도**를 보여 줄지, 그리고 랩을
-    지울 때 진행 상태를 **버려도 되는지**. 둘 다 "쓰는 사람이 있는가" 만
-    알면 되므로, 여럿 배정돼 있어도 하나만 돌려준다.
-
-    계정이 잠겨 있어도(disabled) 주인은 주인이다. 잠금은 잠시 막아 두는 것이지
-    랩을 비운 것이 아니다 — 여기서 빼면 그 사람의 랩이 남의 것처럼 다뤄진다.
-    """
-    with connect() as con:
-        r = con.execute("SELECT username FROM users WHERE lab_id=? AND role='user'"
-                        " ORDER BY username LIMIT 1", (lab_id,)).fetchone()
-    return r["username"] if r else None
+    """이 랩을 쓰는 사람. 없으면 None. 랩을 지울 때 진행 상태를 버려도 되는지 정한다."""
+    le = lease(lab_id)
+    return le["username"] if le and le["status"] != "deleting" else None
 
 
 def get_user(username):
@@ -546,12 +478,11 @@ def get_user(username):
             "SELECT * FROM users WHERE username=?", (username,)).fetchone())
 
 
-def add_user(username, password_hash, role="user", lab_id=None, name="",
-             must_change=False):
+def add_user(username, password_hash, role="user", name="", must_change=False):
     with connect() as con:
-        con.execute("INSERT INTO users (username, name, role, lab_id, password, "
-                    "must_change_password) VALUES (?,?,?,?,?,?)",
-                    (username, name or username, role, lab_id, password_hash,
+        con.execute("INSERT INTO users (username, name, role, password, "
+                    "must_change_password) VALUES (?,?,?,?,?)",
+                    (username, name or username, role, password_hash,
                      1 if must_change else 0))
     return get_user(username)
 
@@ -569,13 +500,6 @@ def set_disabled(username, disabled=True):
     with connect() as con:
         cur = con.execute("UPDATE users SET disabled=? WHERE username=?",
                           (1 if disabled else 0, username))
-        return cur.rowcount > 0
-
-
-def set_lab(username, lab_id):
-    with connect() as con:
-        cur = con.execute("UPDATE users SET lab_id=? WHERE username=?",
-                          (lab_id, username))
         return cur.rowcount > 0
 
 
@@ -605,12 +529,6 @@ def set_must_change(username, flag=True):
     with connect() as con:
         con.execute("UPDATE users SET must_change_password=? WHERE username=?",
                     (1 if flag else 0, username))
-
-
-def set_role(username, role, lab_id=None):
-    with connect() as con:
-        con.execute("UPDATE users SET role=?, lab_id=? WHERE username=?",
-                    (role, lab_id, username))
 
 
 def count_admins(exclude=None):

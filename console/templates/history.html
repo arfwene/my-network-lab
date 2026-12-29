@@ -14,7 +14,7 @@
         <option value="">{{ user.name | default(user.username) }} (나)</option>
         {% for p in people %}
         <option value="{{ p.username }}" {{ 'selected' if p.username == target }}>
-          {{ p.name | default(p.username) }} · {{ p.username }}{% if p.lab_id %} · lab{{ p.lab_id }}{% endif %}</option>
+          {{ p.name | default(p.username) }} · {{ p.username }}</option>
         {% endfor %}
       </select>
     </label>

@@ -2,14 +2,16 @@
 {% block body %}
 {% include "_topbar.html" %}
 
-<main class="layout">
-  <aside class="modules">
-    {% set done = modules | selectattr('progress.complete') | list | length %}
+<main class="layout study">
+  <aside class="modules" aria-label="배우는 순서">
+    <div class="sheet-top m-only"><b>{{ course.title }}</b><button type="button" class="btn" data-sheet="">닫기</button></div>
+    {% set mods = course.mods %}
+    <nav class="trail" aria-label="위치"><a href="/t/{{ course.track.id }}">{{ course.track.title }}</a><a href="/c/{{ course.id }}">{{ course.title }}</a></nav>
     <details class="modpick" open>
-      <summary><span>배우는 순서</span><span class="count">{{ done }} / {{ modules | length }} 통과</span></summary>
-      <div class="pbar" role="img" aria-label="{{ modules | length }}개 중 {{ done }}개 통과"><i style="width:{{ (done * 100 / (modules | length or 1)) | round }}%"></i></div>
+      <summary><span>{{ course.title }}</span><span class="count">{{ course.done }} / {{ course.total }} 통과</span></summary>
+      <div class="pbar" role="img" aria-label="{{ course.total }}개 중 {{ course.done }}개 통과"><i style="width:{{ (course.done * 100 / course.total) | round }}%"></i></div>
       <ul>
-        {% for m in modules %}
+        {% for m in mods %}
         <li>
           <button class="mod {{ 'on' if module and m.id == module.id }} {{ 'done' if m.progress.complete }} {{ '' if m.unlocked else 'locked' }}"
                   data-module="{{ m.id }}" {{ 'disabled' if not m.unlocked }}
@@ -21,18 +23,16 @@
         </li>
         {% endfor %}
       </ul>
-      {% if is_admin %}
-      <p class="legend">{% if progress_owner %}{{ progress_owner }} 님의 진도입니다
-        {% else %}이 랩에 배정된 교육생이 없습니다{% endif %}</p>
-      {% endif %}
     </details>
+    <a class="btn block m-only" href="/">다른 코스 보기</a>
   </aside>
 
   <section class="content" id="module">
     {% include "_module.html" %}
   </section>
 
-  <aside class="side">
+  <aside class="side" aria-label="내 랩">
+    <div class="sheet-top m-only"><b>내 랩</b><button type="button" class="btn" data-sheet="">닫기</button></div>
     <nav class="toc" id="toc" hidden>
       <h3>이 문서의 차례</h3>
       <ol></ol>
@@ -45,26 +45,14 @@
     </div>
 
     <h3>내 랩</h3>
-    <div id="status">{% include "_status.html" %}</div>
-    <p class="note">터미널에서 <code>ssh pc1</code> 처럼 장비 이름으로 접속합니다.
-      {% if not has_ssh_key %}<a href="/sshkey">접속 키를 먼저 등록하세요</a>{% else %}<a href="/sshkey">접속 방법</a>{% endif %}</p>
-
-    <div class="actions" data-lab="{{ lab_id }}" data-stage="{{ module.stage if module else 'm1' }}">
-      <button class="btn block" data-run="reset">이 모듈 적용</button>
-      <p class="note">랩을 이 모듈의 시작 상태로 맞춥니다. 처음부터 다시 하고 싶을 때도 누르세요.</p>
+    <div id="labcard"></div>
+    <div class="actions">
       <button class="btn block" data-run="verify">연결 확인</button>
       <p class="note">장비끼리 통신이 되는지 봅니다. 통과 여부와는 상관없습니다.</p>
-      <details class="labadmin">
-        <summary>랩 만들기 · 지우기</summary>
-        <p class="note">처음 한 번만 만들면 됩니다. 지우면 가상 장비가 모두 없어집니다.</p>
-        <div class="row">
-          <button class="btn" data-run="deploy">랩 생성</button>
-          <button class="btn danger" data-run="destroy">랩 삭제</button>
-        </div>
-      </details>
     </div>
   </aside>
 </main>
+<div class="sheet-back" id="sheetback" hidden></div>
 
 <div class="modal-back" id="modal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">

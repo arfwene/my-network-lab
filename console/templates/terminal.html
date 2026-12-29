@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{# 터미널만 있는 화면. 교재는 원래 탭에 두고 이쪽은 다른 창이나 모니터에 띄운다 (term.js). #}
+{% block title %}터미널 · {{ site_name }}{% endblock %}
+{% block bodyattr %} class="termpage"{% endblock %}
+{% block body %}
+<header class="termtop">
+  <b>터미널</b>
+  <span class="spacer"></span>
+  <span id="termbtn">남은 시간 <small></small></span>
+  <button type="button" class="btn sm" data-lab="extend">연장</button>
+</header>
+{% endblock %}

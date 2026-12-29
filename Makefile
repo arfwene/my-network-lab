@@ -13,9 +13,9 @@ VENV := console/.venv
 # 웹 콘솔(jobs.py)도 같은 규칙으로 고르므로, CLI 와 콘솔이 같은 ansible 을 쓴다.
 APB := $(shell test -x $(VENV)/bin/ansible-playbook && echo $(CURDIR)/$(VENV)/bin/ansible-playbook || echo ansible-playbook)
 
-.PHONY: help doctor check gen docs modules appendix diagrams opsvm xshell mgmt ipam deploy config verify \
-        reset console console-setup service pack users clean jumpaccess \
-        mgmt-net mgmt-net-dry consoleaccess policy uninstall uninstall-check
+.PHONY: help doctor check gen docs modules appendix diagrams opsvm mgmt ipam deploy config verify \
+        reset console console-setup service pack users clean \
+        mgmt-net mgmt-net-dry policy uninstall uninstall-check
 
 help:
 	@echo "▸ 보통은 make 를 칠 일이 없다 — 웹 콘솔 [관리자 → 설치] 화면이 같은 일을 한다."
@@ -37,9 +37,6 @@ help:
 	@echo "make appendix                부록 렌더링 (dist/appendix/)"
 	@echo "make mgmt-net                운영 서버를 관리망에 연결 (1회. NIC 부착 + VLAN 설정)"
 	@echo "make opsvm VMID=9100         위를 손으로 할 때의 절차 문서 (dist/ops-server.md)"
-	@echo "make xshell LAB=1            교육생용 Xshell 세션 폴더 (dist/my-network-lab/)"
-	@echo "make jumpaccess              교육생 점프 계정 생성 절차 (dist/jump-access.*)"
-	@echo "make consoleaccess           Proxmox 콘솔 계정 절차 — 랩당 1개 (dist/console-access.sh)"
 	@echo "make policy                  root 헬퍼용 정책 파일 출력 (랩 구성 바꿨을 때)"
 	@echo "make console-setup           웹 콘솔 의존성 설치 (최초 1회)"
 	@echo "make console                 웹 콘솔 실행 (기본 :8080)"
@@ -64,14 +61,11 @@ gen: check
 	@mkdir -p dist
 	@$(PY) tools/gen-tfvars.py    --lab $(LAB)
 	@$(PY) tools/gen-inventory.py --lab $(LAB) --stage $(STAGE)
-	@$(PY) tools/gen-ssh-config.py --lab $(LAB) > dist/ssh-config-lab$(LAB)
-	@echo "generated dist/ssh-config-lab$(LAB)"
 	@$(MAKE) --no-print-directory docs
 
 docs: modules appendix diagrams
 	@mkdir -p dist
 	@$(PY) tools/render-labmap.py
-	@$(PY) tools/render-access.py
 	@$(PY) tools/render-host-guard.py
 	@$(PY) tools/render-opsvm.py $(if $(VMID),--vmid $(VMID))
 
@@ -101,22 +95,9 @@ mgmt-net:
 mgmt-net-dry:
 	@$(PY) tools/setup-mgmt-net.py --dry-run $(if $(LABS),--labs $(LABS),)
 
-# 교육생 점프 계정 — 셸 없는 ProxyJump 전용. 콘솔에 등록된 키에서 만든다.
-jumpaccess:
-	@$(PY) tools/gen-jumpaccess.py $(if $(LAB),--lab $(LAB),)
-
-# 교육생용 Xshell 세션 폴더. 웹 콘솔 [접속 키] 의 [Xshell 세션 내려받기] 와 같은 것.
-xshell:
-	@$(PY) tools/gen-xshell.py --lab $(LAB) $(if $(USER_),--user $(USER_),)
-
-# root 헬퍼(/usr/local/sbin/lab-access-apply)가 읽는 정책. 랩 주소를 바꾸면 다시 만든다.
+# root 헬퍼(/usr/local/sbin/lab-mgmt-apply)가 읽는 정책. 랩 주소를 바꾸면 다시 만든다.
 policy:
 	@$(PY) tools/gen-policy.py
-
-# Proxmox 콘솔 계정 — **랩당 1개**. 그 랩 VM 화면만 열 수 있다.
-# SSH 가 죽었을 때의 최후 경로(M0 실습 5)를 성립시킨다.
-consoleaccess:
-	@$(PY) tools/gen-console-access.py $(if $(LAB),--lab $(LAB),)
 
 # 관리망 브리지 — **최초 1회**. 랩을 지워도 이 브리지는 남는다 (운영 서버 NIC 이 꽂혀 있다).
 mgmt:

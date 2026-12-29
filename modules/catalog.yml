@@ -1,0 +1,91 @@
+# 카테고리 → 코스 → 모듈. 첫 화면이 이 순서대로 그려진다.
+#
+#   modules   이 코스에서 배우는 모듈. 앞에서부터 하나씩 열린다. 비우면 「준비 중」 으로 나온다.
+#   requires  먼저 마쳐야 하는 코스나 모듈의 id. 없으면 처음부터 열려 있다.
+#   art       카드에 그릴 장비 (tools/devices.py 의 역할: host switch router server edge cloud)
+#
+# 모든 모듈은 한 코스에만 들어간다. make check 가 빠지거나 겹친 것을 찾는다.
+tracks:
+  - id: network
+    title: 네트워크
+    en: Networking
+    summary: 장비를 연결하고 통신이 되게 만듭니다. 처음이라면 여기서 시작하세요.
+    art: [host, switch, router]
+    courses:
+      - id: basics
+        title: 네트워크 기초
+        summary: 랜선을 꽂는 것부터 다른 네트워크와 통신하기까지, 가장 먼저 배우는 내용입니다.
+        art: host
+        modules: [m00, m01, m02, m03]
+      - id: switching
+        title: 스위칭
+        summary: STP, EtherChannel, port security 로 끊기지 않는 스위치 구성을 만듭니다.
+        art: switch
+        requires: [basics]
+        modules: []
+      - id: routing
+        title: 라우팅
+        summary: OSPF 로 경로를 자동으로 배우고, VRRP 로 게이트웨이를 이중화하고, IPv6 를 씁니다.
+        art: router
+        requires: [basics]
+        modules: [m04, m05, m06]
+      - id: services
+        title: 네트워크 서비스
+        summary: TCP 와 UDP, DNS, HTTP, FTP 가 네트워크 위에서 어떻게 동작하는지 봅니다.
+        art: server
+        requires: [basics]
+        modules: [m07, m09]
+      - id: troubleshooting
+        title: 장애 진단
+        summary: 배운 내용을 모아 어디가 끊겼는지 순서대로 찾습니다.
+        art: host
+        requires: [routing, services, firewall]
+        modules: [m11]
+      - id: sdn
+        title: SDN
+        summary: 컨트롤러 하나로 여러 장비를 관리하는 방식을 배웁니다.
+        art: cloud
+        requires: [routing]
+        modules: []
+  - id: secure
+    title: 네트워크 보안
+    en: Secure Networking
+    summary: 허용할 통신과 막을 통신을 나누고, 안전하게 연결합니다.
+    art: [cloud, edge, server]
+    courses:
+      - id: firewall
+        title: NAT 와 방화벽
+        summary: 사설 IP 로 인터넷에 나가고, 필요한 서비스만 외부에 엽니다.
+        art: edge
+        requires: [m04, services]
+        modules: [m10]
+      - id: acl
+        title: ACL
+        summary: 출발지, 목적지, 포트로 통신을 허용하거나 막습니다.
+        art: router
+        requires: [basics]
+        modules: []
+      - id: vpn
+        title: VPN
+        summary: 인터넷을 거쳐 두 사무실을 암호화된 통로로 연결합니다.
+        art: cloud
+        requires: [firewall]
+        modules: []
+  - id: secops
+    title: 보안 관제
+    en: Security Operations
+    summary: 오가는 패킷과 기록을 보고 이상한 점을 찾습니다.
+    art: [server, host]
+    courses:
+      - id: packet
+        title: 패킷 분석
+        summary: 패킷을 캡처해 어디서 무엇이 잘못됐는지 확인합니다.
+        art: host
+        requires: [m04, m07]
+        modules: [m08]
+      - id: detection
+        title: 로그와 탐지
+        summary: 방화벽과 서버의 로그에서 공격 흔적을 찾습니다.
+        art: server
+        requires: [firewall]
+        modules: []

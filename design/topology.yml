@@ -39,8 +39,8 @@ management:
   # 실제 대역은 config/site.yml 의 networks.management 에서 계산된다
   note: |
     랩 N 의 관리망은 config/site.yml 의 networks.management 를 /24 로 자른 N 번째 조각이다.
-    Proxmox 호스트가 그 대역의 .1 을, 점프 호스트가 .9 를 갖는다.
-    Ansible 과 Terraform 은 점프 호스트에서 실행한다.
+    Proxmox 호스트가 그 대역의 .1 을, 운영 서버가 .9 를 갖는다.
+    Ansible 과 Terraform 은 운영 서버에서 실행한다.
     주소를 바꾸려면 config/site.yml 의 networks.management 한 줄만 고치면 된다.
 
 # -----------------------------------------------------------------------------

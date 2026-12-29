@@ -8,11 +8,7 @@
 #    ./install.sh                 설치만
 #    ./install.sh --service       설치 + systemd 서비스 등록 (부팅 시 자동 기동)
 #    ./install.sh --no-apt        OS 패키지 설치를 건너뛴다 (권한이 없거나 이미 있을 때)
-#    ./install.sh --no-jump-apply 점프 계정 적용 권한을 설치하지 않는다
-#
-#  점프 계정 적용 권한은 **기본으로 설치한다.** 예전에는 --jump-apply 를 따로
-#  줘야 했는데, 그걸 안 준 서버에서는 교육생이 키를 등록해도 아무 일도 일어나지
-#  않았다 — 그리고 화면에는 그 사실이 드러나지 않았다. 기본값이어야 맞다.
+#    ./install.sh --no-root-helper 관리망 연결 권한을 설치하지 않는다
 #
 #  폐쇄망이면 Terraform zip 을 미리 받아 두고:
 #    TERRAFORM_ZIP=/tmp/terraform_1.9.8_linux_amd64.zip ./install.sh
@@ -27,7 +23,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="$ROOT/console/.venv"
 DO_APT=1
 DO_SERVICE=0
-DO_JUMP=1
+DO_HELPER=1
 PORT="${PORT:-8080}"
 
 G=$'\033[32m'; Y=$'\033[33m'; R=$'\033[31m'; B=$'\033[34m'; N=$'\033[0m'
@@ -39,10 +35,9 @@ die()  { echo "  ${R}✘${N} $*" >&2; exit 1; }
 for a in "$@"; do
   case "$a" in
     --service) DO_SERVICE=1 ;;
-    --jump-apply) DO_JUMP=1 ;;          # 예전 이름 — 이제 기본값이라 아무 일도 하지 않는다
-    --no-jump-apply) DO_JUMP=0 ;;
+    --no-root-helper) DO_HELPER=0 ;;
     --no-apt)  DO_APT=0 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) die "모르는 옵션: $a" ;;
   esac
 done
@@ -59,7 +54,7 @@ case "${ID_LIKE:-$ID}" in
 esac
 
 SUDO=""
-if [ "$DO_APT" = 1 ] || [ "$DO_SERVICE" = 1 ] || [ "$DO_JUMP" = 1 ] || ! command -v terraform >/dev/null; then
+if [ "$DO_APT" = 1 ] || [ "$DO_SERVICE" = 1 ] || [ "$DO_HELPER" = 1 ] || ! command -v terraform >/dev/null; then
   command -v sudo >/dev/null || die "sudo 가 필요하다"
   sudo -v || die "sudo 권한이 없다. --no-apt 로 돌리고 Terraform 은 직접 설치할 것"
   SUDO=sudo
@@ -191,30 +186,40 @@ if [ "$DO_SERVICE" = 1 ]; then
   fi
 fi
 
-# ------------------------------------------------- 6.5 점프 계정 적용 권한 (선택)
-#  교육생이 늘 때마다 관리자가 서버에 들어가 `sudo ./dist/jump-access.sh` 를 치는 일을
-#  콘솔 버튼으로 옮긴다. 그러려면 콘솔 계정에 sudo 를 줘야 하는데, 순진하게 주면
-#
-#      콘솔 계정이 dist/jump-access.sh 를 쓸 수 있다
-#        + sudo 로 그 파일을 실행할 수 있다
-#        = 콘솔 계정이 곧 root 다  (sudo 를 준 의미가 없다)
-#
+# ------------------------------------------------- 6.5 관리망 연결 권한
+#  이 서버를 랩 관리망에 붙이려면 netplan 을 써야 하고, 그 일에만 root 가 필요하다.
+#  콘솔 계정이 고칠 수 있는 파일을 sudo 로 돌리면 콘솔 계정이 곧 root 가 된다.
 #  그래서 **콘솔 계정이 건드릴 수 없는 것만** 실행하게 한다.
-#    · 실행되는 코드는 root 소유 /usr/local/sbin/lab-access-apply 하나뿐이고
-#      저장소(tools/, dist/)를 읽지도 실행하지도 않는다
-#    · 주소·경로는 root 소유 policy.json 에서 온다
-#    · 콘솔에서 오는 것은 DB 의 데이터뿐이고 헬퍼가 이름·공개키를 다시 검증한다
+#    · 실행되는 코드는 root 소유 /usr/local/sbin/lab-mgmt-apply 하나뿐이다
+#    · 주소는 root 소유 policy.json 에서 온다
 #    · sudoers 규칙에는 인자 자리가 없다 (와일드카드 금지)
-if [ "$DO_JUMP" = 1 ]; then
-  step "점프 계정 적용 권한"
-  HELPER=/usr/local/sbin/lab-access-apply
+if [ "$DO_HELPER" = 1 ]; then
+  step "관리망 연결 권한"
   MHELPER=/usr/local/sbin/lab-mgmt-apply
   POLDIR=/etc/my-network-lab
   SUDOERS=/etc/sudoers.d/my-network-lab
   ME="$(id -un)"
 
-  $SUDO install -o root -g root -m 0755 "$ROOT/deploy/lab-access-apply.py" "$HELPER"
-  ok "$HELPER  (root:root 0755)"
+  # 장비에는 콘솔의 브라우저 터미널로만 들어간다. 이 서버를 거치는 SSH 계정이 있으면 닫는다.
+  SNIPPET=/etc/ssh/sshd_config.d/60-lab-jump.conf
+  while IFS=: read -r u _ _ _ gecos home _; do
+    case "$gecos" in *my-network-lab*) ;; *) continue ;; esac
+    [ "$u" != "$ME" ] || continue
+    $SUDO rm -f "$home/.ssh/authorized_keys"
+    $SUDO passwd -l "$u" >/dev/null 2>&1 || true
+    ok "$u 의 SSH 접속을 닫았다 (계정과 홈은 남긴다)"
+  done < <(getent passwd)
+  if [ -e "$SNIPPET" ]; then
+    # 제한을 먼저 걷으면 안 된다. 위에서 키를 지운 뒤에 걷는다.
+    $SUDO rm -f "$SNIPPET"
+    if $SUDO sshd -t; then
+      $SUDO systemctl reload ssh 2>/dev/null || $SUDO systemctl reload sshd 2>/dev/null || true
+      ok "$SNIPPET 제거"
+    else
+      warn "sshd 설정 검사 실패 — reload 하지 않았다. 직접 확인할 것"
+    fi
+  fi
+  $SUDO rm -f /usr/local/sbin/lab-access-apply
 
   $SUDO install -o root -g root -m 0755 "$ROOT/deploy/lab-mgmt-apply.py" "$MHELPER"
   ok "$MHELPER  (root:root 0755)"
@@ -223,15 +228,12 @@ if [ "$DO_JUMP" = 1 ]; then
   python3 "$ROOT/tools/gen-policy.py" | $SUDO tee "$POLDIR/policy.json" >/dev/null
   $SUDO chown root:root "$POLDIR/policy.json"
   $SUDO chmod 0644 "$POLDIR/policy.json"
-  ok "$POLDIR/policy.json  (랩 주소 · DB 경로)"
+  ok "$POLDIR/policy.json  (관리망 주소)"
 
   # visudo -c 로 먼저 검사한다. 깨진 sudoers 를 넣으면 그 서버에서 sudo 자체가 죽는다.
   TMPS=$(mktemp)
-  printf '# my-network-lab — 웹 콘솔이 교육생 점프 계정을 적용한다.\n' > "$TMPS"
-  printf '# 두 가지 실행만 허용한다: 인자 없이(적용), 그리고 --probe(권한 확인).\n' >> "$TMPS"
+  printf '# my-network-lab — 웹 콘솔이 이 서버를 관리망에 연결한다.\n' > "$TMPS"
   printf '# sudoers 에서 인자를 안 적으면 **모든 인자가 허용된다** — 그래서 ""(빈 인자)로 못 박는다.\n' >> "$TMPS"
-  printf '%s ALL=(root) NOPASSWD: %s "", %s --probe\n' "$ME" "$HELPER" "$HELPER" >> "$TMPS"
-  printf '# 관리망 연결도 같은 방식이다 — netplan 을 쓰는 부분만 root 로 넘긴다.\n' >> "$TMPS"
   printf '%s ALL=(root) NOPASSWD: %s "", %s --probe, %s --show\n' "$ME" "$MHELPER" "$MHELPER" "$MHELPER" >> "$TMPS"
 
   # requiretty 는 sudo 1.9.17 에서 아예 사라졌다 (Ubuntu 26.04 이상).
@@ -239,7 +241,6 @@ if [ "$DO_JUMP" = 1 ]; then
   # 있으면 명시하고, 없으면 조용히 뺀다 — 어차피 기본값이 off 라 동작은 같다.
   TMPT=$(mktemp)
   cat "$TMPS" > "$TMPT"
-  printf 'Defaults!%s !requiretty\n' "$HELPER" >> "$TMPT"
   printf 'Defaults!%s !requiretty\n' "$MHELPER" >> "$TMPT"
   if $SUDO visudo -cf "$TMPT" >/dev/null 2>&1; then
     cat "$TMPT" > "$TMPS"
@@ -256,16 +257,8 @@ if [ "$DO_JUMP" = 1 ]; then
   rm -f "$TMPS"
 
   # 콘솔이 쓰는 것과 **똑같은 방법**으로 확인한다.
-  # 예전에는 여기서 --dry-run 을, 콘솔에서는 `sudo -n -l` 을 썼다. 뒤엣것은
-  # 권한 목록을 요구하는 것이라 sudo 가 비밀번호를 묻고(verifypw 기본값 all),
-  # 그래서 여기서는 "쓸 수 있다" 는데 콘솔에서는 버튼이 영영 안 나왔다.
-  if sudo -n "$HELPER" --probe >/dev/null 2>&1; then
-    ok "콘솔이 점프 계정을 직접 적용한다 — 교육생이 키를 넣으면 자동으로 반영된다"
-  else
-    warn "sudo -n 확인에 실패했다 — 콘솔은 계속 '복사할 명령' 으로 안내한다"
-  fi
   if sudo -n "$MHELPER" --probe >/dev/null 2>&1; then
-    ok "콘솔에 [관리망 연결] 버튼이 생긴다 — 서버에 들어와 make 를 칠 일이 없다"
+    ok "콘솔이 관리망 연결을 스스로 한다"
   else
     warn "sudo -n 확인에 실패했다 — 관리망 연결은 계속 'make mgmt-net' 안내로 남는다"
   fi
@@ -299,20 +292,12 @@ cat <<EOF
 
        토큰이 확인되면 **콘솔이 남은 설치를 스스로 진행한다.**
        누를 것이 없다. [설치] 화면이 무엇이 끝났는지 보여 준다:
-         · 교육생 접속 파일 (dist/console-access.sh)
          · 관리망 브리지            ← Proxmox 에 만든다
          · 이 서버를 관리망에 연결   ← netplan
-         · 점프 계정                ← 교육생이 키를 넣을 때마다 저절로
 
        콘솔이 못 하는 것만 그 화면에 사유와 함께 남는다.
 
-  4. dist/console-access.sh 를 Proxmox 호스트로 옮겨 root 로 한 번 실행한다.
-       scp $ROOT/dist/console-access.sh root@<노드>:/tmp/
-       ssh root@<노드> /tmp/console-access.sh
-     랩당 1계정이고 권한은 랩 풀에 걸린다 — 교육생이 늘어도, 랩을 지웠다
-     다시 만들어도 그대로 남는다. 랩 수를 늘릴 때만 다시 실행한다.
-
-  5. 초록이 되면 랩 화면에서 [랩 생성]. make 를 칠 일은 없다.
+  4. 초록이 되면 계정을 만들어 나눠 준다. 랩은 교재에서 [실습 시작] 을 누르면 만들어진다.
 
   전체 절차: docs/DEPLOY.md
 EOF

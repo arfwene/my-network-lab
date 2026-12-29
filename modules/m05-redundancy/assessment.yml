@@ -7,36 +7,32 @@ quiz:
       type: single
       text: |
         M4 에서 Site-A ↔ Site-B 경로를 둘로 만들었습니다. 그런데도 `r1` 을 끄면
-        `pc1` 은 한 발도 못 나갑니다. 왜인가요?
+        `pc1` 은 다른 대역과 통신하지 못합니다. 왜인가요?
       choices:
-        - "OSPF 가 수렴하는 데 시간이 걸려 그동안만 끊기는 것입니다"
-        - "pc1 의 게이트웨이 주소가 r1 에만 있어 첫 홉이 사라집니다"
+        - "OSPF 가 경로를 다시 계산하는 동안에만 잠시 끊깁니다"
+        - "pc1 의 default gateway 가 r1 뿐이라 첫 홉이 없어집니다"
         - "r5 의 cost 가 높아 백업 경로가 선택되지 않기 때문입니다"
-        - "pc1 이 r1 의 MAC 을 캐시에 갖고 있어 잠시 못 나가는 것입니다"
+        - "pc1 의 ARP 표에 r1 의 MAC 이 남아 있어 잠시 끊깁니다"
       answer: [1]
       explain: |
-        경로가 몇 개든 **첫 홉이 하나면 그 하나가 SPOF** 입니다.
-        `pc1` 은 자기 대역 밖으로 나갈 때 게이트웨이에게 넘기는데, 그 주소를 가진 장비가
-        `r1` 뿐입니다. r1 이 없으면 패킷은 Site-A 를 벗어나지도 못합니다.
-        OSPF 도 cost 도 그 뒤의 이야기입니다 (2.1).
+        경로가 여러 개여도 게이트웨이가 하나면 그 라우터가 SPOF 입니다.
+        `pc1` 은 다른 대역으로 가는 패킷을 모두 게이트웨이로 보내는데, 그 주소를 가진 장비가 `r1` 뿐입니다.
 
     - id: q2
       see: "2.3"
       type: single
       text: |
-        VRRP 를 켜면 게이트웨이 주소에 대응하는 MAC 이 각 라우터의 진짜 MAC 이 아니라
+        VRRP 를 켜면 게이트웨이 주소에 대응하는 MAC 이 각 각 라우터의 실제 MAC 이 아니라
         `00:00:5e:00:01:xx` 라는 가상 MAC 이 됩니다. 이렇게 하는 이유로 맞는 것은?
       choices:
-        - "라우터의 진짜 MAC 을 숨겨 보안을 높이기 위해서입니다"
+        - "라우터의 실제 MAC 을 숨겨야 공격자가 장비를 알아낼 수 없기 때문입니다"
         - "두 라우터가 같은 MAC 을 써야 스위치가 부하를 나눠 주기 때문입니다"
-        - "넘어갈 때 MAC 이 함께 넘어가야 단말의 ARP 캐시가 그대로 맞기 때문입니다"
-        - "가상 IP 는 실주소가 아니라 별도의 MAC 이 없으면 통신할 수 없기 때문입니다"
+        - "MASTER 가 바뀌어도 PC 의 ARP 표를 그대로 쓸 수 있기 때문입니다"
+        - "가상 IP 는 실주소가 아니라서 ARP 로 물어볼 수 없기 때문입니다"
       answer: [2]
       explain: |
-        단말은 게이트웨이의 MAC 을 캐시에 담아 두고 몇 분씩 씁니다.
-        IP 만 넘어가고 MAC 이 각자의 것이라면, 넘어간 뒤에도 단말은 **죽은 라우터의 MAC 으로**
-        계속 보냅니다. 캐시가 만료될 때까지 통신이 안 됩니다.
-        MAC 까지 넘어가면 단말은 아무것도 안 바꿔도 되고, 스위치만 포트를 다시 배우면 끝입니다 (2.3).
+        PC 는 게이트웨이의 MAC 을 ARP 표에 저장해 두고 씁니다. IP 만 넘어가면 PC 는 멈춘 라우터의 MAC 으로 계속 보냅니다.
+        가상 MAC 도 함께 넘어가면 PC 는 그대로 두고, 스위치만 그 MAC 의 포트를 다시 배우면 됩니다.
 
     - id: q3
       see: "2.3"
@@ -45,42 +41,40 @@ quiz:
         VRID 가 `{{ vrrp.vlan20.vrid }}` 인 VRRP 그룹의 **가상 MAC** 은? (주소만)
       answer: ["{{ vrrp.vlan20.virtual_mac }}"]
       explain: |
-        `00:00:5e:00:01:` 뒤에 VRID 를 16진수로 붙입니다. {{ vrrp.vlan20.vrid }} → `{{ '%02x' % vrrp.vlan20.vrid }}`.
-        지어내는 값이 아니라 규칙으로 정해지므로, **같은 L2 에서 VRID 가 겹치면 MAC 이 겹칩니다** (2.3).
+        `00:00:5e:00:01:` 뒤에 VRID 를 16진수로 붙입니다. {{ vrrp.vlan20.vrid }} 은 `{{ '%02x' % vrrp.vlan20.vrid }}` 입니다.
+        그래서 같은 VLAN 에서 VRID 가 겹치면 가상 MAC 도 겹칩니다.
 
     - id: q4
       see: "2.5"
       type: single
       text: |
-        광고 간격이 1초, `r5` 의 우선순위가 {{ vrrp.vlan10.routers.r5.priority }} 입니다.
-        `r5` 가 "MASTER 가 죽었다" 고 판단하기까지 기다리는 시간에 가장 가까운 것은?
+        광고 간격이 1초, `r5` 의 priority 가 {{ vrrp.vlan10.routers.r5.priority }} 입니다.
+        `r5` 가 MASTER 가 멈췄다고 판단하기까지 기다리는 시간에 가장 가까운 것은?
       choices:
-        - "1초 — 광고가 한 번만 빠져도 죽은 것으로 보고 곧바로 넘겨받습니다"
-        - "10초 — OSPF 의 Hello 와 같은 값을 그대로 가져다 씁니다"
-        - "40초 — OSPF 의 Dead 와 같은 값을 그대로 가져다 씁니다"
-        - "약 3.6초 — 광고 간격의 세 배에 우선순위로 정해지는 여유를 더합니다"
+        - "1초 — 광고가 한 번만 빠져도 바로 MASTER 가 됩니다"
+        - "10초 — OSPF 의 Hello 타이머와 같은 값을 씁니다"
+        - "40초 — OSPF 의 Dead 타이머와 같은 값을 씁니다"
+        - "약 3.6초 — 광고 간격의 세 배에 Skew Time 을 더합니다"
       answer: [3]
       explain: |
-        `Master Down Interval = 광고 간격 × 3 + Skew`, `Skew = (256 − 우선순위) / 256` 초입니다.
-        우선순위 {{ vrrp.vlan10.routers.r5.priority }} 면 Skew 는 약 0.6초, 합계는 약 3.6초입니다.
-        Skew 에 우선순위를 넣은 이유는 BACKUP 이 여럿일 때 **높은 쪽이 먼저 나서게** 하려는 것입니다 (2.5).
+        Master Down Interval 은 `광고 간격 × 3 + Skew Time` 이고, Skew Time 은 `(256 − priority) / 256` 초입니다.
+        priority 가 {{ vrrp.vlan10.routers.r5.priority }} 이면 Skew Time 은 약 0.6초이므로 합은 약 3.6초입니다.
 
     - id: q5
       see: "2.5"
       type: single
       text: |
-        0.2초 간격으로 ping 을 보내는 동안 MASTER 가 멈추자 열일곱 개를 잃었습니다. 그 라우터가 살아나 자리를 되찾을 때는 하나도 안 잃었습니다.
-        이 비대칭의 이유로 맞는 것은?
+        0.2초 간격으로 ping 을 보내는 동안 MASTER 가 멈추자 17개가 손실됐습니다. 그 라우터가 살아나 다시 MASTER 가 될 때는 손실이 없었습니다.
+        이 차이의 이유로 맞는 것은?
       choices:
-        - "되찾을 때는 preempt 가 꺼져 있어 자리가 안 바뀌기 때문입니다"
-        - "되찾을 때는 이미 ARP 캐시가 채워져 있어 조회가 필요 없기 때문입니다"
-        - "멈췄을 때는 죽었는지를 기다려 판단하고, 되찾을 때는 살아난 쪽이 먼저 말하기 때문입니다"
-        - "멈췄을 때는 경로를 다시 계산하지만 되찾을 때는 계산이 필요 없기 때문입니다"
+        - "돌아올 때는 preempt 가 꺼져 있어서 MASTER 가 바뀌지 않기 때문입니다"
+        - "돌아올 때는 PC 의 ARP 표가 채워져 있어서 MAC 을 묻지 않기 때문입니다"
+        - "멈출 때는 BACKUP 이 기다린 뒤 바뀌고, 돌아올 때는 광고를 받고 바뀌기 때문입니다"
+        - "멈출 때는 OSPF 가 경로를 계산하고, 돌아올 때는 계산하지 않기 때문입니다"
       answer: [2]
       explain: |
-        "죽었다" 는 **증거가 없어서** 내리는 판단이라 기다릴 수밖에 없습니다 (Master Down Interval).
-        반대로 살아난 쪽은 자기 우선순위를 실은 광고를 곧바로 보내고, 낮은 쪽은 그것을 보고 물러납니다.
-        기다릴 것이 없으니 순단도 없습니다 (2.5).
+        MASTER 가 멈추면 BACKUP 은 광고가 끊긴 채 Master Down Interval(약 3.6초)이 지나야 MASTER 가 됩니다.
+        돌아올 때는 priority 가 더 큰 광고를 받을 때까지 기존 MASTER 가 계속 일합니다. 그래서 거의 끊기지 않습니다.
 
     - id: q6
       see: "2.7"
@@ -89,81 +83,76 @@ quiz:
         `pc1` 에서 `ping {{ gw.vlan10 }}` 은 되는데 `ping {{ ip.web }}` 은 안 됩니다.
         `r1` 은 여전히 MASTER 입니다. 무엇을 의심해야 하나요?
       choices:
-        - "VRRP 가 아직 수렴하지 않았습니다. 몇 초 더 기다리면 저절로 됩니다"
-        - "MASTER 쪽의 위쪽 경로가 죽었습니다. VRRP 는 그쪽을 보지 않습니다"
-        - "가상 MAC 이 스위치에 학습되지 않아 그 너머로 나가지 못합니다"
-        - "BACKUP 쪽이 같은 주소를 들고 있어 응답이 둘로 갈라지고 있습니다"
+        - "VRRP 의 MASTER 가 아직 정해지지 않았습니다. 몇 초 더 기다립니다"
+        - "MASTER 에서 web 으로 가는 경로가 끊겼습니다. 라우팅을 확인합니다"
+        - "스위치가 가상 MAC 을 배우지 못했습니다. MAC 테이블을 확인합니다"
+        - "두 라우터가 모두 가상 IP 로 응답하고 있습니다. 광고를 확인합니다"
       answer: [1]
       explain: |
-        VRRP 는 **첫 홉만** 담당합니다. 사용자망 쪽 포트가 멀쩡하면 위쪽이 다 끊겨도 MASTER 를 유지합니다.
-        패킷은 MASTER 까지 잘 가고 거기서 갈 곳이 없어 버려집니다.
-        실장비는 추적(tracking)으로 위쪽이 죽을 때 우선순위를 스스로 낮춰 자리를 넘깁니다 (2.7).
+        VRRP 는 첫 홉만 맡습니다. 사용자망 쪽 포트가 정상이면 위쪽 링크가 모두 끊겨도 MASTER 로 남습니다.
+        Cisco 장비에서는 interface tracking 으로 위쪽 링크가 끊길 때 priority 를 낮춰 MASTER 를 넘깁니다.
 
     - id: q7
       see: "6.2"
       type: single
       text: |
-        두 라우터가 **둘 다** 자기가 MASTER 라고 합니다. 가장 먼저 볼 곳은?
+        두 라우터가 **둘 다** MASTER 로 나옵니다. 가장 먼저 볼 곳은?
       choices:
-        - "두 라우터의 우선순위 설정. 같은 값이면 둘 다 MASTER 가 됩니다"
-        - "두 라우터 사이의 L2 경로. 서로의 광고가 안 닿고 있습니다"
-        - "가상 IP 설정. 서로 다른 주소를 적었을 것입니다"
-        - "단말의 ARP 캐시. 둘 중 하나만 학습돼 있을 것입니다"
+        - "두 라우터의 priority 설정. 같은 값이면 둘 다 MASTER 가 됩니다"
+        - "두 라우터 사이의 L2 연결. 서로의 광고를 받지 못하고 있습니다"
+        - "두 라우터의 OSPF 설정. neighbor 를 맺지 못하고 있습니다"
+        - "PC 의 ARP 표. 두 라우터의 MAC 이 모두 저장돼 있습니다"
       answer: [1]
       explain: |
-        광고를 못 받으면 각자 "상대가 죽었다" 고 판단합니다 — 스플릿 브레인입니다.
-        `show vrrp` 의 `Advertisements Rx` 가 0 이면 확정입니다.
-        우선순위가 같아도 둘 다 MASTER 가 되지는 않습니다 — 그때는 실주소가 큰 쪽이 이깁니다 (2.4 · 6.2).
+        광고를 받지 못하면 두 라우터가 모두 MASTER 가 됩니다. 이 상태를 split-brain 이라고 합니다.
+        `show vrrp` 의 `Advertisements Rx` 가 0 인지 봅니다. priority 가 같을 때는 실주소가 큰 쪽만 MASTER 가 됩니다 (2.4).
 
     - id: q8
       see: "2.6"
       type: single
       text: |
-        `r5` 의 우선순위를 200 으로 올렸더니 곧바로 MASTER 가 됐습니다.
-        같은 일을 했는데 자리가 안 바뀌는 현장도 있습니다. 그 차이는?
+        `r5` 의 priority 를 200 으로 올렸더니 몇 초 뒤 MASTER 가 됐습니다.
+        다른 네트워크에서는 똑같이 올려도 MASTER 가 바뀌지 않았습니다. 그 이유는?
       choices:
-        - "그 현장은 VRRP 가 아니라 HSRP 를 쓰고 있습니다"
-        - "그 현장은 광고 간격이 길어 반영에 몇 분이 걸립니다"
-        - "그 현장은 preempt 가 꺼져 있습니다"
-        - "그 현장은 우선순위 255 를 쓰는 라우터가 있습니다"
+        - "가상 IP 가 서로 다릅니다"
+        - "OSPF cost 가 더 큽니다"
+        - "preempt 가 꺼져 있습니다"
+        - "VRID 가 100 보다 큽니다"
       answer: [2]
       explain: |
-        preempt 가 꺼져 있으면 우선순위가 높아도 **현직 MASTER 가 계속 듭니다.**
-        순단을 한 번으로 줄이려고 일부러 끄는 곳이 있습니다.
-        의도한 것이면 그대로 두고 문서에 적습니다 — 모르고 있으면 "설정이 안 먹는다" 로 시간을 씁니다 (2.6).
+        preempt 가 꺼져 있으면 priority 를 높여도 지금 MASTER 가 계속 일합니다.
+        VRRP 는 기본으로 켜져 있고, Cisco HSRP 는 꺼져 있어서 `standby 10 preempt` 로 켭니다.
 
     - id: q9
       see: "3.2"
       type: single
       text: |
-        VRRP 를 켜기 전에 `r1` 의 서브인터페이스에서 `{{ gw.vlan10 }}` 를 내리고
+        VRRP 를 켜기 전에 `r1` 의 서브인터페이스에서 `{{ gw.vlan10 }}` 를 지우고
         `{{ vrrp.vlan10.routers.r1.ipv4 }}` 로 바꿉니다. 이 단계가 필요한 이유는?
       choices:
-        - "가상 IP 는 실주소로 가진 장비가 없어야 두 대가 나눠 들 수 있기 때문입니다"
-        - "실주소와 가상 IP 가 같으면 우선순위 계산이 어긋나기 때문입니다"
-        - "FRR 은 서브인터페이스에 주소가 둘 이상 붙는 것을 허용하지 않기 때문입니다"
-        - "가상 IP 는 대역의 마지막 주소여야 한다는 규칙이 있기 때문입니다"
+        - "가상 IP 는 특정 라우터의 실주소가 아니어야 MASTER 가 바뀔 때 넘어가기 때문입니다"
+        - "가상 IP 는 PC 의 게이트웨이 주소와 달라야 ARP 응답이 겹치지 않기 때문입니다"
+        - "서브인터페이스의 주소가 바뀌어야 OSPF 가 neighbor 를 새로 맺을 수 있기 때문입니다"
+        - "라우터의 실주소는 가상 IP 보다 작은 번호여야 한다는 규칙이 있기 때문입니다"
       answer: [0]
       explain: |
-        가상 IP 는 **그때 MASTER 인 쪽**이 드는 주소입니다. 한 대가 실주소로 붙들고 있으면
-        그 대는 죽어도 주소를 놓지 않습니다 — 이중화가 성립하지 않습니다.
-        (실주소로 가진 라우터를 두는 방식도 규격에는 있습니다. 그때는 우선순위가 255 로 고정됩니다.)
+        가상 IP 는 그때 MASTER 인 라우터가 맡는 주소입니다. 그래서 두 라우터는 각자 다른 실주소를 갖고, 게이트웨이 주소는 가상 IP 로만 씁니다.
+        표준에는 가상 IP 를 실주소로 가진 라우터를 두는 방식도 있고, 그때 priority 는 255 입니다 (2.4).
 
     - id: q10
       see: "8"
       type: single
       text: |
-        "VRRP 를 켰으니 라우터 두 대가 트래픽을 나눠 지고 있다" — 이 말에 대한 판단으로 맞는 것은?
+        "VRRP 를 켰으니 라우터 두 대가 트래픽을 나눠 처리한다" 는 말에 대한 판단으로 맞는 것은?
       choices:
-        - "맞습니다. 두 대가 같은 가상 IP 를 들고 있으므로 자연히 반씩 나눠 받습니다"
-        - "맞습니다. 다만 스위치가 두 포트로 나눠 보내 주어야 비로소 성립합니다"
-        - "틀립니다. 한 대만 일합니다. 나누려면 VLAN 마다 MASTER 를 엇갈리게 둡니다"
-        - "틀립니다. VRRP 로는 부하를 나눌 수 없으므로 GLBP 로 바꾸는 수밖에 없습니다"
+        - "맞습니다. 두 대가 같은 가상 IP 를 쓰므로 트래픽을 반씩 나눠 받습니다"
+        - "맞습니다. 스위치가 가상 MAC 을 두 포트에서 배워 나눠 보냅니다"
+        - "틀립니다. MASTER 만 일합니다. 나누려면 VLAN 마다 MASTER 를 다르게 둡니다"
+        - "틀립니다. BACKUP 만 일합니다. 나누려면 두 라우터의 VRID 를 다르게 둡니다"
       answer: [2]
       explain: |
-        VRRP 는 **대기(active-standby)** 구성입니다. BACKUP 은 가상 IP 를 든 인터페이스를 내려 둡니다.
-        VLAN {{ vlans[10].id }} 의 MASTER 를 `r1`, VLAN {{ vlans[20].id }} 의 MASTER 를 `r5` 로 엇갈리게 두면 두 대가 다 일합니다.
-        다만 한 대가 죽으면 남은 대가 두 배를 받으므로 **용량을 그렇게 잡아 두어야** 합니다 (8).
+        한 VRID 에서는 MASTER 한 대만 일하고 BACKUP 은 기다립니다.
+        VLAN {{ vlans[10].id }} 은 `r1`, VLAN {{ vlans[20].id }} 은 `r5` 를 MASTER 로 두면 두 대가 모두 일합니다. 한 대가 멈추면 남은 한 대가 전체를 맡습니다.
 
 checks:
   required: true
@@ -171,15 +160,14 @@ checks:
     - id: vip-not-on-parent
       see: "3.2"
       kind: config
-      title: "게이트웨이 주소가 r1 의 실주소에서 내려갔는가 ★"
+      title: "게이트웨이 주소가 r1 의 실주소에서 빠졌는가"
       host: r1
       run: "ip -br addr show eth1.{{ vlans[10].id }}"
       expect_all: ["{{ vrrp.vlan10.routers.r1.ipv4 }}/"]
       expect_none: ["{{ vrrp.vlan10.virtual_ip }}/"]
       hint: |
-        가상 IP 를 실주소로 붙들고 있는 라우터가 있으면 이중화가 성립하지 않습니다 (3.2).
-        서브인터페이스에는 자기 주소만 있어야 하고, 가상 IP 는 가상 MAC 인터페이스에 있어야 합니다.
-        게이트웨이 주소가 남아 있으면 3.2 의 ip addr del 줄을 한 번 더 칩니다.
+        서브인터페이스에는 r1 의 실주소만 있어야 합니다 (3.2).
+        게이트웨이 주소가 남아 있으면 3.2 의 ip addr del 줄을 다시 칩니다.
 
     - id: backup-has-address
       see: "3.3"
@@ -191,13 +179,13 @@ checks:
         - "{{ vrrp.vlan10.routers.r5.ipv4 }}/"
         - "{{ vrrp.vlan20.routers.r5.ipv4 }}/"
       hint: |
-        3.3 을 건너뛰었을 수 있습니다. r5 도 그 대역에서 말을 할 수 있어야 합니다.
-        sudo ip link add link {{ port.r5.sw1 }} name {{ port.r5.sw1 }}.{{ vlans[10].id }} type vlan id {{ vlans[10].id }}
+        3.3 의 첫 블록을 r5 에서 다시 붙여 넣습니다.
+        VLAN {{ vlans[10].id }} 과 VLAN {{ vlans[20].id }} 의 서브인터페이스가 모두 있어야 합니다.
 
     - id: backup-advertises-user-nets
       see: "3.3"
       kind: config
-      title: "r5 도 사용자망을 OSPF 로 광고하는가 ★"
+      title: "r5 도 사용자망을 OSPF 로 광고하는가"
       host: r5
       # 이게 없으면 VRRP 는 넘어가는데 통신은 안 돌아온다.
       #   사용자망을 광고하는 것이 r1 하나뿐이면, r1 이 죽는 순간 그 대역이
@@ -208,7 +196,7 @@ checks:
         vtysh -c 'show ip ospf interface {{ port.r5.sw1 }}.{{ vlans[20].id }}' | grep -c 'Area'
       expect_none: ["0"]
       hint: |
-        3.3 의 마지막 단계입니다. r5 의 두 서브인터페이스를 area 에 넣고 passive 로 둡니다.
+        r5 의 두 서브인터페이스를 area 에 넣고 passive 로 둡니다 (3.3).
         r5(config)# interface {{ port.r5.sw1 }}.{{ vlans[10].id }}
         r5(config-if)# ip ospf area {{ routing.ospf.area }}
         r5(config-if)# ip ospf passive
@@ -216,25 +204,25 @@ checks:
     - id: vmac-device
       see: "3.4"
       kind: config
-      title: "가상 MAC 인터페이스가 양쪽에 있는가 ★"
+      title: "가상 MAC 인터페이스가 양쪽에 있는가"
       host: r1
       run: "ip -d link show | grep -c macvlan"
       expect: "2"
       hint: |
-        VLAN 마다 하나씩, 두 개여야 합니다 (3.4).
-        FRR 은 가상 MAC 을 단 인터페이스를 보고 VRID 를 찾습니다 — 없으면 vrrpd 가 붙지 않습니다.
+        VLAN 마다 하나씩, 두 개여야 합니다. 3.4 의 블록을 다시 붙여 넣습니다.
+        VRRP 는 이 인터페이스로 가상 IP 와 가상 MAC 을 씁니다.
 
     - id: master-r1
       see: "3.5"
       kind: state
-      title: "r1 이 두 VLAN 모두에서 MASTER 인가 ★"
+      title: "r1 이 두 VLAN 모두에서 MASTER 인가"
       host: r1
       run: "vtysh -c 'show vrrp' | grep -c 'Status (v4) *Master'"
       expect: "2"
       hint: |
-        vtysh -c 'show vrrp' 로 상태를 봅니다.
-        r5 의 우선순위가 아직 200 이면 4.2 의 마지막 단계로 설계값에 맞춥니다.
-        Advertisements Rx 가 0 이면 두 라우터 사이의 L2 를 먼저 보세요 (6.2).
+        r1 에서 show vrrp 로 상태를 봅니다.
+        r5 의 priority 가 아직 200 이면 4.2 의 마지막 단계로 설계값에 맞춥니다.
+        Advertisements Rx 가 0 인 쪽이 있으면 두 라우터 사이의 L2 를 봅니다 (6.2).
 
     - id: backup-r5
       see: "3.5"
@@ -243,45 +231,47 @@ checks:
       host: r5
       run: "vtysh -c 'show vrrp' | grep -c 'Status (v4) *Backup'"
       expect: "2"
-      hint: "둘 다 MASTER 라고 하면 서로의 광고가 안 닿는 것입니다 (6.2). 4.2 의 마지막 단계(우선순위 맞추기)도 확인해 주세요."
+      hint: |
+        둘 다 MASTER 이면 서로의 광고를 받지 못하는 것입니다 (6.2). r5 의 priority 가 200 으로 남아 있는지도 봅니다 (4.2).
 
     - id: vip-up-on-master
       see: "3.5"
       kind: config
-      title: "MASTER 만 가상 IP 를 켜고 있는가 ★"
+      title: "MASTER 인 r1 이 가상 IP 를 쓰고 있는가"
       host: r1
       run: "ip -br addr show {{ port.r1.sw1 }}.{{ vlans[10].id }}-{{ vrrp.vlan10.vrid }}"
       expect_all: ["UP", "{{ vrrp.vlan10.virtual_ip }}/"]
       hint: |
-        주소는 양쪽 다 붙어 있고, **인터페이스의 up/down 을 vrrpd 가 정합니다** (3.5).
-        MASTER 인데 DOWN 이면 vrrpd 가 안 붙은 것입니다: vtysh -c 'show vrrp'
+        r1 에서 show vrrp 를 쳐서 Status (v4) 가 Master 인지 봅니다 (3.5).
+        가상 인터페이스가 안 나오면 3.4 를 다시 합니다 (6.1).
 
     - id: trainee-sees-vmac
       see: "3.5"
       kind: state
-      title: "단말이 보는 게이트웨이 MAC 이 가상 MAC 인가 ★"
+      title: "PC 가 아는 게이트웨이 MAC 이 가상 MAC 인가"
       host: pc1
       run: "ping -c 1 -W 2 {{ gw.vlan10 }} >/dev/null 2>&1; ip neigh show {{ gw.vlan10 }}"
       expect_all: ["{{ vrrp.vlan10.virtual_mac }}"]
       hint: |
-        라우터의 진짜 MAC 이 잡히면 부모 포트가 ARP 에 답하고 있는 것입니다 (6.3).
-        캐시가 낡았을 수도 있습니다: sudo ip neigh flush dev eth1
+        r1 의 실제 MAC 이 나오면 서브인터페이스에 게이트웨이 주소가 남아 있는 것입니다 (6.3).
+        주소가 맞다면 pc1 의 ARP 표를 비웁니다: sudo ip neigh flush dev eth1
 
     - id: gw-reachable
       see: "3.5"
       kind: connectivity
-      title: "두 PC 가 게이트웨이에 닿는가"
+      title: "pc2 에서 게이트웨이까지 통신이 되는가"
       host: pc2
       run: "ping -c 2 -W 2 {{ gw.vlan20 }}"
       expect_all: ["2 received"]
-      hint: "VLAN {{ vlans[20].id }} 쪽도 함께 만들었는지 확인해 주세요. 한쪽만 하고 끝내기 쉬운 자리입니다."
+      hint: |
+        VLAN {{ vlans[20].id }} 도 3.2 ~ 3.5 를 모두 했는지 확인합니다.
 
     - id: end-to-end
       see: "4.1"
       kind: connectivity
-      title: "pc1 → web 통신이 되는가 ★"
+      title: "pc1 → web 통신이 되는가"
       host: pc1
       run: "ping -c 2 -W 2 {{ ip.web }}"
       expect_all: ["2 received"]
       hint: |
-        게이트웨이는 되는데 여기서 막히면 MASTER 의 **위쪽** 경로를 보세요 (6.4).
+        게이트웨이까지 되는데 여기서 안 되면 MASTER 의 라우팅 테이블을 봅니다 (6.4).

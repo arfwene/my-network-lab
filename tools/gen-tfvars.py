@@ -2,7 +2,10 @@
 """
 설계 -> Terraform 변수(JSON) 생성.
 
-usage:  python3 tools/gen-tfvars.py --lab 1 [--stage m11]
+usage:  python3 tools/gen-tfvars.py --lab 1 [--stage m11] [--vms m3]
+
+  --vms   이 단계까지 나오는 장비만 만든다 (없으면 전부)
+
 출력:   infra/terraform/envs/lab<N>/lab.auto.tfvars.json
 
 Terraform 이 YAML 을 직접 파싱하지 않게 한다. 주소 조합 로직은 labdesign.py 한 곳에만 둔다.
@@ -14,8 +17,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import labdesign as L
 
 
-def main(lab_id, stage):
-    nodes = L.all_nodes(lab_id, stage)
+def main(lab_id, stage, vms=None):
+    # 배선은 늘 전체다. 장비를 나중에 더 켜도 이미 있는 장비의 포트가 바뀌지 않는다.
+    keep = {n["name"] for n in L.TOPO["nodes"] if L.stage_le(n["stage"], vms or stage)}
+    nodes = [c for c in L.all_nodes(lab_id, stage) if c["node"] in keep]
     A = L.IPAM["access"]
     data = {
         "lab_id": lab_id,
@@ -76,4 +81,5 @@ def main(lab_id, stage):
 if __name__ == "__main__":
     a = sys.argv
     main(int(a[a.index("--lab") + 1]) if "--lab" in a else 1,
-         a[a.index("--stage") + 1] if "--stage" in a else "m11")
+         a[a.index("--stage") + 1] if "--stage" in a else "m11",
+         a[a.index("--vms") + 1] if "--vms" in a else None)

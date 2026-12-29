@@ -2,11 +2,13 @@
 인증 · 권한.
 
 계정 종류
-  admin : 모든 랩 + 계정 관리 + 해설 열람
-  user  : 배정받은 랩 하나에 대한 생성·실행·삭제
+  admin : 모든 모듈 + 계정 · 랩 관리 + 해설 열람
+  user  : 순서대로 열리는 모듈
+
+실습 랩은 누구나 같은 방법으로 빌려 쓴다 (labs.py).
 
 권한은 매 요청 DB 에서 다시 읽는다. 세션 쿠키에는 username 만 담는다.
-그래야 계정을 막거나 랩을 옮겼을 때 즉시 반영된다.
+그래야 계정을 막거나 권한을 바꿨을 때 즉시 반영된다.
 """
 import re
 import sys
@@ -25,60 +27,23 @@ _LOGIN = (L.SITE.get("console") or {}).get("login") or {}
 MAX_ATTEMPTS = int(_LOGIN.get("max_attempts", 5))
 LOCKOUT_MINUTES = int(_LOGIN.get("lockout_minutes", 5))
 
-# ---------------------------------------------------------------------- 권한
-LAB_CAPS = {"lab.deploy", "lab.destroy", "lab.apply", "lab.verify",
-            "lab.reset"}
-CAPABILITIES = {
-    # 랩을 하는 데 필요한 권한만. 남의 랩·계정 관리·해설은 없다.
-    "user": set(LAB_CAPS),
-    # 모든 기능 + 계정 생성/관리
-    "admin": LAB_CAPS | {"lab.all", "user.manage", "module.answers"},
-}
-ACTION_CAP = {"deploy": "lab.deploy", "destroy": "lab.destroy", "apply": "lab.apply",
-              "verify": "lab.verify", "reset": "lab.reset"}
+CAPABILITIES = {"user": set(), "admin": {"lab.all", "user.manage", "module.answers"}}
 ROLE_LABEL = {"admin": "관리자", "user": "사용자"}
 
 # ---------------------------------------------------------------------- 계정 이름
-#  콘솔 계정 이름은 **운영 서버의 OS 계정 이름이 된다** (점프 계정).
-#  그 이름은 root 권한으로 도는 useradd 에 그대로 들어가므로 여기서 좁게 막는다.
-#
-#  `str.isalnum()` 을 쓰면 안 된다 — 파이썬은 유니코드까지 참으로 본다.
-#  '한글'.isalnum() 도, 아랍 숫자 '٠' 도 통과한다. OS 계정으로는 곤란하다.
 USERNAME_RE = re.compile(r"^[a-z][a-z0-9_-]{2,31}$")
-
-# 이 이름으로 점프 계정을 만들면 시스템 계정을 덮어쓴다.
-RESERVED_NAMES = {
-    "root", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail", "news",
-    "uucp", "proxy", "www-data", "backup", "list", "irc", "gnats", "nobody",
-    "systemd-network", "systemd-resolve", "messagebus", "syslog", "_apt", "tss",
-    "uuidd", "tcpdump", "landscape", "pollinate", "sshd", "ubuntu", "debian",
-    "admin", "adm", "sudo", "docker", "terraform", "ansible", "lab",
-}
-
 
 def valid_username(name):
     """(괜찮은가, 사유). 사유는 화면에 그대로 보여 줄 수 있는 문장이다."""
     n = (name or "").strip()
     if not USERNAME_RE.match(n):
         return False, ("아이디는 영문 소문자로 시작하고 3~32자여야 합니다. "
-                       "쓸 수 있는 글자는 영문 소문자 · 숫자 · - · _ 뿐입니다 "
-                       "(이 이름이 운영 서버의 OS 계정이 된다)")
-    if n in RESERVED_NAMES:
-        return False, f"'{n}' 은 시스템이 쓰는 이름입니다. 다른 이름을 써 주세요"
+                       "쓸 수 있는 글자는 영문 소문자 · 숫자 · - · _ 뿐입니다")
     return True, ""
 
 
 def can(user, cap):
     return bool(user) and cap in CAPABILITIES.get(user.get("role", ""), set())
-
-
-def allowed_labs(user):
-    if not user:
-        return []
-    if can(user, "lab.all"):
-        lo, _hi = L.SITE["labs"]["id_range"]
-        return list(range(lo, L.SITE["labs"]["default_count"] + 1))
-    return [user["lab_id"]] if user.get("lab_id") is not None else []
 
 
 def can_see_answers(user):

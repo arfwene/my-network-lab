@@ -53,7 +53,7 @@
 
 # 설계가 말하는 물리 포트가 게스트에 아예 없으면 **여기서 멈춘다.**
 #
-#   [랩 생성] 은 단계와 상관없이 **항상 전체 토폴로지**를 꽂는다 (gen-tfvars 는
+#   Terraform 은 단계와 상관없이 **항상 전체 토폴로지**를 꽂는다 (gen-tfvars 는
 #   m11 로 돈다). 그래서 모듈이 올라간다고 다시 누를 일은 없다. 이 자리에 걸리는
 #   경우는 하나뿐이다 — **설계가 바뀐 뒤** 그 전에 만들어 둔 랩을 계속 쓰는 것.
 #   실제로 320af1b 가 r3–sw1 링크를 더하면서 sw1 eth4 · r3 eth3 이 생겼고,
@@ -84,9 +84,8 @@
       {{ node }} 에 설계가 말하는 포트가 없다 —
       {{ nic_have.stdout | replace('없음:', '') | trim }}.
       이 랩을 만든 뒤에 설계가 바뀌어 NIC 이 늘어난 것이다. NIC 을 꽂는 일은
-      Ansible 이 아니라 Terraform 이 한다. 콘솔에서 [랩 생성] 을 한 번 누른 뒤
-      [이 모듈 적용] 을 다시 누를 것 — [랩 생성] 은 이미 있는 랩을 지우지 않고
-      모자란 것만 채운다. 평소에는(설계가 그대로면) 다시 누를 일이 없다.
+      Ansible 이 아니라 Terraform 이 한다. 콘솔에서 [실습 끝내기] 를 누른 뒤
+      [실습 시작] 으로 랩을 새로 만들 것.
     quiet: true
 
 - name: netplan 설정 배포
@@ -151,17 +150,12 @@
   register: vlan_prune
   changed_when: "'removed' in vlan_prune.stdout"
 
-# --- 접속 키 -----------------------------------------------------------------
-#  tags: [keys] 가 붙은 세 작업만 키를 다룬다. 콘솔의 [지금 랩에 반영] 은
-#  --tags keys 로 이것만 돌린다 — 키 한 줄 넣자고 랩 전체를 다시 설정하지 않는다.
-#  cloud-init 은 VM 을 만들 때 한 번만 키를 넣는다. 교육생이 바뀔 때마다 VM 을 다시
-#  만들 수는 없으므로, 여기서 매 설정 적용마다 다시 쓴다.
-#  exclusive: 손으로 넣은 키는 지운다 — "랩 초기화"의 의미를 접속 경로까지 넓힌다.
+# --- SSH 키 -----------------------------------------------------------------
+#  이 노드에는 운영 서버만 SSH 로 들어온다. 설정을 적용할 때마다 다시 쓴다.
 # exclusive 로 쓰기 때문에, 관리자 키가 비어 있으면 **운영 서버 자신의 키까지 지운다.**
 # 그러면 이 노드에는 두 번 다시 들어갈 수 없다 (SSH 로만 관리하므로 복구 수단이 없다).
 # 여기서 멈추는 편이 낫다.
 - name: 관리자 공개키가 있는지 확인 (없으면 잠금 사고가 난다)
-  tags: [keys]
   ansible.builtin.assert:
     that: admin_ssh_keys | length > 0
     fail_msg: >-
@@ -170,30 +164,12 @@
       운영 서버 공개키(~/.ssh/id_ed25519.pub)를 넣고 다시 실행할 것.
     quiet: true
 
-- name: 랩 계정 authorized_keys (운영 서버 + 이 랩 교육생)
-  tags: [keys]
+- name: 랩 계정 authorized_keys (운영 서버만)
   ansible.posix.authorized_key:
     user: "{{ ansible_user }}"
-    key: "{{ (admin_ssh_keys + (trainee_ssh_keys | map(attribute='key') | list))
-             | join('\n') }}"
+    key: "{{ admin_ssh_keys | join('\n') }}"
     exclusive: true
     state: present
-
-- name: 배포된 접속 키 확인용 목록
-  tags: [keys]
-  ansible.builtin.copy:
-    dest: /etc/lab-authorized
-    mode: "0644"
-    content: |
-      # 자동 생성 (roles/common). 이 노드에 접속할 수 있는 사람.
-      # 고쳐도 다음 설정 적용 때 되돌아온다.
-      운영 서버(Ansible)  : {{ admin_ssh_keys | length }} 개
-      {% for t in trainee_ssh_keys %}
-      {{ "%-18s"|format(t.username) }} : {{ t.name or "-" }}
-      {% endfor %}
-      {% if not trainee_ssh_keys %}
-      교육생             : 없음 (콘솔에서 공개키를 등록하면 여기 나타난다)
-      {% endif %}
 
 - name: IP 포워딩 (라우터·경계 장비만)
   ansible.posix.sysctl:
@@ -228,21 +204,26 @@
   changed_when: true
 
 - name: lab-whereami 헬퍼 배포 (내 인터페이스가 어느 링크에 붙어 있는가)
-  # 접속 키만 올릴 때도 함께 깔린다. 온보딩을 마치면 교육생이 곧바로 SSH 로
-  # 들어오는데, 그때 이게 없으면 `lab-whereami` 가 "command not found" 로 끝난다.
   # 스크립트는 지금 올라가 있는 주소를 읽으므로, 설정 전에 실행해도 거짓말하지
   # 않고 "아직 설정이 안 올라갔다" 고 알려 준다.
-  tags: [keys]
   ansible.builtin.template:
     src: lab-whereami.j2
     dest: /usr/local/bin/lab-whereami
     mode: "0755"
 
+- name: 우분투의 업데이트 안내를 끈다
+  # 랩 장비는 인터넷에 나가지 못한다. 켜 두면 접속할 때마다 "Failed to connect to
+  # changelogs.ubuntu.com" 이 먼저 나와, 처음 보는 사람은 고장으로 읽는다.
+  ansible.builtin.shell: |
+    find -L /etc/update-motd.d -type f -perm /111 -print -exec chmod a-x {} +
+  args: {executable: /bin/bash}
+  register: motd_quiet
+  changed_when: motd_quiet.stdout != ''
+
 - name: 로그인 배너 (지금 어느 단계인지 항상 보이게)
-  # lab-whereami 와 같은 이유로 접속 키와 함께 깔린다. 배너가 말하는 것은
+  # 배너가 말하는 것은
   # "이 랩이 어느 단계 기준으로 만들어졌는가" 이고, 실제로 올라갔는지는
   # lab-whereami 가 답한다 — 배너는 그쪽을 가리킨다.
-  tags: [keys]
   ansible.builtin.template:
     src: motd.j2
     dest: /etc/motd

@@ -1,36 +1,6 @@
 {# 모든 화면이 쓰는 단 하나의 헤더. 관리자 화면은 [관리] 안에 모은다. #}
 {% set here = nav | default('', true) %}
-<header class="top">
-  <a class="brand" href="/">{{ site_name }}</a>
-
-  {% if here == 'lab' and nav_labs and nav_labs | length > 1 %}
-  <form class="labpick" method="get" action="/">
-    <select name="lab" onchange="this.form.submit()" aria-label="랩 고르기">
-      {% for l in nav_labs %}<option value="{{ l }}" {{ 'selected' if l == lab_id }}>lab{{ l }}</option>{% endfor %}
-    </select>
-    {% if module %}<input type="hidden" name="m" value="{{ module.id }}">{% endif %}
-  </form>
-  {% endif %}
-
-  <span class="sep"></span>
-
-  <nav class="nav">
-    <a href="/" {% if here == 'lab' %}aria-current="page"{% endif %}>학습</a>
-    <a href="/labmap" {% if here == 'labmap' %}aria-current="page"{% endif %}>랩 지도</a>
-    <a href="/appendix" {% if here == 'appendix' %}aria-current="page"{% endif %}>부록</a>
-    <a href="/history" {% if here == 'history' %}aria-current="page"{% endif %}>이력</a>
-  </nav>
-
-  <div class="spacer"></div>
-
-  {# 교육생이 손댈 수 있는 것이 아니므로 문제가 있을 때만 보인다. #}
-  <span class="healthslot {{ 'quiet' if not nav_admin }}">{% include "_health.html" %}</span>
-  {% include "_theme.html" %}
-
-  {% if nav_admin %}
-  <details class="menu">
-    <summary>관리</summary>
-    <div class="pop">
+{% macro admin_links() %}
       <div class="cap">준비</div>
       <a href="/admin/setup" {% if here == 'setup' %}aria-current="page"{% endif %}>설치 상태</a>
       <a href="/admin/settings" {% if here == 'settings' %}aria-current="page"{% endif %}>연결 설정</a>
@@ -41,20 +11,61 @@
       <div class="rev" title="콘솔 프로세스가 시작될 때 읽은 커밋입니다">{{ app_rev }}</div>
       <hr>
       <div class="cap">운영</div>
-      <a href="/admin" {% if here == 'users' %}aria-current="page"{% endif %}>계정 관리</a>
+      <a href="/admin" {% if here == 'users' %}aria-current="page"{% endif %}>계정과 랩</a>
+{% endmacro %}
+<header class="top">
+  <a class="brand" href="/">{{ site_name }}</a>
+
+  {# 휴대폰에서는 이름 대신 지금 보는 것을 적는다. 배우는 화면에서는 누르면 모듈 목록이 열린다. #}
+  {% if here == 'lab' and module %}
+  <button type="button" class="pick m-only" data-sheet="modules" aria-haspopup="dialog">
+    <span class="no" id="pickno">{{ module.id | mno }}</span><span class="t" id="pickname">{{ module.title }}</span></button>
+  <button type="button" class="btn m-only" data-sheet="side" aria-haspopup="dialog">내 랩</button>
+  {% else %}
+  <b class="pagename m-only">{{ {'labmap': '랩 지도', 'appendix': '부록', 'history': '이력', 'setup': '설치 상태',
+    'settings': '연결 설정', 'users': '계정과 랩', 'password': '비밀번호'}.get(here, page_name | default(site_name)) }}</b>
+  {% endif %}
+
+  <span class="sep"></span>
+
+  <nav class="nav">
+    <a href="/" {% if here == 'lab' %}aria-current="page"{% endif %}><svg class="m-only" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg>학습</a>
+    <a href="/labmap" {% if here == 'labmap' %}aria-current="page"{% endif %}><svg class="m-only" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="5" rx="1"/><rect x="3" y="15.5" width="6" height="5" rx="1"/><rect x="15" y="15.5" width="6" height="5" rx="1"/><path d="M12 8.5V12M6 15.5V12h12v3.5"/></svg>랩 지도</a>
+    <a href="/appendix" {% if here == 'appendix' %}aria-current="page"{% endif %}><svg class="m-only" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11v17L12 16.5l-5.5 4z"/></svg>부록</a>
+    <a href="/history" {% if here == 'history' %}aria-current="page"{% endif %}><svg class="m-only" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>이력</a>
+  </nav>
+
+  <div class="spacer"></div>
+
+  {% if lab_view %}
+  <button type="button" id="termbtn" class="termbtn" aria-controls="term" aria-expanded="false" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9.5l3 2.500-3 2.500M12.500 15H17"/></svg>
+    <span>터미널</span><small></small></button>
+  {% endif %}
+  {# 교육생이 손댈 수 있는 것이 아니므로 문제가 있을 때만 보인다. #}
+  <span class="healthslot {{ 'quiet' if not nav_admin }}">{% include "_health.html" %}</span>
+  {% include "_theme.html" %}
+
+  {% if nav_admin %}
+  <details class="menu adm">
+    <summary>관리</summary>
+    <div class="pop">
+      {{ admin_links() }}
     </div>
   </details>
   {% endif %}
 
-  <details class="menu">
-    <summary>
+  <details class="menu me">
+    <summary aria-label="내 메뉴">
+      <svg class="m-only" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-4 3.7-6 7.500-6s6.7 2 7.500 6"/></svg>
       <span class="who"><span class="name">{{ user.name | default(user.username) }}</span>
         <span class="role">{{ user.role_label }}</span></span>
     </summary>
     <div class="pop">
-      <a href="/sshkey" {% if here == 'sshkey' %}aria-current="page"{% endif %}>접속 키
-        {%- if not has_ssh_key %} <b class="pill">!</b>{% endif %}</a>
+      <div class="cap m-only">{{ user.name | default(user.username) }} · {{ user.role_label }}</div>
       <a href="/password" {% if here == 'password' %}aria-current="page"{% endif %}>비밀번호</a>
+      <button type="button" class="m-only" data-theme-toggle>밝은 화면 · 어두운 화면 바꾸기</button>
+      {% if nav_admin %}<div class="m-only"><hr>{{ admin_links() }}</div>{% endif %}
       <hr>
       <a href="/logout">나가기</a>
     </div>
@@ -62,7 +73,7 @@
 </header>
 
 {# 관리자가 지금 해야 할 일. 설치 화면을 열어 봐야 알 수 있던 것들을 앞으로 꺼낸다 —
-   콘솔이 대신 못 하는 일은 아무도 모르는 채로 남고, 그 사이 교육생은 막혀 있다.
+   콘솔이 대신 못 하는 일은 아무도 모르는 채로 남는다.
    할 일이 없으면 아무것도 그리지 않는다. #}
 {% if alerts %}
 <div class="alerts">

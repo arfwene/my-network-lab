@@ -5,12 +5,8 @@
   const log = $('#log'), jobinfo = $('#jobinfo'), consoleBox = $('#console');
   let es = null;
 
-  const labId = () => $('.actions')?.dataset.lab || '1';
   const curModule = () => $('.tabs')?.dataset.module || '';
-  // 랩 단계와 이 모듈의 관계. 서버가 _module.html 에 실어 보낸다.
-  const gapDir = () => $('.tabs')?.dataset.gap || 'ok';
   const need = () => $('.tabs')?.dataset.stage || '';
-  const now = () => $('.tabs')?.dataset.now || '';
 
   // ------------------------------------------------------------ 확인 모달
   //  경고 문구 + 영향 범위를 보여주고, 최종 확인 버튼을 따로 누르게 한다.
@@ -18,18 +14,16 @@
   const MODAL = {
     reset: {
       title: () => `랩을 ${up(need())} 시작 상태로 맞출까요?`,
-      body: () => `<p>${gapDir() === 'behind'
-        ? '이 모듈에 필요한 장비와 기본 설정을 올립니다.'
-        : '랩을 이 모듈의 처음으로 되돌립니다.'}</p>
+      body: `<p>이 모듈의 처음 상태로 맞춥니다.</p>
         <ul><li>장비에서 직접 넣은 설정은 지워집니다</li>
         <li>퀴즈와 통과 기록은 그대로 남습니다</li></ul>`,
       ok: '맞추기'
     },
-    destroy: {
-      title: '랩의 가상 장비를 모두 지울까요?',
-      body: `<ul><li>다시 쓰려면 처음부터 만들어야 하고, 몇 분 걸립니다</li>
-        <li>퀴즈와 통과 기록은 그대로 남습니다</li></ul>`,
-      ok: '모두 지우기', danger: true
+    end: {
+      title: '실습을 끝낼까요?',
+      body: `<ul><li>가상 장비와 장비에 직접 넣은 설정이 지워집니다</li>
+        <li>퀴즈와 통과 기록, 읽던 자리는 남습니다</li></ul>`,
+      ok: '끝내기', danger: true
     }
   };
 
@@ -59,15 +53,13 @@
   //  하나만 바꾸면 나머지가 앞 모듈의 것을 계속 보여 준다.
   async function refreshAround(id) {
     try {
-      const r = await fetch(`/?lab=${labId()}&m=${encodeURIComponent(id)}`);
+      const r = await fetch(`/learn?m=${encodeURIComponent(id)}`);
       if (!r.ok) return;
       const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
-      const open = $('.modpick')?.open;
       ['.modules', '.side'].forEach(sel => {
         const n = doc.querySelector(sel);
         if (n && $(sel)) $(sel).innerHTML = n.innerHTML;
       });
-      if ($('.modpick')) $('.modpick').open = open;
       if (es) lockActions(true);
     } catch (e) { /* 다음에 옮길 때 다시 맞춰진다 */ }
   }
@@ -103,9 +95,9 @@
   function note(push) {
     const st = { m: curModule(), kind: curKind(), page: curPage() }, was = history.state || {};
     const u = new URL(location);
-    u.searchParams.set('m', st.m); u.searchParams.set('lab', labId());
+    u.searchParams.set('m', st.m);
     const same = was.m === st.m && was.kind === st.kind && was.page === st.page;
-    history[push && !same ? 'pushState' : 'replaceState'](st, '', u);
+    history[push && !same && !was.sheet ? 'pushState' : 'replaceState'](st, '', u);
   }
 
   function drawPager() {
@@ -121,7 +113,7 @@
     };
     put($('#prevpage'), ps[i - 1]);
     put($('#nextpage'), ps[i + 1]);
-    if ($('#lastpage')) $('#lastpage').hidden = i + 1 < n;
+    ['#lastpage', '#gonext'].forEach(s => { if ($(s)) $(s).hidden = i + 1 < n; });
     const at = $('.mod.on:not(.done) .at');
     // 관리자가 보는 목록은 교육생의 진도다. 관리자가 넘긴 쪽으로 바꾸지 않는다.
     if (at && !$('.modules .legend')) { at.textContent = `${n}쪽 중 ${i + 1}쪽`; at.hidden = false; }
@@ -151,6 +143,8 @@
 
   window.addEventListener('popstate', e => {
     const s = e.state;
+    if (backing) { backing = false; return; }
+    if (sheet) { hideSheet(); return; }
     if (!s?.m || !$('#module')) return;
     if (s.m === curModule() && s.kind === 'README' && curKind() === 'README') {
       turn++;                           // 아직 받고 있던 화면이 이 쪽을 덮지 않게 한다
@@ -159,16 +153,52 @@
     else loadModule(s.m, s.kind, { nav: true, page: s.kind === 'README' ? s.page : undefined });
   });
 
+  // ------------------------------------------------------------ 휴대폰에서 아래에서 올라오는 창
+  //  모듈 목록(.modules)과 내 랩(.side)이 넓은 화면에서는 양옆 칸이고, 좁은 화면에서는 이 창이다.
+  //  휴대폰의 [뒤로] 는 창부터 닫는다.
+  let sheet = '', opener = null, backing = false;
+  function openSheet(name, from) {
+    sheet = name; opener = from;
+    document.body.dataset.sheet = name;
+    $('#sheetback').hidden = false;
+    $('#module').inert = true;
+    history.pushState({ ...history.state, sheet: name }, '');
+    $(`.${name} .sheet-top button`).focus({ preventScroll: true });
+    if (name === 'modules') $('.mod.on')?.scrollIntoView({ block: 'center' });
+  }
+  function hideSheet() {
+    if (!sheet) return;
+    sheet = '';
+    delete document.body.dataset.sheet;
+    $('#sheetback').hidden = true;
+    $('#module').inert = false;
+    opener?.focus({ preventScroll: true });
+  }
+  function closeSheet() {
+    if (!sheet) return;
+    hideSheet();
+    backing = true;
+    history.back();
+  }
+  $('#sheetback')?.addEventListener('click', closeSheet);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#lightbox')?.hidden !== false) closeSheet(); });
+  // 열어 둔 채 화면을 돌려 넓어지면 양옆 칸으로 돌아간다.
+  matchMedia('(max-width:900px)').addEventListener('change', e => { if (!e.matches) closeSheet(); });
+
   let turn = 0;                         // 연달아 누르면 마지막에 누른 것만 그린다
   async function loadModule(id, kind = 'README', opt = {}) {
     savePlace();
     const from = curModule(), mine = ++turn;
     await saving;                       // 방금 넘긴 쪽이 저장된 뒤에 받아야 그 쪽이 열린다
-    const r = await fetch(`/m/${encodeURIComponent(id)}?lab=${labId()}&kind=${kind}`);
+    const r = await fetch(`/m/${encodeURIComponent(id)}?kind=${kind}`);
     if (r.redirected) { location.reload(); return; }
     const html = await r.text();
     if (mine !== turn) return;
     $('#module').innerHTML = html;
+    if ($('#pickname')) {
+      $('#pickno').textContent = $('.tabs').dataset.no;
+      $('#pickname').textContent = $('.module-head h2').textContent;
+    }
     bind();
     if (opt.page !== undefined) showPage(opt.page, { nav: true });
     else if (kind === 'README') {
@@ -184,6 +214,7 @@
       } catch (e) {}
     }
     if (scroller()) scroller().scrollTop = top;
+    opt.ready?.();
     // 양옆 칸은 본문을 쓸 수 있게 만든 다음에 맞춘다.
     await saving;
     await refreshAround(id);
@@ -191,11 +222,14 @@
   }
 
   // 「교재 2.3 다시 보기」. 번호로 시작하는 제목을 찾아 그 자리로 간다.
-  async function goSection(no, mod) {
+  function goSection(no, mod) {
     const id = mod || curModule();
-    if (id !== curModule() || $('.tab.on')?.dataset.kind !== 'README') {
-      await loadModule(id, 'README');
-      if ($('#resumed')) $('#resumed').hidden = true;
+    if (id !== curModule() || curKind() !== 'README') {
+      loadModule(id, 'README', { ready: () => {
+        if ($('#resumed')) $('#resumed').hidden = true;
+        goSection(no, id);
+      } });
+      return;
     }
     const h = $$('.doc h2, .doc h3').find(x => {
       const t = x.textContent.trim();
@@ -239,7 +273,15 @@
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'copybtn'; btn.textContent = '복사';
       btn.onclick = () => copyText(vty && typed.length ? typed.join('\n') : lines.join('\n'), btn);
-      head.append(who, btn);
+      head.append(who);
+      if (m && m[1] !== '내 PC' && window.openTerm) {
+        const go = document.createElement('button');
+        go.type = 'button'; go.className = 'copybtn'; go.textContent = '터미널';
+        go.title = `${m[1]} 터미널을 엽니다`;
+        go.onclick = () => window.openTerm(m[1]);
+        head.append(go);
+      }
+      head.append(btn);
       pre.replaceWith(box);
       box.append(head, pre);
     });
@@ -332,14 +374,15 @@
   document.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
-    if (b.dataset.page) showPage(+b.dataset.page);
+    if (b.dataset.sheet !== undefined) b.dataset.sheet ? openSheet(b.dataset.sheet, b) : closeSheet();
+    else if (b.dataset.page) showPage(+b.dataset.page);
     else if (b.dataset.see) goSection(b.dataset.see, b.dataset.seeModule);
     else if (b.dataset.goto) loadModule(b.dataset.goto);
-    else if (b.dataset.run) run(b.dataset.run);
+    else if (b.dataset.run) { closeSheet(); run(b.dataset.run); }
     else if (b.dataset.kind) loadModule(curModule(), b.dataset.kind);
     else if (b.id === 'firstwrong') $('.q.wrong')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     else if (b.classList.contains('mod')) {
-      if (matchMedia('(max-width:900px)').matches && $('.modpick')) $('.modpick').open = false;
+      hideSheet();
       loadModule(b.dataset.module);
     }
   });
@@ -348,13 +391,38 @@
   //  값은 이 브라우저에만 남는다. 서버에 저장하지 않는 이유는 _theme.html 에 적어 뒀다.
   //  <head> 의 짧은 스크립트가 이미 표시를 박아 뒀다 — 여기서는 단추만 맡는다.
   //  단추 글자는 CSS 가 고른다(_theme.html 참고). 여기서는 표시를 바꾸고 적어 둘 뿐이다.
-  const themebtn = $('#themebtn');
-  if (themebtn) themebtn.onclick = () => {
+  $$('#themebtn, [data-theme-toggle]').forEach(btn => btn.onclick = () => {
     const root = document.documentElement;
     // 기본은 화이트다. 표시가 없으면 화이트로 보고 다크로 넘긴다.
     root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    $('meta[name=theme-color]').content = root.dataset.theme === 'dark' ? '#0a0a0a' : '#ffffff';
     try { localStorage.setItem('theme', root.dataset.theme); } catch (e) {}
+  });
+
+  // ------------------------------------------------------ 휴대폰인데 PC 화면으로 열렸을 때
+  //  「데스크톱 사이트」가 켜지면 브라우저가 폭을 980px 로 잡고 줄여서 보여 준다.
+  //  화면 폭은 그대로라, 터치 기기에서 그린 폭이 화면보다 넓으면 그 경우다.
+  //  안내도 함께 줄어들므로 줄어든 만큼 키워서 그린다.
+  function checkPcView() {
+    const box = $('#pcview'), small = Math.min(screen.width, screen.height) < 700;
+    const zoom = innerWidth / screen.width;
+    const on = navigator.maxTouchPoints > 0 && small && innerWidth >= 900 && zoom > 1.2;
+    let closed = false;
+    try {
+      if (!on && small) localStorage.removeItem('pcview');     // 껐다가 다시 켜지면 또 알려 준다
+      closed = localStorage.getItem('pcview') === 'closed';
+    } catch (e) {}
+    box.hidden = !on || closed;
+    box.style.setProperty('--z', zoom.toFixed(2));
+    if (/Macintosh|iPhone/.test(navigator.userAgent))
+      $('#pcview-how').textContent = '주소창의 페이지 메뉴에서 「모바일 웹사이트 요청」을 눌러 주세요.';
+  }
+  $('#pcview-close').onclick = () => {
+    $('#pcview').hidden = true;
+    try { localStorage.setItem('pcview', 'closed'); } catch (e) {}
   };
+  addEventListener('resize', checkPcView);
+  checkPcView();
 
   // ------------------------------------------------------------ 그림 크게 보기
   //  토폴로지 SVG 는 선이 가늘어 작게 나오면 읽을 수 없다. 원본을 복제해 띄운다 —
@@ -472,10 +540,9 @@
   }
 
   // 경과 시간은 **브라우저가 1초마다 센다.** 서버 값만 쓰면 조용할 때 15초씩
-  // 건너뛰고, 로그가 쏟아지는 동안에는 아예 멈춘 것처럼 보인다 — 실제로
-  // [랩 삭제] 에서 그렇게 보였다. 서버가 보내 줄 때는 그 값으로 시계를 맞춘다.
+  // 건너뛰고, 로그가 쏟아지는 동안에는 아예 멈춘 것처럼 보인다. 서버가 보내 줄 때는 그 값으로 시계를 맞춘다.
   let clock = null, t0 = 0, lastOut = 0, jobName = '';
-  const NAME = { reset: '이 모듈 적용', verify: '연결 확인', deploy: '랩 생성', destroy: '랩 삭제' };
+  const NAME = { verify: '연결 확인' };
 
   function openLog(on) {
     consoleBox.hidden = false;
@@ -534,7 +601,6 @@
           : `${name} 실패 · 아래 기록에서 빨간 줄을 확인하고, 해결되지 않으면 교육 담당자에게 알려 주세요`;
         if (!good) openLog(true);
         es.close(); es = null;
-        refreshStatus();
         resolve(d);
       });
       es.onerror = () => {
@@ -551,14 +617,9 @@
   }
 
   async function run(action) {
-    const box = $('.actions');
-    if (MODAL[action] && !await confirmAction(action)) return;
     lockActions(true);
     try {
-      const body = new URLSearchParams({
-        lab: box.dataset.lab, action, stage: need() || box.dataset.stage, module: curModule()
-      });
-      const r = await fetch('/action', { method: 'POST', body });
+      const r = await fetch('/action', { method: 'POST', body: new URLSearchParams({ action }) });
       const j = await r.json();
       if (!r.ok) {
         fail(j.error || '시작하지 못했습니다');
@@ -566,22 +627,11 @@
         if (r.status === 503) window.pveHealth?.show(j.health);
         return;
       }
-      const mid = curModule(), d = await stream(j.job_id, NAME[action] || action);
-      if (action === 'verify') { openLog(true); return; }   // 이 작업은 기록이 곧 결과다
-      // 안내 띠와 랩 상태를 새로 맞춘다. 풀던 퀴즈는 지우지 않는다.
-      if (d && curModule() === mid) {
-        const kind = $('.tab.on')?.dataset.kind || 'README';
-        if (kind === 'quiz') await refreshAround(mid);
-        else await loadModule(mid, kind);
-      }
+      const d = await stream(j.job_id, NAME[action] || action);
+      if (d) openLog(true);             // 이 작업은 기록이 곧 결과다
     } catch (e) {
       fail('서버에 연결하지 못했습니다. 잠시 뒤 다시 눌러 주세요.');
     } finally { lockActions(false); }
-  }
-
-  function refreshStatus() {
-    return fetch(`/status?lab=${labId()}`).then(r => r.text())
-      .then(h => { if ($('#status')) $('#status').innerHTML = h; });
   }
 
   // 로그 콘솔은 **index.html 에만** 있다. 설치·관리 화면에는 없다.
@@ -647,8 +697,9 @@
     return false;
   }
   window.copyText = copyText;
+  window.confirmAction = confirmAction;
+  window.dropSheet = () => { const had = !!sheet; hideSheet(); return had; };
 
-  if (matchMedia('(max-width:900px)').matches && $('.modpick')) $('.modpick').open = false;
   bind();
   if (pages().length) {
     note(false);

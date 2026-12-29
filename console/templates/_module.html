@@ -1,9 +1,7 @@
 {# 모듈 한 편. 교재 → 퀴즈 → 검증을 위에서 아래로, 왼쪽에서 오른쪽으로 지나간다.
    각 화면에서 눌러야 할 채움 단추는 하나다. #}
-{% set gap = stage_gap | default({'dir': 'ok'}, true) %}
 {% set ta = tab_allowed | default({'README': true, 'quiz': true, 'verify': true}, true) %}
 {% set K = kind | default('README') %}
-{% set no_vm = lab_state.provisioned is sameas false %}
 
 <div class="module-head">
   <p class="crumb">{{ module.id | mno }} · {{ module.duration }}
@@ -12,8 +10,7 @@
   {% if K == 'README' %}<p class="lead">{{ module.summary }}</p>{% endif %}
 </div>
 
-<nav class="tabs steps" data-module="{{ module.id }}" data-stage="{{ module.stage }}"
-     data-gap="{{ gap.dir }}" data-now="{{ gap.now or '' }}" aria-label="진행 순서">
+<nav class="tabs steps" data-module="{{ module.id }}" data-no="{{ module.id | mno }}" data-stage="{{ module.stage }}" aria-label="진행 순서">
   {% set n = namespace(i=1) %}
   <button class="tab {{ 'on' if K == 'README' }} {{ 'done' if ta.verify and not is_admin and K != 'README' }}" data-kind="README"
           {% if K == 'README' %}aria-current="step"{% endif %}>
@@ -38,26 +35,8 @@
   {% endif %}
 </nav>
 
-{# 랩이 이 모듈의 단계가 아니면 교재대로 해도 결과가 다르게 나온다.
-   단추는 오른쪽의 [이 모듈 적용] 과 같은 일을 한다. #}
-{% if K != 'quiz' and K != 'answers' and (gap.dir != 'ok' or no_vm) %}
-<div class="prep">
-  <div>
-  {% if no_vm %}
-    <b>먼저 랩을 만들어 주세요</b>
-    <p>실습에 쓸 가상 장비가 아직 없습니다. 만드는 데 몇 분 걸리니 그동안 교재 앞부분을 읽어 두세요.</p>
-  {% elif gap.dir == 'behind' %}
-    <b>실습 전에 랩을 준비해 주세요</b>
-    <p>단추를 누르면 이 모듈에 필요한 장비와 기본 설정이 올라갑니다. 그전에는 교재에 나오는 장비나 주소가 보이지 않습니다.</p>
-  {% else %}
-    <b>랩을 이 모듈로 되돌려 주세요</b>
-    <p>지금 랩은 더 뒤 모듈({{ gap.now | upper }})에 맞춰져 있어서 교재와 다른 결과가 나옵니다.</p>
-  {% endif %}
-  </div>
-  <button class="btn primary" data-run="{{ 'deploy' if no_vm else 'reset' }}" {{ 'disabled' if busy }}>
-    {{ '랩 생성' if no_vm else '이 모듈 적용' }}</button>
-</div>
-{% endif %}
+{# 랩을 만들거나 이 모듈에 맞추는 안내. 내용은 lab.js 가 그린다. #}
+{% if K in ('README', 'verify') %}<div class="prep" id="labprep" hidden></div>{% endif %}
 
 {# ---- 퀴즈. 채점 결과는 문항 자리에 그대로 표시한다 ---- #}
 {% if K == 'quiz' %}
@@ -137,8 +116,9 @@
     <div class="verdict ok">
       <div><b>{{ module.id | mno }} 을 마쳤습니다</b>
         <p>{% if next_module %}다음은 {{ next_module.id | mno }}. {{ next_module.title }}입니다.
-           {% else %}마지막 모듈까지 모두 마쳤습니다. 수고하셨습니다.{% endif %}</p></div>
-      {% if next_module %}<button class="btn primary" data-goto="{{ next_module.id }}">다음 모듈로</button>{% endif %}
+           {% else %}「{{ course.title }}」 코스를 모두 마쳤습니다. 수고하셨습니다.{% endif %}</p></div>
+      {% if next_module %}<button class="btn primary" data-goto="{{ next_module.id }}">다음 모듈로</button>
+      {% else %}<a class="btn primary" href="/">다음 코스 고르기</a>{% endif %}
     </div>
     {% elif mstate.checks_passed %}
     <div class="verdict ok">
@@ -182,7 +162,7 @@
       <div class="submitbar">
         <span class="muted">{% if last_checks %}마지막 검증 {{ last_checks.created_at }} UTC{% endif %}</span>
         <span class="submitting" hidden>장비에 접속해서 확인하고 있습니다…</span>
-        <button type="submit" class="btn {{ '' if mstate.complete or gap.dir != 'ok' or no_vm else 'primary' }} big">{{ '다시 검증' if last_checks else '검증 시작' }}</button>
+        <button type="submit" class="btn {{ '' if mstate.complete else 'primary' }} big">{{ '다시 검증' if last_checks else '검증 시작' }}</button>
       </div>
     </form>
   </div>
@@ -218,6 +198,9 @@
       {% endfor %}
     </select>
     <button type="button" class="btn primary" id="nextpage" {{ 'hidden' if at + 1 == pages | length }}><span>다음 →</span><small>{{ pages[at + 1].title if at + 1 < pages | length }}</small></button>
+    {% if quiz or has_checks %}
+    <button type="button" class="btn primary m-only" id="gonext" data-kind="{{ 'quiz' if quiz else 'verify' }}" {{ 'hidden' if at + 1 < pages | length }}><span>{{ '퀴즈 풀기' if quiz else '검증하기' }}</span></button>
+    {% endif %}
   </nav>
 {% else %}
   <article class="doc">{{ module_html | safe }}</article>

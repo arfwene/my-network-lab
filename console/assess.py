@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import labdesign as L      # noqa: E402
 import db                  # noqa: E402
+import catalog
 import docs                # noqa: E402
 
 SRC = L.ROOT / "modules"
@@ -304,13 +305,17 @@ def module_state(username, module):
 
 
 def unlocked_modules(username, is_admin=False):
-    """앞 모듈을 통과해야 다음 모듈이 열린다. 관리자는 전부 열려 있다."""
-    mods = docs.modules()
-    out, prev_done = {}, True
-    for m in mods:
-        st = module_state(username, m)
-        out[m["id"]] = is_admin or prev_done
-        prev_done = st["complete"]
+    """코스가 열려 있으면 그 안에서 앞 모듈을 통과할 때마다 다음 모듈이 열린다.
+
+    한 번 통과한 모듈은 늘 열려 있다. 관리자는 전부 열려 있다.
+    """
+    done = {m["id"] for m in docs.modules() if module_state(username, m)["complete"]}
+    out = {}
+    for c in catalog.courses():
+        prev = not catalog.missing(c, done)
+        for m in c["modules"]:
+            out[m] = is_admin or prev or m in done
+            prev = prev and m in done
     return out
 
 

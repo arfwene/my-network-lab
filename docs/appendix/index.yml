@@ -10,7 +10,7 @@ appendix:
 
   - id: flowchart
     title: "트러블슈팅 플로우차트 — 증상에서 원인까지"
-    summary: "신고 문장에서 시작해 원인까지 가는 결정 트리. 감별이 갈리는 지점만 담았습니다."
+    summary: "증상에서 시작해 원인까지 한 단계씩 따라가는 흐름도입니다."
     print: true
 
   - id: glossary
@@ -24,13 +24,13 @@ appendix:
     print: true
 
   - id: vendor-cli
-    title: "벤더 CLI 매핑 — FRR · Linux ↔ Cisco IOS"
+    title: "벤더 CLI 매핑 — Cisco IOS ↔ FRR · Linux"
     summary: "개념은 같고 명령어만 바뀝니다. 실장비로 넘어갈 때 이 표만 있으면 됩니다."
     print: true
 
   - id: linux
     title: 리눅스 첫걸음 — 터미널이 처음이라면
-    summary: 프롬프트 읽기 · sudo · 파이프 · 서비스 · vtysh 오가기. M0 전에 한 번 읽으세요.
+    summary: 프롬프트 읽는 법과 실습에 쓰는 명령 일곱 개. M0 전에 한 번 읽으세요.
     print: true
 
   - id: subnetting

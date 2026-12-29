@@ -334,16 +334,8 @@ def _api_write(cfg, method, path, **params):
 
 
 # ============================================================ 랩 풀
-#  교육생 콘솔 계정이 자기 랩 VM 을 볼 수 있게 하는 권한을 **어디에** 거는가.
-#
-#  VMID 에 걸면(`/vms/900101`) Proxmox 가 VM 을 지울 때 그 권한까지 함께 지운다.
-#  그래서 랩을 지웠다 다시 만들면 VM 은 같은 번호로 돌아오는데 권한만 안 돌아온다
-#  — 교육생은 로그인은 되고 화면은 텅 비어 있다. 원인을 짐작하기 어렵다.
-#
-#  풀은 VM 이 아니라서 랩을 지워도 남는다. 권한을 `/pool/lab1` 에 한 번 걸어 두면
-#  그 뒤로는 Terraform 이 VM 을 풀에 넣기만 하면 된다.
-#    · 풀 만들기·VM 편입  → 이 콘솔이 한다 (Pool.Allocate)
-#    · 풀에 권한 걸기      → root 만 할 수 있다. dist/console-access.sh 가 한 번 한다
+#  랩의 VM 은 `lab<N>` 풀에 모은다. Proxmox 화면에서 랩별로 묶여 보이고,
+#  우리가 만든 VM 인지 가릴 때도 쓴다. 풀은 랩을 지워도 남는다.
 def pool_id(lab_id):
     return f"lab{int(lab_id)}"
 
@@ -385,33 +377,6 @@ def ensure_pool(lab_id, cfg=None):
             return False, pid
         raise
     return True, pid
-
-
-def console_acl(lab_id, cfg=None):
-    """이 랩 콘솔 계정이 자기 VM 을 볼 권한을 갖고 있는가.
-
-    True 있다 · False 없다 · None 물어보지 못했다. 셋을 구분한다 —
-    "권한이 없다" 와 "확인 못 했다" 를 같이 다루면 Proxmox 가 잠깐 안 될 때마다
-    관리자에게 거짓 경보가 간다.
-    """
-    import db as _db                                       # noqa: PLC0415
-    try:
-        cfg = cfg or config()
-        uid, _pw = _db.lab_pve_account(lab_id, create=False)
-        acl = _api(cfg, "/api2/json/access/acl") or []
-    except Exception:                                      # noqa: BLE001
-        return None
-    mine = {e.get("path") for e in acl
-            if e.get("ugid") == uid and e.get("type") == "user"}
-    if f"/pool/{pool_id(lab_id)}" in mine:
-        return True
-    # 풀로 옮기기 전에 만든 랩은 VMID 마다 걸려 있다. 그것도 유효하다.
-    return all(f"/vms/{v}" in mine for v in range(*_vmid_span(lab_id)))
-
-
-def _vmid_span(lab_id):
-    lo, hi = L.vmid_range(lab_id)
-    return lo, hi + 1
 
 
 def check(cfg=None):
@@ -585,7 +550,7 @@ def check(cfg=None):
 
     # --- 콘솔 서버 자신이 랩 관리망에 닿는가 ------------------------------
     #  Terraform 은 Proxmox API 로 VM 을 만들지만, Ansible 은 각 랩 관리망으로 직접 붙는다.
-    #  콘솔을 관리망 밖(사무실 노트북 등)에서 돌리면 [랩 생성]은 되는데
+    #  콘솔을 관리망 밖(사무실 노트북 등)에서 돌리면 VM 생성은 되는데
     #  [이 모듈 적용]부터 전부 실패한다. 그 사실을 미리 알려 준다.
     cs.append(_mgmt_reach())
 
@@ -624,8 +589,8 @@ def _mgmt_reach():
         return c.set("ok", "  ".join(f"{i} {a}" for i, a in hits[:3]))
     return c.set("warn", f"이 서버에 {supernet} 대역 인터페이스가 없다",
                  "랩 생성·삭제(Terraform)는 되지만 모듈 적용·연결 확인·검사(Ansible)는 "
-                 "랩 노드에 붙지 못한다. 콘솔은 각 랩 관리망에 발을 걸친 점프 호스트에서 "
-                 "돌릴 것 (dist/access.md 8.2)")
+                 "랩 노드에 붙지 못한다. 콘솔은 각 랩 관리망에 발을 걸친 운영 서버에서 "
+                 "돌릴 것")
 
 
 def mgmt_attached():
@@ -666,21 +631,25 @@ def cached(force=False, ttl=CACHE_TTL):
     return check()
 
 
-def lab_vms(lab_id, cfg=None):
-    """이 랩의 VM 이 Proxmox 에 몇 대 있는가. (있는 수, 전체 수)
-
-    콘솔 DB 나 tfstate 가 아니라 **Proxmox 에 직접 묻는다.** 진실은 거기 있다 —
-    누가 웹 UI 에서 지웠을 수도 있고, tfstate 가 실패한 배포 뒤에 어긋나 있을 수도 있다.
-    물어보지 못하면 (None, 전체) 를 돌려준다. '0대' 와 '모른다' 는 다르다.
-    """
-    want = set(range(*(lambda a, b: (a, b + 1))(*L.vmid_range(lab_id))))
+def vm_count(lab_id):
+    """이 랩의 번호 구간에 있는 VM 수. 물어보지 못하면 None."""
+    lo, hi = L.vmid_range(lab_id)
     try:
-        cfg = cfg or config()
-        rows = _api(cfg, f"/api2/json/nodes/{cfg['node']}/qemu") or []
-        have = {int(r["vmid"]) for r in rows if str(r.get("vmid", "")).isdigit()}
-        return len(want & have), len(want)
+        cfg = config()
+        rows = _api(cfg, "/api2/json/cluster/resources?type=vm") or []
+        return sum(lo <= int(r.get("vmid", 0)) <= hi for r in rows)
     except Exception:                                       # noqa: BLE001
-        return None, len(want)
+        return None
+
+
+def free_mb():
+    """Proxmox 노드의 여유 메모리(MiB). 물어보지 못하면 None."""
+    try:
+        cfg = config()
+        me = next(n for n in _api(cfg, "/api2/json/nodes") if n.get("node") == cfg["node"])
+        return (me["maxmem"] - me["mem"]) / 1024**2
+    except Exception:                                       # noqa: BLE001
+        return None
 
 
 def last():
@@ -721,7 +690,7 @@ def _owned(vm, names=None):
     """이 VM 이 우리 랩 것인가.
 
     보통은 태그로 안다. 그런데 태그는 VM 을 **설정할 때** 붙는다 — 복제는 됐지만
-    설정에서 실패하면 태그 없는 VM 이 남는다. 그 상태로 다시 [랩 생성] 을 누르면
+    설정에서 실패하면 태그 없는 VM 이 남는다. 그 상태로 다시 [실습 시작] 을 누르면
     검사가 자기가 만든 VM 을 "남의 것" 이라며 막고, 화면은 vmid_start 를 옮기라고
     한다. 정반대의 안내다.
 
@@ -912,7 +881,7 @@ def preflight(lab_id, cfg=None):
                          f"여유 {g:.0f} GiB 뿐이다 (이 랩에 {need / 1024 ** 3:.0f} GiB 쯤 필요)",
                          "지금 만들면 thin pool 이 찰 수 있다. 그러면 이 랩만이 아니라 "
                          "**같은 풀 위의 모든 랩이 함께 멈춘다.** 쓰지 않는 랩을 "
-                         "[랩 삭제] 로 정리하거나 스토리지를 늘린 뒤 다시 시도할 것")
+                         "[계정과 랩] 에서 지우거나 스토리지를 늘린 뒤 다시 시도할 것")
             elif avail < need * 2:
                 c_sp.set("warn", f"여유 {g:.0f} GiB — 이 랩을 만들면 거의 남지 않는다",
                          "thin pool 이 차면 같은 풀 위의 모든 랩이 함께 멈춘다. "
@@ -1043,7 +1012,7 @@ def preflight(lab_id, cfg=None):
             k, v, ifn, cidr = hits[0]
             c_net.set("warn", f"{k} {v} 이 호스트의 {ifn}({cidr}) 과 겹친다",
                       "랩 브리지는 격리돼 있어 당장 문제는 없지만, "
-                      "호스트나 점프 호스트에서 랩 주소로 접속할 때 헷갈린다")
+                      "호스트나 운영 서버에서 랩 주소로 접속할 때 헷갈린다")
         else:
             c_net.set("ok", f"호스트 인터페이스 {len(ifaces)}개와 겹치지 않는다")
     except Exception as e:                       # noqa: BLE001

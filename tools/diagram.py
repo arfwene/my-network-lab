@@ -285,13 +285,14 @@ def _mini(spec, S):
     links = _lines(spec.get("links"))
     marks = spec.get("marks") or {}
     shapes = spec.get("shapes") or {}
-    CELL, GAP, ROW = 84, 132, 70
-    #  포트 이름과 대역이 한 통로에 같이 들어가면 132 로는 부딪힌다. 글자를 줄이는
+    CELL, GAP, ROW = 84, 40, 70
+    #  적을 것이 없는 통로는 좁게 둔다 — 휴대폰에서도 한눈에 들어와야 한다.
+    #  포트 이름과 대역이 한 통로에 같이 들어가면 부딪힌다. 글자를 줄이는
     #  대신 통로를 넓힌다 — 줄이면 10px 글자가 못 읽는 크기가 되기 때문.
     wend = max([_tw(e, FS_IF) for lk in links for e in _lines(lk.get("ends"))] or [0])
     wlab = max([_tw(lk.get("label") or "", FS_SM) for lk in links]
                + [_tw(lk.get("sub") or "", FS_SM) for lk in links] or [0])
-    if wend:
+    if wend or wlab:
         GAP = max(GAP, round(2 * wend + wlab + 24))
     BAND, NAME = 40, 18                # 그림이 차지하는 높이 / 그 밑 이름 줄
     #  주석은 **그 장비 바로 밑**에 붙는다. 그림 맨 아래에 모아 두면 한 열에
@@ -570,7 +571,113 @@ def _flow(spec, S):
     return S
 
 
-KINDS = {"zones": _zones, "fields": _fields, "seq": _seq, "steps": _steps,
+# ------------------------------------------------------------------ 패킷의 여정
+PATH_W = 300                          # 휴대폰 폭에 그대로 들어가는 너비
+
+
+def _wrap(s, width, size=FS_SM):
+    """낱말 사이에서 줄을 바꾼다. SVG 글자는 스스로 접히지 않는다."""
+    out, cur = [], ""
+    for w in str(s).split():
+        t = (cur + " " + w).strip()
+        if cur and _tw(t, size) > width:
+            out.append(cur)
+            cur = w
+        else:
+            cur = t
+    return out + [cur] if cur else out
+
+
+def _path(spec, S):
+    """패킷이 어디까지 갔다가 무엇이 돌아오는지. 경우를 위아래로 나란히 놓고 견준다.
+
+    nodes: [pc1, edge, web]
+    cases:
+      - title: 열린 포트
+        hops:
+          - { from: pc1, to: web, label: SYN }
+          - { from: pc1, stop: edge, label: SYN }     edge 에서 버려진다 (✕)
+        result: 연결됩니다      tone: ok | warn
+    """
+    nodes = spec["nodes"]
+    shapes = spec.get("shapes") or {}
+    n = len(nodes)
+    at = {name: i for i, name in enumerate(nodes)}
+    gap = PATH_W / max(n - 1, 1)
+    for c in spec["cases"]:
+        for h in _lines(c.get("hops")):
+            span = abs(at[h["from"]] - at[h.get("to", h.get("stop"))]) or 1
+            gap = max(gap, (_tw(h.get("label", ""), FS_SM) + 30) / span)
+    width = gap * (n - 1)
+    edge = 30                          # 양 끝 장비 이름이 앉을 자리
+    x0 = PAD + edge
+    xs = {name: x0 + i * gap for name, i in at.items()}
+    BAND = 40
+    for name in nodes:
+        role = devices.role_of(name, shapes.get(name))
+        if role:
+            shape = devices.ROLE[role]["shape"]
+            gw, gh = devices.GLYPH_SM[shape]
+            S.glyph(xs[name] - gw / 2, PAD + (BAND - gh) / 2, gw, gh, shape, role)
+            S.text(xs[name], PAD + BAND + 13, name, cls="t b", anchor="middle", size=FS_NAME)
+        else:
+            w = max(60, _tw(name, FS_NAME) + 20)
+            S.box(xs[name] - w / 2, PAD + 14, w, 28, tone="node", rx=6)
+            S.text(xs[name], PAD + 33, name, cls="t b", anchor="middle", size=FS_NAME)
+    y = PAD + BAND + 26
+    full = width + 2 * edge
+    for c in spec["cases"]:
+        tone = c.get("tone", "")
+        heads = _wrap(c["title"], full - 24, FS) if c.get("title") else []
+        tails = _wrap(c["result"], full - 24) if c.get("result") else []
+        hops = _lines(c.get("hops"))
+        h = 10 + 18 * len(heads) + 32 * len(hops) + (6 + LH * len(tails) if tails else 0) + 8
+        S.box(PAD, y, full, h, tone=tone, rx=8)
+        cy = y + 8
+        for t in heads:
+            cy += 16
+            S.text(PAD + 12, cy, t, cls="t b")
+            cy += 2
+        for hp in hops:
+            cy += 32
+            a = xs[hp["from"]]
+            b = xs[hp.get("to", hp.get("stop"))]
+            d = 1 if b >= a else -1
+            stop = "stop" in hp
+            S.line([(a, cy - 6), (b - d * (9 if stop else 0), cy - 6)],
+                   cls="l " + ("warn" if stop else hp.get("tone", "")), arrow="" if stop else "end")
+            S.box(a - 3, cy - 9, 6, 6, tone="dot", rx=3, shape="dot")
+            if stop:
+                S.text(b, cy - 1, "✕", cls="t b warn", anchor="middle", size=15)
+            S.text((a + b) / 2, cy - 13, hp.get("label", ""), cls="t seg", anchor="middle", size=FS_SM)
+        cy += 6
+        for t in tails:
+            cy += LH
+            S.text(PAD + 12, cy - 2, t, cls="t note " + tone, size=FS_SM)
+        y += h + 10
+    return S
+
+
+def _nest(spec, S):
+    """겹겹이 싸는 모습. 바깥 것부터 적는다 — 프레임 안에 IP, 그 안에 TCP."""
+    layers = spec["layers"]
+    n = len(layers)
+    IN = 14
+    need = [_boxw(l.get("title", ""), _lines(l.get("lines")), 28) + 2 * IN * i
+            for i, l in enumerate(layers)]
+    W = max([PATH_W] + need)
+    head = [28 + LH * len(_lines(l.get("lines"))) for l in layers]
+    for i, l in enumerate(layers):
+        x, y = PAD + IN * i, PAD + sum(head[:i])
+        h = sum(head[i:]) + IN * (n - 1 - i) + 4
+        S.box(x, y, W - 2 * IN * i, h, tone=l.get("tone", "" if i % 2 == 0 else "soft"), rx=8)
+        S.text(x + 14, y + 20, l.get("title", ""), cls="t b")
+        for j, t in enumerate(_lines(l.get("lines"))):
+            S.text(x + 14, y + 20 + LH * (j + 1), t, cls="t m", size=FS_SM)
+    return S
+
+
+KINDS = {"path": _path, "nest": _nest, "zones": _zones, "fields": _fields, "seq": _seq, "steps": _steps,
          "branch": _branch, "mini": _mini, "spans": _spans, "checks": _checks,
          "flow": _flow}
 

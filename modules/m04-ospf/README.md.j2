@@ -4,26 +4,16 @@
 
 > **소요 시간** {{ meta.duration }} · **랩 단계** `{{ stage }}` · **역량** {{ meta.competencies | join(', ') }}
 
-M3 에서는 라우터에 길을 한 줄씩 손으로 적어 주었습니다. 이 방식에는 약점이 하나 있습니다.
-가던 길의 케이블이 끊겨도 적어 준 줄은 그대로 남을 수 있고, 라우터는 그 길이 막힌 줄 모릅니다.
+M3 에서는 라우터마다 경로를 한 줄씩 적었습니다. 그런데 경로 중간의 장비가 멈춰도 적어 둔 줄은 그대로 남습니다.
+이번에는 두 번째 경로(`r3`)를 더하고, 라우터끼리 정보를 주고받아 경로를 스스로 찾게 만듭니다.
 
-이번 모듈에서는 **두 번째 길**(`r3`)을 더하고, 라우터들이 서로 대화해서 길을 스스로 찾게 만듭니다.
-종이 약도 대신, 길이 바뀌면 알아서 다시 안내하는 내비게이션을 달아 주는 셈입니다.
-
-라우터를 한 대씩 차례로 켜고, 켤 때마다 화면이 어떻게 바뀌는지 봅니다. 명령은 모두 적혀 있으니 그대로 따라 치면 됩니다.
+라우터를 한 대씩 켜고, 켤 때마다 화면이 어떻게 바뀌는지 봅니다. 명령은 모두 적혀 있으니 그대로 따라 치면 됩니다.
 
 ## 학습 목표
 
 {% for o in meta.objectives %}
 {{ loop.index }}. {{ o }}
 {% endfor %}
-
-이 교재를 덮을 때 아래 넷을 혼자 할 수 있으면 목표에 도달한 것입니다.
-
-- 빈 라우터 넉 대에 OSPF 를 올려 서로 길을 배우게 만듭니다
-- `show ip ospf neighbor` 한 줄을 읽고 이웃이 잘 섰는지 말합니다
-- 어느 길로 갈지를 cost 로 정합니다
-- 길이 끊기면 라우터가 그것을 어떻게 알아채고 옮겨 가는지 설명합니다
 
 ## 사전 지식 체크 (M3 복습)
 
@@ -35,9 +25,9 @@ M3 에서는 라우터에 길을 한 줄씩 손으로 적어 주었습니다. �
 
 <details><summary>답 보기</summary>
 
-- `>*` 가 붙은 줄이 **실제로 쓰이는** 경로입니다. 붙지 않은 줄은 알고는 있지만 쓰지 않는 후보입니다.
-- AD 는 "누가 알려 준 길을 더 믿는가"(정적 1, OSPF 110)이고, 메트릭은 같은 출처 안에서 "어느 길이 더 싼가" 입니다. 둘 다 작은 쪽이 이깁니다.
-- 라우터마다 모든 사이트로 가는 줄을 적어야 하므로, 줄 수가 사이트 수의 제곱에 가깝게 늘어납니다. 그래서 라우터끼리 알려 주게 하는 방법이 필요합니다.
+- `>*` 가 붙은 줄이 **실제로 쓰이는** 경로입니다. 붙지 않은 줄은 알고 있지만 쓰지 않는 후보입니다.
+- AD 는 경로를 알려 준 출처의 우선순위(정적 1, OSPF 110)이고, 메트릭은 같은 출처 안에서 경로를 비교하는 값입니다. 둘 다 작은 쪽이 이깁니다.
+- 라우터마다 모든 사이트로 가는 줄을 적어야 하므로, 줄 수가 사이트 수의 제곱에 가깝게 늘어납니다.
 
 </details>
 
@@ -45,8 +35,7 @@ M3 에서는 라우터에 길을 한 줄씩 손으로 적어 주었습니다. �
 
 ## 1. 이 모듈에서 만들 것
 
-**[이 모듈 적용]** 을 누르면 랩이 아래 **초기 구성**으로 맞춰집니다.
-이번 모듈이 끝났을 때의 모습이 **목표 구성**이고 그 사이를 손으로 메우는 것이 3절입니다.
+**[이 모듈 적용]** 을 누르면 랩이 시작 상태로 맞춰집니다. 설정은 3장에서 직접 넣습니다.
 
 ### 1.1 지금 랩에 있는 장비
 
@@ -54,312 +43,333 @@ M3 에서는 라우터에 길을 한 줄씩 손으로 적어 주었습니다. �
 {{ topology }}
 ```
 
-M3 까지와 달라진 것은 하나입니다. `r3` 가 들어오면서 Site-A 와 Site-B 사이에 **길이 두 개**가 됐습니다.
-배선도 주소도 이미 다 돼 있습니다. 없는 것은 "그 길로 가라" 고 말해 주는 설정뿐입니다.
+`r3` 가 새로 들어와 Site-A 와 Site-B 사이의 경로가 둘이 됐습니다. 케이블과 주소는 이미 다 되어 있습니다.
+하지만 라우터가 아는 경로는 M3 에서 넣은 정적 경로 네 줄뿐이고, 모두 `r2` 쪽입니다.
 
-### 1.2 초기 구성 — 지금 올라와 있는 것
+| 라우터 | 지금 있는 정적 경로 | 뜻 |
+|---|---|---|
+| `r1` | `ip route {{ zone['site-b'] }} {{ p2p['r1-r2'].addresses.r2 }}` | Site-B 는 r2 로 |
+| `r2` | `ip route {{ zone['site-a'] }} {{ p2p['r1-r2'].addresses.r1 }}` | Site-A 는 r1 로 |
+| `r2` | `ip route {{ zone['site-b'] }} {{ p2p['r2-r4'].addresses.r4 }}` | Site-B 는 r4 로 |
+| `r4` | `ip route {{ zone['site-a'] }} {{ p2p['r2-r4'].addresses.r2 }}` | Site-A 는 r2 로 |
+
+`r3` 에는 한 줄도 없으므로 `r3` 를 지나는 경로는 아직 쓰이지 않습니다.
+
+### 1.2 할 일
 
 ```labdiagram
-kind: mini
-cols: [r1, [r2, r3], r4]
-links:
-  - { a: r1, b: r2, label: "{{ p2p['r1-r2'].cidr }}",
-      ends: ["{{ end('r1', 'r2') }}", "{{ end('r2', 'r1') }}"] }
-  - { a: r1, b: r3, label: "{{ p2p['r1-r3'].cidr }}",
-      ends: ["{{ end('r1', 'r3') }}", "{{ end('r3', 'r1') }}"] }
-  - { a: r2, b: r4, label: "{{ p2p['r2-r4'].cidr }}",
-      ends: ["{{ end('r2', 'r4') }}", "{{ end('r4', 'r2') }}"] }
-  - { a: r3, b: r4, label: "{{ p2p['r3-r4'].cidr }}",
-      ends: ["{{ end('r3', 'r4') }}", "{{ end('r4', 'r3') }}"] }
-marks:
-  r1: ["정적 경로 1줄"]
-  r2: ["정적 경로 2줄"]
-  r3: ["라우팅 설정 없음"]
-  r4: ["정적 경로 1줄"]
-notes:
-  - 포트 옆 숫자는 그 포트가 든 주소의 끝자리다
-  - 링크 넷이 다 UP 이고 주소도 다 붙어 있습니다. 없는 것은 경로뿐입니다
-  - r3 를 지나는 길은 아무도 모른다
+kind: path
+nodes: [r1, r2, r3, r4]
+cases:
+  - title: "지금 — 정적 경로, r2 쪽만 압니다"
+    hops:
+      - { from: r1, to: r2, label: "" }
+      - { from: r2, to: r4, label: "" }
+  - title: "M4 를 마치면 — OSPF 가 두 경로를 다 압니다"
+    hops:
+      - { from: r1, to: r2, label: "cost {{ p2p['r1-r2'].ospf_cost }}" }
+      - { from: r2, to: r4, label: "cost {{ p2p['r2-r4'].ospf_cost }}" }
+      - { from: r1, to: r3, label: "cost {{ p2p['r1-r3'].ospf_cost }}" }
+      - { from: r3, to: r4, label: "cost {{ p2p['r3-r4'].ospf_cost }}" }
+    result: "평소에는 합이 작은 r2 쪽, 못 쓰게 되면 r3 쪽으로 갑니다"
+    tone: ok
 ```
 
-라우터에 적힌 경로는 넉 줄뿐입니다. M3 에서 손으로 넣은 그대로입니다.
-
-| 라우터 | 지금 적혀 있는 것 | 뜻 |
+| 순서 | 할 일 | 이유 |
 |---|---|---|
-| `r1` | `ip route {{ zone['site-b'] }} {{ p2p['r1-r2'].addresses.r2 }}` | Site-B 로 가려면 r2 에게 넘겨라 |
-| `r2` | `ip route {{ zone['site-a'] }} {{ p2p['r1-r2'].addresses.r1 }}` | Site-A 로 가려면 r1 에게 넘겨라 |
-| `r2` | `ip route {{ zone['site-b'] }} {{ p2p['r2-r4'].addresses.r4 }}` | Site-B 로 가려면 r4 에게 넘겨라 |
-| `r4` | `ip route {{ zone['site-a'] }} {{ p2p['r2-r4'].addresses.r2 }}` | Site-A 로 가려면 r2 에게 넘겨라 |
+| ① | 라우터마다 OSPF 를 켜고 router-id 를 정합니다 | 정하지 않으면 장비가 주소 하나를 골라 쓰고, 나중에 바뀔 수 있습니다 |
+| ② | 인터페이스를 area {{ routing.ospf.area }} 에 넣습니다 | 같은 area 여야 neighbor 가 됩니다 |
+| ③ | cost 로 주 경로와 백업 경로를 정합니다 | 두 경로의 성능이 같아서 숫자로 정해 줘야 합니다 |
+| ④ | 사용자망과 서버망은 passive 로 둡니다 | 라우터가 없는 곳에 Hello 를 보낼 필요가 없습니다 |
+| ⑤ | 정적 경로를 지웁니다 | 남겨 두면 장애 때 패킷이 버려질 수 있습니다 |
 
-`r3` 에는 한 줄도 없습니다. 링크도 주소도 붙어 있지만 아무도 `r3` 에게 길을 알려 주지 않았고
-`r3` 도 누구에게 무엇을 알려 주지 않습니다. 두 번째 길이 있어도 아직 아무도 쓰지 못하는 상태입니다.
+①~④ 를 한 대씩 끝내고, 네 대가 모두 켜진 뒤에 ⑤ 를 합니다. 먼저 지우면 만드는 동안 통신이 끊깁니다.
 
-### 1.3 목표 구성 — 이 모듈이 끝나면
-
-```labdiagram
-kind: mini
-cols: [r1, [r2, r3], r4]
-links:
-  - { a: r1, b: r2, label: "{{ p2p['r1-r2'].cidr }}", sub: "cost {{ p2p['r1-r2'].ospf_cost }}",
-      ends: ["{{ end('r1', 'r2') }}", "{{ end('r2', 'r1') }}"] }
-  - { a: r1, b: r3, label: "{{ p2p['r1-r3'].cidr }}", sub: "cost {{ p2p['r1-r3'].ospf_cost }}",
-      ends: ["{{ end('r1', 'r3') }}", "{{ end('r3', 'r1') }}"] }
-  - { a: r2, b: r4, label: "{{ p2p['r2-r4'].cidr }}", sub: "cost {{ p2p['r2-r4'].ospf_cost }}",
-      ends: ["{{ end('r2', 'r4') }}", "{{ end('r4', 'r2') }}"] }
-  - { a: r3, b: r4, label: "{{ p2p['r3-r4'].cidr }}", sub: "cost {{ p2p['r3-r4'].ospf_cost }}",
-      ends: ["{{ end('r3', 'r4') }}", "{{ end('r4', 'r3') }}"] }
-marks:
-  r1: ["{{ loopback.r1 }}"]
-  r2: ["{{ loopback.r2 }}"]
-  r3: ["{{ loopback.r3 }}"]
-  r4: ["{{ loopback.r4 }}"]
-notes:
-  - 장비 밑은 router-id (루프백 주소)
-  - 포트도 주소도 그대로입니다. 넷 다 area {{ routing.ospf.area }} 로 묶인다
-  - 어디로 가라고 적어 주는 줄은 한 줄도 없습니다
-  - r1↔r2 를 못 쓰게 되면 스스로 r3 로 옮겨 갑니다
-```
-
-| 경로 | 구간 | cost 합계 |
-|---|---|---|
-| 주 경로 | r1 →(`{{ p2p['r1-r2'].cidr }}`)→ r2 →(`{{ p2p['r2-r4'].cidr }}`)→ r4 | {{ p2p['r1-r2'].ospf_cost }} + {{ p2p['r2-r4'].ospf_cost }} = {{ p2p['r1-r2'].ospf_cost + p2p['r2-r4'].ospf_cost }} |
-| 백업 경로 | r1 →(`{{ p2p['r1-r3'].cidr }}`)→ r3 →(`{{ p2p['r3-r4'].cidr }}`)→ r4 | {{ p2p['r1-r3'].ospf_cost }} + {{ p2p['r3-r4'].ospf_cost }} = {{ p2p['r1-r3'].ospf_cost + p2p['r3-r4'].ospf_cost }} |
-
-두 길의 물리적 성능은 이 랩에서 똑같습니다. `{{ p2p['r1-r3'].ospf_cost }}` 이라는 숫자에
-"이건 백업이다" 라는 **설계 의도**를 사람이 담는 것입니다.
-
-### 1.4 그래서 할 일은 다섯 가지
-
-| # | 할 일 | 왜 필요한가 |
-|---|---|---|
-| ① | 라우터마다 OSPF 를 켜고 router-id 를 루프백으로 못 박습니다 | 안 정하면 장비가 아무 주소나 골라 쓰고, 그 주소가 사라지면 인접이 다시 섭니다 |
-| ② | 네 라우터의 인터페이스를 area {{ routing.ospf.area }} 에 넣습니다 | 같은 area 에 있어야 이웃을 찾고 지도를 나눕니다 |
-| ③ | cost 로 주 경로와 백업을 가릅니다 | 두 길의 성능이 같으므로 숫자로 의도를 적습니다 |
-| ④ | 사용자망 · 서버망은 passive 로 둡니다 | 라우터가 없는 곳에 Hello 를 보낼 이유가 없습니다 |
-| ⑤ | 정적 경로를 걷어냅니다 | 같은 목적지를 두 곳에서 관리하게 되고, 길이 막혀도 남아 패킷을 버리게 됩니다 |
-
-순서는 ①②③④ 를 라우터 한 대씩 끝내고 네 대가 다 선 뒤에 ⑤ 를 합니다.
-**왜 정적을 마지막에 걷어내는지는 3.7 에 있습니다.** 먼저 걷어내면 만드는 동안 통신이 끊깁니다.
-
-### 1.5 만들 때 쓸 값
+### 1.3 만들 때 쓸 값
 
 랩 지도와 같은 값입니다. 노드 안에서는 `lab-whereami` 로도 볼 수 있습니다.
 
-| 라우터 | router-id (루프백) | 포트와 주소 | cost |
+| 라우터 | router-id (`lo0`) | 포트와 주소 | cost |
 |---|---|---|---|
 | `r1` | `{{ loopback.r1 }}` | `eth2` → r2 `{{ p2p['r1-r2'].addresses.r1 }}` · `eth3` → r3 `{{ p2p['r1-r3'].addresses.r1 }}` · `eth1.10` `{{ gw.vlan10 }}` · `eth1.20` `{{ gw.vlan20 }}` | eth2 {{ p2p['r1-r2'].ospf_cost }} · eth3 {{ p2p['r1-r3'].ospf_cost }} |
 | `r2` | `{{ loopback.r2 }}` | `eth1` → r1 `{{ p2p['r1-r2'].addresses.r2 }}` · `eth2` → r4 `{{ p2p['r2-r4'].addresses.r2 }}` | 둘 다 {{ p2p['r1-r2'].ospf_cost }} |
 | `r3` | `{{ loopback.r3 }}` | `eth1` → r1 `{{ p2p['r1-r3'].addresses.r3 }}` · `eth2` → r4 `{{ p2p['r3-r4'].addresses.r3 }}` | 둘 다 {{ p2p['r1-r3'].ospf_cost }} |
 | `r4` | `{{ loopback.r4 }}` | `eth1` → r2 `{{ p2p['r2-r4'].addresses.r4 }}` · `eth2` → r3 `{{ p2p['r3-r4'].addresses.r4 }}` · `eth3` → 서버망 `{{ gw.vlan40 }}` | eth1 {{ p2p['r2-r4'].ospf_cost }} · eth2 {{ p2p['r3-r4'].ospf_cost }} |
 
-루프백(`lo0`)은 네 대 모두 `/32` 한 개입니다. 물리 포트가 아니라 장비 안에만 있는 가상 인터페이스라
-어느 케이블을 뽑아도 사라지지 않습니다. 그래서 장비의 이름표로 쓰기에 알맞습니다.
+`lo0` 은 루프백 인터페이스입니다. 장비 안에만 있는 가상 포트라 케이블을 뽑아도 내려가지 않습니다.
 
 ---
 
-## 2. 개념 — 만들기 전에 알아야 할 것
+## 2. 개념
 
-처음 보는 낱말이 여럿 나옵니다. 여기서 한 번 훑고, 뒤에서 막히면 이 표로 돌아오세요.
+### 2.1 정적 라우팅과 동적 라우팅
 
-| 낱말 | 쉽게 말하면 |
-|---|---|
-| OSPF | 라우터끼리 길 정보를 나누는 약속. 이 모듈의 주인공입니다 |
-| Hello | "저 여기 있습니다" 하고 일정 간격으로 보내는 인사 |
-| 인접 (Neighbor) | 인사를 주고받아 정보를 나누기로 한 옆 라우터 |
-| LSA | "나는 누구와 붙어 있다" 고 적은 쪽지 한 장 |
-| LSDB | 모두의 쪽지를 모아 만든 전체 지도 |
-| cost | 그 선을 지나는 통행료. 합이 가장 싼 길을 고릅니다 |
-| router-id | 지도에 적히는 라우터의 이름표 |
-| area | 같은 지도를 나눠 갖는 모임 |
+라우터가 처음부터 아는 것은 자기 포트에 연결된 대역뿐입니다. 라우팅 테이블에 없는 목적지로 온 패킷은 버립니다.
 
-### 2.1 라우터는 원래 자기 옆만 안다
+```labdiagram
+kind: path
+nodes: [pc1, r1, r2]
+cases:
+  - title: "경로가 없을 때"
+    hops:
+      - { from: pc1, stop: r1, label: "목적지 {{ ip.web }}" }
+    result: "r1 이 보낼 곳을 몰라 버립니다"
+  - title: "경로가 있을 때"
+    hops:
+      - { from: pc1, to: r1, label: "목적지 {{ ip.web }}" }
+      - { from: r1, to: r2, label: "다음은 r2" }
+    result: "라우팅 테이블에 적힌 next-hop 으로 넘깁니다"
+    tone: ok
+```
 
-전원을 넣은 라우터가 아는 대역은 **자기 포트에 꽂혀 있는 대역뿐**입니다.
-`r1` 은 `{{ cidr.vlan10 }}` 과 `{{ p2p['r1-r2'].cidr }}` 은 알지만
-Site-B 의 `{{ cidr.vlan40 }}` 은 들어 본 적도 없습니다.
-모르는 목적지로 온 패킷은 버립니다. 라우터의 기본 동작은 "모르면 버린다" 입니다.
-
-그래서 길을 알려 주는 방법이 필요하고 방법은 둘뿐입니다.
+그 경로를 사람이 적으면 정적 라우팅, 라우터끼리 정보를 주고받아 만들면 동적 라우팅입니다.
 
 | | 정적 라우팅 (M3) | 동적 라우팅 (M4) |
 |---|---|---|
-| 누가 적는가 | 사람이 한 줄씩 | 라우터끼리 대화해서 |
-| 길이 막히면 | 그대로 남습니다 | 스스로 다른 길로 바꿉니다 |
-| 사이트 N 곳 | N² 줄에 가까워집니다 | 대역이 늘어도 설정은 그대로 |
-| 틀렸을 때 | 적은 사람만 압니다 | 대화가 어긋나면 아무 경로도 안 생깁니다 |
+| 적는 쪽 | 사람 | 라우터 |
+| 경로가 끊기면 | 그대로 남을 수 있습니다 | 다른 경로로 바꿉니다 |
+| 사이트가 늘면 | 모든 라우터에 줄을 더합니다 | 새 대역이 붙은 라우터만 설정합니다 |
+| 주의할 점 | 잘못 적어도 알려 주지 않습니다 | 양쪽 설정이 어긋나면 경로가 생기지 않습니다 |
 
-동적 라우팅은 공짜가 아닙니다. 라우터들이 서로 대화해야 하고 그 대화가 어긋나면
-(area · 서브넷 · MTU · 인증) 경로가 하나도 안 생깁니다.
-그래서 이 모듈은 한 대를 켤 때마다 대화가 잘 됐는지 확인합니다.
+### 2.2 OSPF 가 경로를 만드는 세 단계
 
-### 2.2 OSPF 는 경로가 아니라 지도를 나눈다
+OSPF 는 라우터끼리 연결 정보를 나누는 라우팅 프로토콜입니다.
 
-OSPF 라우터는 각자 "나는 누구와 어떤 cost 로 붙어 있다" 는 사실 조각(LSA)을 뿌립니다.
-같은 area 안의 모든 라우터가 그 조각을 다 모으면 **똑같은 지도(LSDB)** 가 됩니다.
-그다음 각자 자기 위치에서 최단 경로를 계산합니다.
-
-동네 사람들이 각자 "우리 집은 누구네와 붙어 있다" 고 쪽지를 돌리면,
-모두가 같은 동네 지도를 완성하고 자기 집에서 가장 가까운 길을 직접 찾을 수 있는 것과 같습니다.
-
-동작은 세 단계로 나뉩니다.
-
-```
-① Neighbor  이웃을 찾아 인접을 맺는다
-② LSDB      사실 조각을 교환해 같은 지도를 만든다
-③ SPF       그 지도로 각자 최단 경로를 계산한다
+```labdiagram
+kind: flow
+title: OSPF 가 경로를 만드는 순서
+rows:
+  - [ { title: "① Neighbor", lines: ["옆 라우터와 관계를 맺습니다"] } ]
+  - [ { title: "② LSDB", lines: ["서로의 LSA 를 모읍니다"] } ]
+  - [ { title: "③ SPF 계산", lines: ["cost 합이 가장 작은 경로를 고릅니다"], tone: ok } ]
 ```
 
-<details><summary>더 알고 싶다면 — 결론만 전해 주는 방식(RIP)과의 차이</summary>
+**LSA**(Link State Advertisement)는 "나는 누구와 어떤 cost 로 연결돼 있다" 는 정보 한 장입니다.
+받은 LSA 는 고치지 않고 옆 라우터에 그대로 넘깁니다. 이것을 flooding 이라고 합니다.
 
-| | 거리 벡터 (RIP) | 링크 상태 (OSPF) |
+```labdiagram
+kind: path
+nodes: [r1, r2, r4]
+cases:
+  - title: "r4 의 LSA 가 r1 까지 가는 과정"
+    hops:
+      - { from: r4, to: r2, label: "r4 의 LSA" }
+      - { from: r2, to: r1, label: "r4 의 LSA (그대로)" }
+```
+
+모은 LSA 전체가 **LSDB**(Link State Database)입니다. 같은 area 의 라우터는 모두 같은 LSDB 를 갖습니다.
+
+```labdiagram
+kind: branch
+root: "LSDB"
+sub: ["r1 · r2 · r3 · r4 가 똑같이 갖습니다"]
+items:
+  - { label: "r1 의 LSA", lines: ["r2 와 cost {{ p2p['r1-r2'].ospf_cost }} · r3 와 cost {{ p2p['r1-r3'].ospf_cost }} · 사용자망"] }
+  - { label: "r2 의 LSA", lines: ["r1 과 cost {{ p2p['r1-r2'].ospf_cost }} · r4 와 cost {{ p2p['r2-r4'].ospf_cost }}"] }
+  - { label: "r3 의 LSA", lines: ["r1 과 cost {{ p2p['r1-r3'].ospf_cost }} · r4 와 cost {{ p2p['r3-r4'].ospf_cost }}"] }
+  - { label: "r4 의 LSA", lines: ["r2 와 cost {{ p2p['r2-r4'].ospf_cost }} · r3 와 cost {{ p2p['r3-r4'].ospf_cost }} · 서버망"] }
+```
+
+OSPF 가 주고받는 것은 완성된 경로가 아니라 이 연결 정보입니다. 경로는 라우터마다 직접 계산합니다 (2.5).
+
+<details><summary>더 알고 싶다면 — RIP 과의 차이</summary>
+
+| | distance vector (RIP) | link state (OSPF) |
 |---|---|---|
-| 이웃에게 주는 것 | "나는 A 까지 3홉" (결론) | "나는 B 와 붙어 있고 cost 10" (사실) |
-| 아는 범위 | 이웃이 말해 준 것만 | 전체 지도 |
-| 계산하는 사람 | 이웃을 믿습니다 | 자기가 직접 계산합니다 |
-| 루프 | 생기기 쉽습니다 | 구조적으로 잘 안 생깁니다 |
+| 옆 라우터에 주는 것 | "나는 A 까지 3홉" (계산한 결과) | "나는 B 와 cost 10 으로 연결" (연결 정보) |
+| 아는 범위 | 옆 라우터가 말해 준 것만 | area 전체 |
+| 루프 | 생기기 쉽습니다 | 잘 생기지 않습니다 |
 
 </details>
 
-### 2.3 인접(Neighbor)이 서는 과정
+### 2.3 Neighbor 가 맺어지는 과정
 
-라우터는 OSPF 를 켠 인터페이스로 {{ routing.ospf.timers.hello }}초마다 Hello 를 보냅니다.
-상대가 조건에 맞으면 아래 순서를 밟아 `Full` 까지 갑니다.
+OSPF 를 켠 인터페이스는 {{ routing.ospf.timers.hello }}초마다 Hello 를 보냅니다. Hello 를 주고받아 서로 확인한 옆 라우터가 **neighbor** 이고,
+LSDB 까지 똑같이 맞춘 관계를 adjacency 라고 합니다. Hello 는 멀티캐스트 `224.0.0.5` 로 보내므로 상대 주소를 몰라도 됩니다.
+그림 오른쪽은 그때의 상태입니다.
 
 ```labdiagram
-kind: steps
-items: [Down, Init, 2-Way, ExStart, Exchange, Loading, Full]
-under: { at: 4, text: DBD 교환 (여기서 MTU 를 확인한다) }
+kind: seq
+actors: [r1, r2]
+steps:
+  - { n: "①", from: r1, to: r2, label: "Hello", note: "Init" }
+  - { n: "②", from: r2, to: r1, label: "Hello (r1 을 봤습니다)", note: "2-Way" }
+  - { n: "③", from: r1, to: r2, label: "DBD (LSA 목록)", note: "ExStart" }
+  - { n: "④", from: r2, to: r1, label: "DBD (LSA 목록)", note: "Exchange" }
+  - { n: "⑤", from: r1, to: r2, label: "LSR (없는 LSA 요청)", note: "Loading" }
+  - { n: "⑥", from: r2, to: r1, label: "LSU (LSA)", note: "Full" }
 ```
 
-| 상태 | 무슨 일이 일어나는 중인가 | 여기서 멈추면 |
-|---|---|---|
-| `Down` / `Init` | Hello 를 보냈는데 상대가 나를 인식하지 못합니다 | area · 인증 · 타이머 · 서브넷 불일치 |
-| `2-Way` | 서로 인식했습니다 | P2P 링크에서 여기 머물면 이상 |
-| `ExStart` / `Exchange` | 지도 요약(DBD)을 주고받는 중 | MTU 불일치 |
-| `Loading` | 부족한 조각을 요청해 받는 중 | 드뭅니다 |
-| `Full` | 지도가 같아졌습니다. 정상 | — |
+실제로는 양쪽이 같은 일을 동시에 합니다. 정상이면 몇 초에서 수십 초 뒤 `Full` 이 됩니다.
 
-**멈춘 위치가 원인을 말해 줍니다.** 이것이 OSPF 진단의 가장 강력한 단서입니다.
-`ExStart` 에서 멈춰 있으면 케이블이나 area 를 볼 것이 아니라 곧장 MTU 를 봅니다.
-MTU 는 한 번에 실어 보낼 수 있는 크기입니다 (M2). 양쪽 값이 다르면 로그에 이렇게 남습니다.
+#### 멈춘 상태로 원인 찾기
+
+`Full` 이 되지 않으면 어느 상태에서 멈췄는지 봅니다.
+
+```labdiagram
+kind: flow
+title: neighbor 가 Full 이 아닐 때
+rows:
+  - [ { shape: decision, title: "어디서 멈췄나" } ]
+  - [ { label: "안 보임 · Init", title: "Hello 문제", lines: ["area · 서브넷", "인증 · 타이머"] },
+      { label: "ExStart · Exchange", title: "DBD 문제", lines: ["MTU 불일치"] } ]
+```
+
+MTU 는 한 번에 실어 보낼 수 있는 크기입니다 (M2). DBD 를 주고받을 때 서로의 MTU 를 확인하므로,
+값이 다르면 여기서 멈추고 로그에 이렇게 남습니다.
 
 ```
 Packet[DD]: Neighbor {{ loopback.r3 }} MTU 1500 is larger than [eth3:{{ p2p['r1-r3'].addresses.r1 }}]'s MTU 1400
 ```
 
-인접이 서려면 아래 넷이 양쪽에서 같아야 합니다. 하나라도 다르면 서지 않습니다.
+| 상태 | 뜻 | 여기서 멈추면 |
+|---|---|---|
+| `Down` · `Init` | 아직 서로 확인하지 못했습니다 | area · 서브넷 · 인증 · 타이머 |
+| `2-Way` | 서로의 Hello 를 확인했습니다 | point-to-point 링크라면 이상입니다 |
+| `ExStart` · `Exchange` | LSA 목록(DBD)을 주고받습니다 | MTU 불일치 |
+| `Loading` | 없는 LSA 를 받는 중입니다 | 드뭅니다 |
+| `Full` | LSDB 가 같아졌습니다 | 정상 |
 
-| 순서 | 같아야 하는 것 | 확인 명령 | 어긋나면 |
+#### 양쪽이 같아야 하는 네 가지
+
+흔하고 확인하기 쉬운 것부터 봅니다.
+
+| 순서 | 같아야 하는 것 | 확인 명령 | 다르면 |
 |---|---|---|---|
-| ① | area ID | `show ip ospf interface <포트>` | 인접이 아예 안 보입니다 |
-| ② | 서브넷과 마스크 | `ip -br addr show <포트>` | Hello 가 버려집니다 |
-| ③ | MTU | `ip link show <포트>` | `ExStart` / `Exchange` 에서 멈춥니다 |
+| ① | area ID | `show ip ospf interface <포트>` | neighbor 가 안 보입니다 |
+| ② | 서브넷과 마스크 | `show ip ospf interface <포트>` | Hello 를 버립니다 |
+| ③ | MTU | `show interface <포트>` | `ExStart` · `Exchange` 에서 멈춥니다 |
 | ④ | 인증 · Hello/Dead 타이머 | `show ip ospf interface <포트>` | 안 보이거나 붙었다 끊겼다 합니다 |
-
-이 순서로 보는 이유는 둘입니다. 위쪽일수록 흔하고 위쪽일수록 확인이 쌉니다.
-`show ip ospf interface eth2` 한 번이면 ① 과 ④ 를 같은 화면에서 볼 수 있습니다.
 
 ### 2.4 area 와 router-id
 
-**area** 는 지도를 나눠 갖는 단위입니다. 같은 area 의 라우터는 같은 지도를 갖습니다.
-규모가 커지면 area 를 쪼개 지도를 작게 유지하는데, 이 랩은 라우터가 넉 대뿐이라
-전부 `area {{ routing.ospf.area }}`(백본) 하나에 넣습니다.
+**area** 는 같은 LSDB 를 나누는 범위입니다. 규모가 크면 area 를 나눠 LSDB 를 작게 유지합니다.
+이 랩은 네 대뿐이라 모두 `area {{ routing.ospf.area }}`(backbone area)에 넣습니다.
 
-**router-id** 는 지도 위에서 이 라우터를 가리키는 이름표입니다. IPv4 주소 모양이지만
-통신에 쓰이는 주소가 아니라 **이름**입니다. 정해 주지 않으면 장비가 자기 주소 중
-하나를 골라 쓰는데, 그 주소가 붙은 포트가 내려가면 이름이 바뀝니다.
-이름이 바뀌면 지도가 통째로 다시 그려지고 인접이 전부 다시 섭니다.
+**router-id** 는 OSPF 가 라우터를 구분하는 이름입니다. IPv4 주소처럼 생겼지만 통신에 쓰는 주소는 아닙니다.
 
-루프백은 물리 포트가 아니라 내려갈 일이 없으므로 이름표로 알맞습니다. 이 랩은
-`{{ loopback.r1 }}` `{{ loopback.r2 }}` `{{ loopback.r3 }}` `{{ loopback.r4 }}` 를 씁니다.
-
-> 주의 — router-id 는 라우터마다 **달라야** 합니다. 겹치면 인접이 붙었다 끊겼다를 반복합니다.
-
-### 2.5 cost — 어느 길로 갈지 사람이 정한다
-
-OSPF 는 경로상의 cost 를 더해 가장 작은 것을 고릅니다.
-
-```
-r1 에서 Site-B 로 가는 두 길
-  주 경로 : {{ p2p['r1-r2'].ospf_cost }}(r1->r2) + {{ p2p['r2-r4'].ospf_cost }}(r2->r4) = {{ p2p['r1-r2'].ospf_cost + p2p['r2-r4'].ospf_cost }}   <- 작다. 이쪽으로 간다
-  백업    : {{ p2p['r1-r3'].ospf_cost }}(r1->r3) + {{ p2p['r3-r4'].ospf_cost }}(r3->r4) = {{ p2p['r1-r3'].ospf_cost + p2p['r3-r4'].ospf_cost }}
+```labdiagram
+kind: flow
+title: router-id 를 정해 두는 이유
+rows:
+  - [ { shape: decision, title: "router-id 를 정했나" } ]
+  - [ { label: 예, title: "정한 값을 씁니다", lines: ["바뀌지 않습니다"], tone: ok },
+      { label: 아니오, title: "장비가 고릅니다", lines: ["포트가 내려가면", "바뀔 수 있습니다"], tone: warn } ]
 ```
 
-| 알아 둘 것 | 설명 |
-|---|---|
-| cost 는 **나가는 방향**에만 적용됩니다 | 한쪽만 바꾸면 가는 길과 오는 길이 달라집니다 |
-| 기본값은 대역폭에서 계산됩니다 | 가상 환경에서는 값이 들쭉날쭉해서 이 랩은 명시적으로 지정합니다 |
-| cost 가 같으면 | 두 길로 나눠 보냅니다 (ECMP) |
+router-id 가 바뀌면 다른 라우터로 취급되어 neighbor 를 모두 다시 맺습니다. 그래서 내려가지 않는 `lo0` 의 주소를 씁니다.
+이 랩은 `{{ loopback.r1 }}` `{{ loopback.r2 }}` `{{ loopback.r3 }}` `{{ loopback.r4 }}` 입니다.
+Cisco IOS 에서는 `router ospf 1` 아래에 `router-id {{ loopback.r1 }}` 로 적습니다.
 
-가는 길과 오는 길이 다른 것 자체는 장애가 아닙니다. 다만 경로에 상태를 기억하는 장비
-(방화벽 · NAT · 로드밸런서)가 있으면 한쪽 방향만 지나가 세션이 깨집니다.
-그래서 실무에서는 양쪽 cost 를 함께 조정합니다. 4.4 에서 값을 바꿔 길이 옮겨 가는 것을 봅니다.
+> 주의 — router-id 는 라우터마다 달라야 합니다. 겹치면 neighbor 가 붙었다 끊겼다를 반복합니다.
 
-### 2.6 링크 종류 — 라우터 둘만 쓰는 선이라면
+### 2.5 cost — 경로를 고르는 값
 
-OSPF 는 링크를 두 부류로 봅니다.
+cost 는 링크마다 붙는 숫자입니다. LSDB 에는 모든 링크의 cost 가 들어 있습니다.
 
-| 종류 | 어떤 선인가 | 하는 일 |
-|---|---|---|
-| broadcast | 여럿이 붙을 수 있는 선 (이더넷의 기본값) | 대표(DR)와 부대표(BDR)를 뽑습니다 |
-| point-to-point | 둘만 쓰는 선 | 대표를 안 뽑습니다 |
+```labdiagram
+kind: mini
+cols: [r1, [r2, r3], r4]
+links:
+  - { a: r1, b: r2, label: "{{ p2p['r1-r2'].ospf_cost }}" }
+  - { a: r1, b: r3, label: "{{ p2p['r1-r3'].ospf_cost }}" }
+  - { a: r2, b: r4, label: "{{ p2p['r2-r4'].ospf_cost }}" }
+  - { a: r3, b: r4, label: "{{ p2p['r3-r4'].ospf_cost }}" }
+notes:
+  - 선 위의 숫자가 cost 입니다
+```
 
-여럿이 붙은 선에서 라우터가 열 대면 인접을 45벌 맺어야 합니다.
-그래서 대표 하나를 뽑고 **모두 대표하고만** 이야기하게 합니다. 그것이 DR 입니다.
+`r1` 은 이 값을 더해 Site-B 로 가는 경로를 고릅니다.
 
-**둘뿐인 선에서는 뽑을 이유가 없습니다.** 이 랩의 라우터 간 링크는 전부 `/30` 이라
-붙을 수 있는 것이 둘뿐입니다 (M3 2.2). 그런데 매체가 이더넷이라
-**OSPF 는 기본적으로 broadcast 로 봅니다.** 그래서 손으로 알려 줍니다.
+```labdiagram
+kind: flow
+title: r1 이 r4 로 가는 경로를 고르는 과정
+rows:
+  - [ { shape: start, title: "r1 에서 r4 로" } ]
+  - [ { title: "r2 를 지나면", lines: ["{{ p2p['r1-r2'].ospf_cost }} + {{ p2p['r2-r4'].ospf_cost }} = {{ p2p['r1-r2'].ospf_cost + p2p['r2-r4'].ospf_cost }}"], tone: ok },
+      { title: "r3 를 지나면", lines: ["{{ p2p['r1-r3'].ospf_cost }} + {{ p2p['r3-r4'].ospf_cost }} = {{ p2p['r1-r3'].ospf_cost + p2p['r3-r4'].ospf_cost }}"] } ]
+  - [ { title: "작은 쪽을 라우팅 테이블에", lines: ["next-hop 은 r2 입니다"] } ]
+```
+
+두 경로의 실제 속도는 같습니다. `{{ p2p['r1-r3'].ospf_cost }}` 은 백업으로 쓰겠다고 사람이 정한 값입니다.
+
+- cost 는 **나가는 방향**에만 적용됩니다. 한쪽만 바꾸면 가는 경로와 오는 경로가 달라집니다.
+- 정하지 않으면 `reference bandwidth ÷ 인터페이스 대역폭` 으로 계산한 값이 붙습니다. 빠른 링크일수록 작습니다. 이 랩은 직접 정합니다.
+- 합이 같으면 두 경로로 나눠 보냅니다. 이것을 ECMP(Equal-Cost Multi-Path)라고 합니다.
+
+가는 경로와 오는 경로가 다른 것을 asymmetric routing 이라고 합니다. 그 자체는 장애가 아닙니다.
+다만 방화벽 · NAT 처럼 세션을 기억하는 장비가 한쪽 방향만 보게 되면 연결이 끊깁니다. 그래서 실무에서는 양쪽 cost 를 함께 바꿉니다.
+
+### 2.6 Network type — broadcast 와 point-to-point
+
+스위치 하나에 라우터가 여럿 붙으면 서로 모두 adjacency 를 맺기에는 수가 많습니다. 열 대면 45쌍입니다.
+그래서 대표인 DR 과 예비인 BDR 을 뽑고, 나머지는 이 둘하고만 LSDB 를 맞춥니다.
+
+```labdiagram
+kind: mini
+cols: [[DR, BDR], 스위치, [라우터 A, 라우터 B]]
+shapes: { DR: router, BDR: router, 스위치: switch, 라우터 A: router, 라우터 B: router }
+```
+
+DR 은 OSPF priority 가 가장 큰 라우터가 됩니다. 기본값은 모두 1 이고, 같으면 router-id 가 큰 쪽입니다.
+이미 뽑힌 DR 은 더 큰 라우터가 나중에 들어와도 바뀌지 않습니다.
+
+라우터 둘만 있는 링크라면 뽑을 필요가 없습니다.
+
+```labdiagram
+kind: flow
+title: OSPF network type 고르기
+rows:
+  - [ { shape: decision, title: "라우터 둘만 쓰나" } ]
+  - [ { label: 예, title: "point-to-point", lines: ["DR 을 뽑지 않습니다", "Full/-"], tone: ok },
+      { label: 아니오, title: "broadcast", lines: ["DR · BDR 을 뽑습니다", "Full/DR · Full/Backup"] } ]
+```
+
+이 랩의 라우터 간 링크는 모두 `/30` 이라 둘만 씁니다 (M3 2.2). 하지만 이더넷의 기본값은 broadcast 이므로 직접 바꿔 줍니다.
 
 ```
 # r1 - vtysh
 r1(config-if)# ip ospf network point-to-point
 ```
 
-안 알려 주면 어떻게 되는가 — 동작은 합니다. 다만 선마다 대표 선출이 한 번씩 돌고
-인접 상태가 이렇게 보입니다.
+바꾸지 않아도 통신은 됩니다. 다만 DR 선출을 기다리느라 늦어지고 장애 때 볼 것이 늘어납니다.
+`show ip ospf neighbor` 의 State 에서 `/` 뒤가 `-` 이면 point-to-point, `DR` 이나 `Backup` 이면 broadcast 입니다.
 
-| | `show ip ospf neighbor` 의 State | `show ip ospf interface` 의 Network Type |
-|---|---|---|
-| 알려 줬을 때 | `Full/-` | `POINTOPOINT` |
-| 안 알려 줬을 때 | `Full/DR` · `Full/Backup` | `BROADCAST` |
+> 주의 — 링크 양쪽의 network type 이 같아야 합니다. 다르면 neighbor 가 보여도 경로가 제대로 계산되지 않습니다.
 
-`show ip ospf neighbor` 의 State 칸에 `/` 뒤가 붙어 있으면 그 선을 broadcast 로 보고 있는 것입니다.
-`/-` 는 "대표를 안 뽑는 선" 이라는 뜻입니다.
+### 2.7 passive — 대역은 알리고 Hello 는 보내지 않기
 
-> 실무 — 라우터끼리 직접 잇는 구간은 거의 다 이렇게 잡아 둡니다. 선출이 한 단계 없어져
-> 인접이 빨리 서고 장애 때 볼 것이 하나 줄어듭니다. 반대로 사용자망처럼 여럿이 붙는
-> 선에 이것을 잘못 걸면 인접이 아예 안 섭니다 — 양 끝의 종류가 다르면 안 맺어집니다.
+사용자망과 서버망에는 라우터가 없습니다. 이런 포트는 passive 로 둡니다.
 
-### 2.7 passive — 광고는 하되 Hello 는 안 보낸다
+```labdiagram
+kind: path
+nodes: [pc1, r1, r2]
+cases:
+  - title: "eth2 — 보통 인터페이스"
+    hops:
+      - { from: r1, to: r2, label: Hello }
+      - { from: r2, to: r1, label: Hello }
+  - title: "eth1.10 — passive"
+    hops:
+      - { from: r1, stop: r1, label: "" }
+      - { from: r1, to: r2, label: "사용자망 대역" }
+    result: "pc1 쪽으로 Hello 를 보내지 않습니다. 사용자망 대역은 r2 에 그대로 알립니다"
+    tone: ok
+```
 
-Hello 는 이웃을 찾기 위한 것입니다. 라우터가 없는 곳으로 보내면 아무도 답하지 않습니다.
-사용자망과 서버망이 그런 곳입니다.
+사용자망에 누군가 라우터를 꽂아 neighbor 를 맺는 것도 막을 수 있습니다.
 
-| | 그 대역이 광고되는가 | Hello 를 보내는가 |
+| 설정 | 대역을 알리나 | Hello 를 보내나 |
 |---|---|---|
 | 보통 인터페이스 | ○ | ○ |
-| **passive** | ○ | ✗ |
+| passive | ○ | ✗ |
 | OSPF 에 안 넣음 | ✗ | ✗ |
 
-가운데 줄이 우리가 원하는 것입니다. 사용자망 대역은 다른 라우터가 알아야 하므로 광고는 하되,
-Hello 는 보내지 않습니다. 이유는 둘입니다. 낭비이고 누군가 사용자망에 라우터를 꽂아
-인접을 맺는 것을 막습니다.
+passive 로 둘 곳은 `r1` 의 `eth1.10` `eth1.20`, `r4` 의 `eth3`, 네 대의 `lo0` 입니다.
 
-**passive 로 둘 곳은 셋입니다** — `r1` 의 `eth1.10` `eth1.20`, `r4` 의 `eth3`, 그리고 네 대의 `lo0`.
+#### 어디에 적나요
 
-#### 어디에 적는가 — 인터페이스입니다
-
-다른 자료에서는 `router ospf` 절에 `passive-interface eth1.10` 처럼 적은 것을 볼 수 있습니다.
-FRR 8 부터 그 명령은 **deprecated** 이고 치면 이런 경고가 뜹니다.
-
-```
-This command is deprecated, because it is not VRF-aware.
-Please, use "ip ospf passive" on an interface instead.
-```
-
-이름만으로는 어느 VRF 의 `eth1.10` 인지 가릴 수 없습니다.
-그래서 지금은 **인터페이스 절 안에서** 적습니다. area · cost 와 같은 자리입니다.
+인터페이스에 적습니다.
 
 ```
 # r1 - vtysh
@@ -368,91 +378,144 @@ r1(config-if)# ip ospf area {{ routing.ospf.area }}
 r1(config-if)# ip ospf passive
 ```
 
-Cisco IOS 는 아직 `router ospf` 절의 `passive-interface` 를 씁니다.
-**개념은 같고 적는 자리만 다릅니다** — 벤더를 옮길 때 늘 겪는 종류의 차이입니다.
+Cisco IOS 는 `router ospf 1` 아래에 `passive-interface GigabitEthernet0/1` 처럼 적습니다. 하는 일은 같습니다.
 
-### 2.8 경로가 여럿일 때 무엇이 이기는가
+### 2.8 경로가 여럿일 때 고르는 순서
 
-라우터가 같은 목적지에 대해 여러 정보를 갖고 있으면 아래 순서로 하나를 고릅니다.
-**순서를 헷갈리면 3.7 을 이해할 수 없습니다.**
-
-```
-① 가장 긴 프리픽스가 이긴다      /24 는 /19 를 이긴다. AD 는 보지도 않는다
-② 프리픽스가 같으면 AD 가 작은 쪽  정적 1 < OSPF 110
-③ AD 도 같으면 메트릭이 작은 쪽    OSPF 는 cost 합
-```
-
-이 랩에서 실제로 일어나는 일이 ① 입니다. `r1` 의 정적 경로는 `{{ zone['site-b'] }}` 이고
-OSPF 가 배우는 서버망은 `{{ cidr.vlan40 }}` 입니다. 목적지가 `{{ ip.web }}` 이면
-더 긴 `{{ cidr.vlan40 }}` 이 이기므로, **정적이 남아 있어도 OSPF 경로로 나갑니다.**
-
-그러면 정적을 왜 걷어내는가. `{{ zone['site-b'] }}` 안에서 OSPF 가 광고하지 않는 주소는
-여전히 정적 경로를 타기 때문입니다. 정적은 상대 라우터가 멈춘 것을 몰라서
-그쪽으로 계속 내보냅니다. 보낸 패킷이 소리 없이 사라지는 이런 자리를 **블랙홀**이라고 부릅니다.
-
-> 실무 — 정적을 동적으로 바꾸는 작업에서는 "OSPF 를 켜는 것"과 "정적을 걷어내는 것"이 한 작업 단위입니다. 반만 하고 끝내면 몇 달 뒤 원인 모를 블랙홀이 됩니다.
-
-### 2.9 수렴 — 제어 평면과 데이터 평면
-
-**수렴**은 연결 모양이 변한 뒤 모든 라우터가 같은 지도를 갖고 계산을 마친 상태입니다.
+같은 목적지에 맞는 경로가 둘 이상이면 프리픽스가 가장 긴 것을 씁니다. 이것을 **longest prefix match** 라고 합니다.
+길이가 같을 때만 AD(administrative distance)를 비교합니다.
 
 ```labdiagram
-kind: steps
-items: [변화 발생, 감지, LSA 생성·전파, 각 라우터 SPF 계산, 테이블 갱신]
-span: { from: 0, to: 4, text: 이 구간이 수렴 시간 = 통신이 끊기는 시간 }
+kind: flow
+title: 라우팅 테이블에서 경로를 고르는 순서
+rows:
+  - [ { shape: decision, title: "프리픽스 길이가 같나" } ]
+  - [ { label: 아니오, title: "긴 쪽을 씁니다", lines: ["/24 가 /19 를", "이깁니다"], tone: ok },
+      { label: 예, title: "AD 작은 쪽", lines: ["정적 1 · OSPF 110", "같으면 cost 작은 쪽"] } ]
 ```
 
-감지 방법이 두 가지라는 것이 중요합니다.
+이 랩의 정적 경로는 `{{ zone['site-b'] }}`, OSPF 가 배우는 서버망은 `{{ cidr.vlan40 }}` 입니다.
+`{{ ip.web }}` 으로 갈 때는 더 긴 `{{ cidr.vlan40 }}` 이 이기므로, 정적 경로가 남아 있어도 OSPF 경로를 씁니다.
 
-| 감지 | 걸리는 시간 | 언제 |
+그래도 정적 경로는 지웁니다. OSPF 가 알리지 않는 주소는 여전히 정적 경로로 가는데, 상대 라우터가 멈추면 이렇게 됩니다.
+
+```labdiagram
+kind: path
+nodes: [r1, r2, r3]
+cases:
+  - title: "정적 경로 — 계속 멈춘 r2 로"
+    hops:
+      - { from: r1, stop: r2, label: 패킷 }
+    result: "알림 없이 사라집니다. blackhole 이라고 합니다"
+    tone: warn
+  - title: "OSPF — r3 로 바꿉니다"
+    hops:
+      - { from: r1, to: r3, label: 패킷 }
+    tone: ok
+```
+
+> 실무 — OSPF 를 켜는 것과 정적 경로를 지우는 것을 한 작업으로 잡습니다. 반만 하면 나중에 원인을 찾기 어려운 blackhole 이 됩니다.
+
+### 2.9 Convergence — 장애 뒤에 경로가 바뀌기까지
+
+**convergence** 는 연결이 바뀐 뒤 모든 라우터가 다시 같은 LSDB 를 갖고 계산을 마친 상태입니다.
+여기까지 걸리는 시간만큼 통신이 끊길 수 있습니다.
+
+```labdiagram
+kind: flow
+title: 장애가 나서 경로가 바뀌기까지
+rows:
+  - [ { shape: start, title: "링크나 장비 장애" } ]
+  - [ { title: "감지", lines: ["방법에 따라 0 ~ {{ routing.ospf.timers.dead }}초"], tone: warn } ]
+  - [ { title: "새 LSA flooding" } ]
+  - [ { title: "라우터마다 SPF 계산" } ]
+  - [ { shape: end, title: "라우팅 테이블 갱신", tone: ok } ]
+```
+
+대부분의 시간은 감지에서 걸립니다.
+
+```labdiagram
+kind: path
+nodes: [r1, 스위치, r2]
+shapes: { 스위치: switch }
+cases:
+  - title: "내 포트가 내려감 — 바로 압니다"
+    hops:
+      - { from: r1, stop: r1, label: "" }
+    tone: ok
+  - title: "r2 만 멈춤 — 최대 {{ routing.ospf.timers.dead }}초"
+    hops:
+      - { from: r1, to: 스위치, label: "링크는 UP" }
+      - { from: r2, stop: r2, label: "" }
+    result: "Hello 가 끊긴 채 Dead timer 가 다 지나야 압니다"
+    tone: warn
+```
+
+아래쪽은 그동안 패킷이 blackhole 로 들어갑니다. 백업 경로가 있으면 조금 낫습니다. 다른 라우터가 보낸 새 LSA 가
+백업 쪽으로 먼저 도착하면 {{ routing.ospf.timers.dead }}초가 되기 전에 경로가 바뀝니다. 감지를 밀리초 단위로 줄일 때는 BFD 를 씁니다.
+
+#### Control plane 과 data plane
+
+| | control plane | data plane |
 |---|---|---|
-| 링크 다운 (carrier 상실) | 즉시 | 내 쪽 포트가 죽었을 때 |
-| Dead timer 만료 | {{ routing.ospf.timers.dead }}초 | 링크는 UP 인데 상대가 조용할 때 |
+| 하는 일 | neighbor 를 맺고 경로를 계산합니다 | 패킷을 실제로 전달합니다 |
+| 보는 명령 | `show ip ospf neighbor` · `show ip ospf database` | `show ip route` · `ping` |
 
-실무에서 무서운 것은 두 번째입니다. 중간에 L2 스위치나 미디어 컨버터가 있으면 상대 장비가
-죽어도 내 포트는 UP 으로 남습니다. 그동안 트래픽은 블랙홀로 들어갑니다.
-길이 둘이면 사정이 조금 낫습니다. 멈춘 라우터의 다른 이웃이 새 쪽지를 돌리고, 그것이 백업 길로
-먼저 도착하면 {{ routing.ospf.timers.dead }}초를 다 채우기 전에 길이 바뀝니다. 백업이 없으면 꼬박 기다립니다.
-이 시간을 밀리초 단위로 줄이려고 쓰는 것이 BFD 입니다.
+Neighbor 가 `Full` 이어도 그쪽 경로를 쓴다는 보장은 없습니다.
+`r1` 과 `r2` 가 `Full` 이어도 `r2` 와 `r4` 사이가 끊기면 `r1` 은 `r3` 로 보냅니다.
 
-**인접과 경로는 다른 것**입니다.
-
-| | 제어 평면 | 데이터 평면 |
-|---|---|---|
-| 하는 일 | 이웃과 대화하고 경로를 계산합니다 | 실제로 패킷을 전달합니다 |
-| 보는 명령 | `show ip ospf neighbor` · `show ip ospf database` | `show ip route` · 실제 ping |
-
-인접은 "옆 라우터와 대화가 되는가" 이고, 경로는 "지도 전체를 보고 계산한 결과" 입니다.
-`r1` 이 `r2` 와 `Full` 이어도 `r2` 너머의 선이 끊겼으면 `r1` 은 `r3` 쪽으로 보냅니다.
+```labdiagram
+kind: path
+nodes: [r1, r2, r3, r4]
+cases:
+  - title: "Neighbor 는 r2 와 Full"
+    hops:
+      - { from: r1, to: r2, label: Hello }
+      - { from: r2, to: r1, label: Hello }
+  - title: "패킷은 r3 로 (r2 와 r4 사이가 끊김)"
+    hops:
+      - { from: r1, to: r3, label: 패킷 }
+      - { from: r3, to: r4, label: 패킷 }
+```
 
 ### 2.10 사내망(IGP)과 인터넷(EGP)
 
-OSPF 는 하나의 조직 안에서 쓰는 프로토콜입니다. 조직과 조직 사이는 다른 것을 씁니다.
+하나의 정책으로 운영되는 네트워크를 AS(Autonomous System)라고 합니다. 통신사 하나, 대기업 하나가 각각 AS 입니다.
+AS 안에서는 OSPF 같은 IGP 를, AS 사이에서는 BGP 를 씁니다.
+
+```labdiagram
+kind: mini
+cols: [회사, 통신사, 다른 회사]
+links:
+  - { label: BGP }
+  - { label: BGP }
+marks:
+  회사: ["안에서는 OSPF"]
+  통신사: ["안에서는 IGP"]
+  다른 회사: ["안에서는 IGP"]
+```
 
 | | IGP (OSPF · IS-IS · EIGRP) | EGP (BGP) |
 |---|---|---|
-| 범위 | 하나의 조직(AS) 안 | AS 와 AS 사이 |
-| 고르는 기준 | 가장 빠른 길 (cost) | 정책 (계약 · 비용 · 경유 거부) |
+| 범위 | 하나의 AS 안 | AS 와 AS 사이 |
+| 고르는 기준 | cost 가 가장 작은 경로 | 정책 (계약 · 비용 · 경유 거부) |
 | 규모 | 수백~수천 경로 | 전 세계 90만 이상 |
-| 수렴 | 초 단위 | 분 단위 |
+| convergence | 초 단위 | 분 단위 |
 
-AS(Autonomous System)는 하나의 정책으로 운영되는 네트워크 덩어리입니다. ISP 하나, 대기업 하나가 각각 AS 입니다.
-사내망에 BGP 를 쓰는 일은 드뭅니다. 사내에는 정책이랄 것이 없어 그냥 빠른 길로 가면 됩니다.
-이 랩에서는 M10 에서 인터넷 경계를 정적 default 로 처리합니다. 실무에서도 소규모는 그렇게 합니다.
+회사 안에서는 정책을 따질 일이 적어 BGP 를 쓰는 일이 드뭅니다.
+이 랩도 M10 에서 인터넷 쪽은 정적 default 경로로 처리합니다.
 
 ---
 
-## 3. 직접 만든다 — 한 대씩, 그때마다 그림이 바뀐다
+## 3. 직접 만든다 — 라우터를 한 대씩 켜기
 
-여기서부터 손으로 만듭니다. 라우터 한 대를 끝낼 때마다 **무엇이 달라졌는지 그림과 명령으로 확인**하고 다음 대로 넘어갑니다.
+한 대를 끝낼 때마다 그림과 명령으로 달라진 것을 확인하고 다음 라우터로 넘어갑니다.
 
 ### 3.0 준비
 
-터미널을 다섯 개 열어 주세요 — `r1` `r2` `r3` `r4` `pc1`.
-`pc1` 은 4절에서 통신을 확인할 때 씁니다.
+터미널을 다섯 개 열어 주세요: `r1` `r2` `r3` `r4` `pc1`. `pc1` 은 4장에서 씁니다.
 
-이 랩의 라우터는 **FRRouting** 을 씁니다. `vtysh` 가 그 장비의 CLI 이고 실장비 콘솔에 붙은 것과 같습니다.
-Cisco IOS 명령이 거의 그대로 통합니다.
+이 랩의 라우터는 **FRRouting**(FRR)을 씁니다. 설정은 `vtysh` 안에서 하고, Cisco IOS 명령과 거의 같습니다.
 
 ```bash
 # r1 - linux
@@ -466,20 +529,20 @@ Copyright 1996-2005 Kunihiro Ishiguro, et al.
 r1#
 ```
 
-프롬프트가 `r1#` 으로 바뀌었습니다. 여기서부터는 리눅스 셸이 아니라 **라우터 안**입니다.
+프롬프트가 `r1#` 으로 바뀌면 리눅스 셸이 아니라 라우터 설정 화면입니다.
 
-| 하려는 것 | 명령 | 프롬프트가 이렇게 됩니다 |
+| 하려는 것 | 명령 | 프롬프트 |
 |---|---|---|
 | 상태 보기 | `show ip route` | `r1#` |
 | 설정 모드로 들어가기 | `configure terminal` (줄여서 `conf t`) | `r1(config)#` |
 | 인터페이스 설정 | `interface eth2` | `r1(config-if)#` |
-| OSPF 프로세스 설정 | `router ospf` | `r1(config-router)#` |
-| 한 칸 나가기 | `exit` | 한 단계 위로 |
-| 맨 위로 한 번에 | `end` | `r1#` |
+| OSPF 설정 | `router ospf` | `r1(config-router)#` |
+| 한 단계 나가기 | `exit` | 한 단계 위로 |
+| 맨 위로 나가기 | `end` | `r1#` |
 | 설정 파일에 저장 | `write memory` (줄여서 `wr`) | `r1#` |
 | 셸로 나가기 | `exit` 또는 `Ctrl-D` | 셸 |
 
-M3 처럼 뒤에 무엇을 쓸 수 있는지 모를 때는 `?` 를 칩니다. 이번에는 인터페이스 안에서 해 봅니다.
+뒤에 무엇을 쓸 수 있는지 모를 때는 `?` 를 칩니다.
 
 ```
 # r1 - vtysh
@@ -497,21 +560,15 @@ r1(config-if)# ip ospf ?
   passive              Suppress routing updates on an interface
 ```
 
-실제로는 열대여섯 줄이 나옵니다. 이 모듈에 나오는 것만 골라 적었습니다.
+실제로는 열대여섯 줄이 나옵니다. 이 모듈에서 쓰는 것만 골랐습니다.
 다 봤으면 `Ctrl` + `C` 로 치던 글자를 지우고 `end` 로 `r1#` 까지 돌아옵니다.
 
-> 실무 — 셸에서 `sudo vtysh -c 'show ip route'` 처럼 `-c` 를 붙이면 한 줄로 같은 일을 합니다. 스크립트나 빠른 확인에는 그쪽이 편합니다. 이 교재는 실장비와 같은 감각을 위해 대화형을 씁니다.
-
-**설정은 친 즉시 반영되고 저장은 따로입니다.** `write memory` 를 하지 않으면
-`sudo systemctl restart frr` 로 파일 기준으로 되돌아갑니다. 실습 중에는 그게 안전하므로
+설정은 치는 즉시 running-config 에 적용되고, `write memory` 를 해야 startup-config 에 저장됩니다.
 **이 모듈에서는 `write memory` 를 하지 마세요.**
 
-잘못 쳤다면 앞에 `no` 를 붙여 같은 줄을 다시 치면 지워집니다. 많이 엉켰으면 웹 콘솔의
-**[이 모듈 적용]** 을 눌러 주세요. 랩 전체가 초기 구성으로 돌아가고, 3.2 부터 다시 따라 하면 됩니다.
+잘못 친 줄은 앞에 `no` 를 붙여 다시 치면 지워집니다. 많이 엉켰으면 웹 콘솔의 **[이 모듈 적용]** 을 누르고 3.2 부터 다시 합니다.
 
-### 3.1 시작 상태를 눈으로 확인한다
-
-만들기 전에 지금 무엇이 있는지 봅니다. 나중에 "무엇이 달라졌나" 를 말하려면 시작점을 봐야 합니다.
+### 3.1 시작 상태 확인하기
 
 ```
 # r1 - vtysh
@@ -526,15 +583,14 @@ C>* {{ p2p['r1-r2'].cidr }} is directly connected, eth2
 C>* {{ p2p['r1-r3'].cidr }} is directly connected, eth3
 ```
 
-주소 순으로 나오므로 `S` 줄이 가운데에 끼어 있습니다. `lo0` 과 `mgmt0` 줄도
-함께 나오는데 실습과 무관해서 뺐습니다 (M3 3.1).
+`lo0` 과 `mgmt0` 줄도 나오지만 실습과 상관없어 뺐습니다 (M3 3.1).
 
 | 글자 | 뜻 |
 |---|---|
-| `C` | 직접 연결된 대역. 포트에 주소를 붙이면 저절로 생깁니다 |
-| `S` | 사람이 적어 준 정적 경로 |
-| `O` | OSPF 가 배운 경로. **지금은 한 줄도 없습니다** |
-| `>*` | 실제로 이 줄로 패킷을 내보내고 있습니다 |
+| `C` | 직접 연결된 대역. 포트에 주소를 붙이면 생깁니다 |
+| `S` | 사람이 적은 정적 경로 |
+| `O` | OSPF 가 배운 경로. 지금은 없습니다 |
+| `>*` | 실제로 쓰는 경로 |
 
 ```
 # r1 - vtysh
@@ -545,9 +601,16 @@ r1# show ip ospf neighbor
 % OSPF is not enabled in vrf default
 ```
 
-**인접이 없다는 뜻이 아닙니다.** OSPF 를 **아직 켜지 않았다**는 뜻입니다.
-켜고 나면 같은 명령이 표를 내놓습니다 — 그때는 비어 있는 표가 "인접이 없다" 입니다.
-앞으로 두 화면이 다 나오니 차이를 기억해 두세요.
+Neighbor 가 없다는 뜻이 아니라 **OSPF 를 아직 켜지 않았다**는 뜻입니다.
+
+```labdiagram
+kind: flow
+title: show ip ospf neighbor 화면 구분하기
+rows:
+  - [ { shape: decision, title: "무엇이 나왔나" } ]
+  - [ { label: "not enabled", title: "OSPF 를 안 켬", lines: ["이 라우터를", "설정합니다"] },
+      { label: "빈 표", title: "neighbor 없음", lines: ["상대 라우터도", "확인합니다"] } ]
+```
 
 `r3` 도 봅니다.
 
@@ -561,22 +624,18 @@ C>* {{ p2p['r1-r3'].cidr }} is directly connected, eth1
 C>* {{ p2p['r3-r4'].cidr }} is directly connected, eth2
 ```
 
-`C` 뿐입니다. 정적 경로(`S`)조차 한 줄이 없습니다.
-링크도 주소도 다 붙어 있는데 아무도 `r3` 에게 길을 알려 주지 않았습니다 (1.2).
+`C` 뿐입니다. 정적 경로도 한 줄 없습니다.
 
-### 3.2 1단계 — `r1` 에 OSPF 를 켠다
+### 3.2 1단계 — `r1` 에 OSPF 를 켭니다
 
-**할 일**
+넣을 값은 이렇습니다.
 
-1. OSPF 프로세스를 켜고 router-id 를 `{{ loopback.r1 }}` 으로 못 박습니다
-2. `eth2` `eth3` `eth1.10` `eth1.20` `lo0` 을 area `{{ routing.ospf.area }}` 에 넣습니다
-3. `eth2` 는 cost `{{ p2p['r1-r2'].ospf_cost }}`, `eth3` 은 cost `{{ p2p['r1-r3'].ospf_cost }}`
-4. 라우터 간 링크 둘은 `point-to-point` 로 잡습니다 (2.6)
-5. 사용자망(`eth1.10` `eth1.20`)과 `lo0` 은 passive 로 둡니다
-
-FRR 은 "이 인터페이스는 area 0 이다" 를 인터페이스 쪽에 적는 방식과, `router ospf` 안에
-`network` 로 적는 방식을 다 지원합니다. 이 랩은 **인터페이스 쪽에 적는 방식**을 씁니다.
-어느 포트가 OSPF 에 들어갔는지 `show running-config` 에서 한눈에 보입니다.
+| 포트 | 연결된 곳 | 설정 |
+|---|---|---|
+| `eth2` | `r2` | area {{ routing.ospf.area }} · point-to-point · cost {{ p2p['r1-r2'].ospf_cost }} |
+| `eth3` | `r3` | area {{ routing.ospf.area }} · point-to-point · cost {{ p2p['r1-r3'].ospf_cost }} |
+| `eth1.10` · `eth1.20` | 사용자망 | area {{ routing.ospf.area }} · passive |
+| `lo0` | 장비 안 | area {{ routing.ospf.area }} · passive |
 
 ```
 # r1 - vtysh
@@ -608,6 +667,9 @@ r1(config-if)# ip ospf passive
 r1(config-if)# end
 ```
 
+area 는 `router ospf` 아래에 `network` 로 적을 수도 있습니다. 이 랩은 인터페이스에 적습니다.
+어느 포트가 OSPF 에 들어갔는지 설정에서 바로 보이기 때문입니다.
+
 **확인**
 
 ```
@@ -623,40 +685,35 @@ eth2 is up
   Timer intervals configured, Hello {{ routing.ospf.timers.hello }}s, Dead {{ routing.ospf.timers.dead }}s, Wait {{ routing.ospf.timers.dead }}s, Retransmit 5
 ```
 
-`Area` · `Cost` · `Router ID` 셋이 방금 적은 값과 같은지 보세요.
+`Area` · `Cost` · `Router ID` 가 방금 넣은 값과 같은지 봅니다.
 
 ```
 # r1 - vtysh
 r1# show ip ospf neighbor
 ```
 
-이번에는 오류 대신 **머리글이 찍히고 그 아래가 비어 있습니다.** 3.1 과 다른 화면입니다.
-OSPF 는 돌기 시작했는데 **인접이 하나도 없다**는 뜻입니다.
-Hello 는 나가고 있지만 상대가 아직 켜져 있지 않아 답하는 사람이 없습니다.
+이번에는 표의 머리글만 나오고 아래가 비어 있습니다. OSPF 는 켜졌지만 neighbor 가 아직 없습니다.
 
 ```labdiagram
 kind: mini
 cols: [r1, [r2, r3], r4]
 links:
-  - { a: r1, b: r2, tone: dash, label: Hello 만 나간다 }
-  - { a: r1, b: r3, tone: dash, label: Hello 만 나간다 }
+  - { a: r1, b: r2, tone: dash, label: Hello }
+  - { a: r1, b: r3, tone: dash, label: Hello }
   - { a: r2, b: r4, tone: dash }
   - { a: r3, b: r4, tone: dash }
 marks:
-  r1: ["OSPF 켬", "이웃 0"]
-  r2: ["아직 없음"]
-  r3: ["아직 없음"]
-  r4: ["아직 없음"]
+  r1: ["OSPF 켬", "neighbor 0"]
+  r2: ["아직 안 켬"]
+  r3: ["아직 안 켬"]
+  r4: ["아직 안 켬"]
 notes:
-  - 점선은 아직 인접이 서지 않은 링큽니다
-  - 혼자 켠 라우터는 경로를 하나도 만들지 못합니다
+  - r1 이 Hello 를 보내지만 답이 없습니다
 ```
 
-아직 비어 있는 것이 정상입니다. **OSPF 는 양쪽이 다 켜져야** 인접이 섭니다. 다음 대로 넘어갑니다.
+### 3.3 2단계 — `r2` 를 켭니다
 
-### 3.3 2단계 — `r2` 를 켠다. 첫 인접이 선다
-
-`r2` 는 포트가 둘뿐이라 `r1` 보다 짧습니다. passive 로 둘 것은 `lo0` 하나입니다.
+`r2` 는 포트가 둘입니다. passive 로 둘 것은 `lo0` 하나입니다.
 
 ```
 # r2 - vtysh
@@ -694,14 +751,30 @@ Neighbor ID     Pri State     Up Time    Dead Time  Address           Interface
 
 | 열 | 뜻 |
 |---|---|
-| Neighbor ID | 상대의 router-id. `r2` 에 적어 준 `{{ loopback.r2 }}` 이 그대로 보입니다 |
-| State | `Full` 이어야 정상. 다른 값이면 2.3 의 표를 보세요 |
-| Dead Time | 이 값이 0 이 되면 이웃이 죽은 것으로 판정합니다. 계속 줄었다 리셋됩니다 |
-| Interface | 어느 포트로 만난 이웃인가 |
+| Neighbor ID | 상대의 router-id |
+| State | `Full` 이면 정상입니다. 다른 값이면 2.3 을 봅니다 |
+| Dead Time | 0 이 되면 상대가 멈춘 것으로 봅니다. Hello 를 받을 때마다 다시 채워집니다 |
+| Interface | 이 neighbor 와 연결된 내 포트 |
 
 실제 화면에는 오른쪽에 `RXmtL` `RqstL` `DBsmL` 세 칸이 더 있습니다. 지금은 보지 않아도 됩니다.
+`Full` 이 아니면 30초쯤 뒤 다시 칩니다. 그래도 아니면 6.1 을 봅니다.
 
-`Full` 이 아니면 30초쯤 기다렸다 다시 쳐 보세요. 그래도 아니면 6.1 을 보고 맞춘 뒤 넘어갑니다.
+```labdiagram
+kind: mini
+cols: [r1, [r2, r3], r4]
+links:
+  - { a: r1, b: r2, label: Full }
+  - { a: r1, b: r3, tone: dash, label: Hello }
+  - { a: r2, b: r4, tone: dash, label: Hello }
+  - { a: r3, b: r4, tone: dash }
+marks:
+  r1: ["OSPF 켬", "neighbor 1"]
+  r2: ["OSPF 켬", "neighbor 1"]
+  r3: ["아직 안 켬"]
+  r4: ["아직 안 켬"]
+```
+
+이제 배운 경로를 봅니다.
 
 ```
 # r1 - vtysh
@@ -712,43 +785,22 @@ r1# show ip route ospf
 O>* {{ p2p['r2-r4'].cidr }} [110/20] via {{ p2p['r1-r2'].addresses.r2 }}, eth2, weight 1, 00:00:11
 ```
 
-**아무도 적어 주지 않았는데 경로가 생겼습니다.** `r1` 이 `r2` 에게서 지도 조각을 받아
-직접 계산한 결과입니다. `[110/20]` 은 `[AD / 누적 cost]` 를 뜻합니다.
-20 은 `r1` 의 `eth2`({{ p2p['r1-r2'].ospf_cost }}) 와 `r2` 의 `eth2`({{ p2p['r2-r4'].ospf_cost }}) 를 더한 값입니다.
-`r2` 의 루프백 `{{ loopback.r2 }}/32` 도 한 줄 함께 올라옵니다.
+적어 준 적 없는 경로가 생겼습니다. `[110/20]` 은 `[AD / cost 합]` 입니다.
+20 은 `r1` 의 `eth2`({{ p2p['r1-r2'].ospf_cost }})와 `r2` 의 `eth2`({{ p2p['r2-r4'].ospf_cost }})를 더한 값입니다.
+`r2` 의 `{{ loopback.r2 }}/32` 도 한 줄 함께 나옵니다.
 
-실제 화면에는 줄이 더 많습니다. `>*` 가 없는 `O` 줄이 함께 나옵니다.
+실제 화면에는 `>*` 가 없는 줄도 있습니다.
 
 ```
 O   {{ cidr.vlan10 }} [110/1] is directly connected, eth1.10, weight 1, 00:00:55
 O   {{ p2p['r1-r2'].cidr }} [110/10] is directly connected, eth2, weight 1, 00:00:55
 ```
 
-**자기 발밑의 대역입니다.** OSPF 도 그 대역을 알고는 있지만, 직접 붙어 있는 것(`C`)이
-이기므로 실제로 쓰이지는 않습니다 — 그래서 `>*` 가 없습니다. 3.1 의 표에서 본
-그 표시입니다. 이 교재의 예시는 **새로 배운 줄만** 옮겨 적습니다.
+`r1` 에 직접 연결된 대역입니다. OSPF 도 알고 있지만 직접 연결(`C`)이 우선이라 쓰이지 않습니다.
+이 교재의 예시에는 `>*` 가 붙은 새 경로만 옮겨 적습니다.
 
-```labdiagram
-kind: mini
-cols: [r1, [r2, r3], r4]
-links:
-  - { a: r1, b: r2, label: Full }
-  - { a: r1, b: r3, tone: dash, label: Hello 만 나간다 }
-  - { a: r2, b: r4, tone: dash }
-  - { a: r3, b: r4, tone: dash }
-marks:
-  r1: ["OSPF 켬", "이웃 1"]
-  r2: ["OSPF 켬", "이웃 1"]
-  r3: ["아직 없음"]
-  r4: ["아직 없음"]
-notes:
-  - 첫 인접이 섰다. 둘은 서로의 대역을 배운다
-  - 아직 Site-B 로 가는 길은 없습니다. r4 가 조용하기 때문입니다
-```
+### 3.4 3단계 — `r3` 를 켭니다
 
-### 3.4 3단계 — `r3` 를 켠다. 백업 경로가 생긴다
-
-`r3` 는 이 랩에서 처음 설정하는 장비입니다. 정적 경로도 없었으니 **아무것도 없는 상태에서 시작**합니다.
 포트 구성은 `r2` 와 같고 cost 만 `{{ p2p['r1-r3'].ospf_cost }}` 으로 큽니다.
 
 ```
@@ -780,7 +832,7 @@ r3(config-if)# end
 r1# show ip ospf neighbor
 ```
 
-이웃이 둘로 늘었습니다. `{{ loopback.r2 }}` 는 `eth2`, `{{ loopback.r3 }}` 는 `eth3` 로 보입니다.
+Neighbor 가 둘로 늘었습니다. `{{ loopback.r2 }}` 는 `eth2`, `{{ loopback.r3 }}` 는 `eth3` 로 보입니다.
 
 ```labdiagram
 kind: mini
@@ -788,25 +840,20 @@ cols: [r1, [r2, r3], r4]
 links:
   - { a: r1, b: r2, label: Full }
   - { a: r1, b: r3, label: Full }
-  - { a: r2, b: r4, tone: dash }
-  - { a: r3, b: r4, tone: dash }
+  - { a: r2, b: r4, tone: dash, label: Hello }
+  - { a: r3, b: r4, tone: dash, label: Hello }
 marks:
-  r1: ["OSPF 켬", "이웃 2"]
-  r2: ["OSPF 켬", "이웃 1"]
-  r3: ["OSPF 켬", "이웃 1"]
-  r4: ["아직 없음"]
-notes:
-  - r3 도 지도에 올라왔다. 하지만 r3 가 아는 것은 r1 쪽뿐입니다
-  - r4 가 켜지기 전까지 두 길 다 막다른 길입니다
+  r1: ["OSPF 켬", "neighbor 2"]
+  r2: ["OSPF 켬", "neighbor 1"]
+  r3: ["OSPF 켬", "neighbor 1"]
+  r4: ["아직 안 켬"]
 ```
 
-여기서 `r1` 의 `show ip route ospf` 를 다시 보면 서버망(`{{ cidr.vlan40 }}`) 경로는 아직 없습니다.
-`r4` 가 지도에 없기 때문입니다. 지도에 없는 곳으로는 길을 계산할 수 없습니다.
+서버망(`{{ cidr.vlan40 }}`) 경로는 아직 없습니다. 서버망이 붙은 `r4` 의 LSA 가 LSDB 에 없기 때문입니다.
 
-### 3.5 4단계 — `r4` 를 켠다. 지도가 완성된다
+### 3.5 4단계 — `r4` 를 켭니다
 
-`r4` 는 포트가 셋입니다. 서버망 쪽 `eth3` 은 그 너머에 라우터가 없으므로 **passive** 로 둡니다.
-대역은 광고하되 Hello 는 보내지 않습니다.
+`r4` 는 포트가 셋입니다. 서버망 쪽 `eth3` 에는 라우터가 없으므로 passive 로 둡니다.
 
 ```
 # r4 - vtysh
@@ -834,7 +881,7 @@ r4(config-if)# ip ospf passive
 r4(config-if)# end
 ```
 
-**확인** — 네 대 모두에서 이웃이 둘씩 보여야 합니다.
+**확인** — 네 대 모두 neighbor 가 둘이어야 합니다.
 
 ```
 # r4 - vtysh
@@ -847,6 +894,25 @@ Neighbor ID     Pri State     Up Time    Dead Time  Address           Interface
 {{ loopback.r3 }}        1 Full/-    00:00:19     38.220s  {{ p2p['r3-r4'].addresses.r3 }}      eth2:{{ p2p['r3-r4'].addresses.r4 }}
 ```
 
+```labdiagram
+kind: mini
+cols: [r1, [r2, r3], r4]
+links:
+  - { a: r1, b: r2, label: Full }
+  - { a: r1, b: r3, label: Full }
+  - { a: r2, b: r4, label: Full }
+  - { a: r3, b: r4, label: Full }
+marks:
+  r1: ["neighbor 2"]
+  r2: ["neighbor 2"]
+  r3: ["neighbor 2"]
+  r4: ["neighbor 2"]
+notes:
+  - 네 대의 LSDB 가 같아졌습니다
+```
+
+`r1` 이 배운 경로를 봅니다.
+
 ```
 # r1 - vtysh
 r1# show ip route ospf
@@ -858,46 +924,31 @@ O>* {{ p2p['r2-r4'].cidr }} [110/20] via {{ p2p['r1-r2'].addresses.r2 }}, eth2, 
 O>* {{ p2p['r3-r4'].cidr }} [110/120] via {{ p2p['r1-r2'].addresses.r2 }}, eth2, weight 1, 00:00:19
 ```
 
-서버망 `{{ cidr.vlan40 }}` 이 나타났고 next-hop 이 `{{ p2p['r1-r2'].addresses.r2 }}`(주 경로)입니다.
-여기서도 `>*` 가 붙은 줄만 옮겼습니다. 실제 화면에는 3.3 에서 본 발밑 대역들과
-루프백 `/32` 들이 함께 있습니다 — 세는 것이 아니라 **찾는 것**이 목적입니다.
+서버망 `{{ cidr.vlan40 }}` 이 나타났고 next-hop 은 `{{ p2p['r1-r2'].addresses.r2 }}`(r2)입니다.
+r3 쪽 주소가 나오면 cost 를 반대로 넣은 것입니다. 1.3 의 표를 다시 봅니다.
 
-마지막 줄도 보세요. `r3`–`r4` 구간(`{{ p2p['r3-r4'].cidr }}`)으로 가는 길조차
-**`r2` 를 도는 편이 쌉니다** — 10+10+100 이 100+100 보다 작기 때문입니다.
-백업 경로는 "그 링크로 가는 것" 이 아니라 "cost 합이 클 뿐" 이라는 것이 여기서 보입니다.
-백업 쪽으로 나간다면 cost 를 반대로 넣은 것입니다. 1.5 의 표를 다시 보세요.
-
-누적 cost 의 절대값에 매달리지 마세요. 마지막 구간(서버망 포트)에는 cost 를 지정하지
-않아서 장비가 대역폭에서 계산한 기본값이 붙고 그 값은 환경에 따라 조금씩 다릅니다.
-주 경로 쪽 합이 백업 쪽보다 뚜렷하게 작으면 됩니다.
-OSPF 가 계산한 값 자체는 `show ip ospf route` 로 볼 수 있습니다.
+`r3` 와 `r4` 사이 대역(`{{ p2p['r3-r4'].cidr }}`)도 `r2` 를 지나갑니다. 그쪽의 cost 합이 더 작기 때문입니다.
 
 ```labdiagram
-kind: mini
-cols: [r1, [r2, r3], r4]
-links:
-  - { a: r1, b: r2, label: Full, sub: "cost {{ p2p['r1-r2'].ospf_cost }}" }
-  - { a: r1, b: r3, label: Full, sub: "cost {{ p2p['r1-r3'].ospf_cost }}" }
-  - { a: r2, b: r4, label: Full, sub: "cost {{ p2p['r2-r4'].ospf_cost }}" }
-  - { a: r3, b: r4, label: Full, sub: "cost {{ p2p['r3-r4'].ospf_cost }}" }
-marks:
-  r1: ["OSPF 켬", "이웃 2"]
-  r2: ["OSPF 켬", "이웃 2"]
-  r3: ["OSPF 켬", "이웃 2"]
-  r4: ["OSPF 켬", "이웃 2"]
-notes:
-  - 네 대가 같은 지도를 갖습니다
-  - 주 경로 합 {{ p2p['r1-r2'].ospf_cost + p2p['r2-r4'].ospf_cost }} · 백업 합 {{ p2p['r1-r3'].ospf_cost + p2p['r3-r4'].ospf_cost }} -> 트래픽은 r2 로 갑니다
+kind: flow
+title: r3 와 r4 사이 대역으로 가는 경로 비교
+rows:
+  - [ { shape: start, title: "r1 에서 r3–r4 대역으로" } ]
+  - [ { title: "r2 · r4 를 지나면", lines: ["{{ p2p['r1-r2'].ospf_cost }} + {{ p2p['r2-r4'].ospf_cost }} + {{ p2p['r3-r4'].ospf_cost }} = {{ p2p['r1-r2'].ospf_cost + p2p['r2-r4'].ospf_cost + p2p['r3-r4'].ospf_cost }}"], tone: ok },
+      { title: "r3 를 지나면", lines: ["{{ p2p['r1-r3'].ospf_cost }} + {{ p2p['r3-r4'].ospf_cost }} = {{ p2p['r1-r3'].ospf_cost + p2p['r3-r4'].ospf_cost }}"] } ]
 ```
 
-### 3.6 네 대의 설정을 나란히 확인한다
+서버망의 cost 합은 화면과 조금 다를 수 있습니다. `r4` 의 `eth3` 에는 cost 를 정하지 않아 기본값이 더해집니다.
+OSPF 가 계산한 값은 `show ip ospf route` 로도 볼 수 있습니다.
+
+### 3.6 네 대의 설정 확인하기
 
 ```
 # r1 - vtysh
 r1# show running-config
 ```
 
-`interface` 절과 `router ospf` 절이 방금 친 그대로 보입니다. 네 대를 같은 눈으로 훑습니다.
+네 대에서 `interface` 와 `router ospf` 부분을 아래 표와 비교합니다.
 
 | 확인할 것 | r1 | r2 | r3 | r4 |
 |---|---|---|---|---|
@@ -905,14 +956,13 @@ r1# show running-config
 | area 에 넣은 포트 | eth1.10 · eth1.20 · eth2 · eth3 · lo0 | eth1 · eth2 · lo0 | eth1 · eth2 · lo0 | eth1 · eth2 · eth3 · lo0 |
 | cost 를 준 포트 | eth2 {{ p2p['r1-r2'].ospf_cost }} · eth3 {{ p2p['r1-r3'].ospf_cost }} | eth1 {{ p2p['r1-r2'].ospf_cost }} · eth2 {{ p2p['r2-r4'].ospf_cost }} | eth1 {{ p2p['r1-r3'].ospf_cost }} · eth2 {{ p2p['r3-r4'].ospf_cost }} | eth1 {{ p2p['r2-r4'].ospf_cost }} · eth2 {{ p2p['r3-r4'].ospf_cost }} |
 | passive | eth1.10 · eth1.20 · lo0 | lo0 | lo0 | eth3 · lo0 |
-| 이웃 수 | 2 | 2 | 2 | 2 |
+| neighbor 수 | 2 | 2 | 2 | 2 |
 
-빠뜨린 포트가 있으면 여기서 보입니다. 빠진 줄은 3.2 ~ 3.5 의 해당 줄만 다시 치면 됩니다.
+빠진 것이 있으면 3.2 ~ 3.5 에서 해당 줄만 다시 칩니다.
 
-### 3.7 5단계 — 정적 경로를 걷어낸다
+### 3.7 5단계 — 정적 경로를 지웁니다
 
-지우기 전에 한 가지를 먼저 확인합니다. 정적이 남아 있는 지금, 서버로 가는 길은
-이미 OSPF 를 타고 있습니다.
+지우기 전에 서버로 가는 경로를 봅니다.
 
 ```
 # r1 - vtysh
@@ -926,19 +976,16 @@ Routing entry for {{ cidr.vlan40 }}
   * {{ p2p['r1-r2'].addresses.r2 }}, via eth2, weight 1
 ```
 
-정적은 `{{ zone['site-b'] }}`, OSPF 는 `{{ cidr.vlan40 }}` 입니다. 목적지 `{{ ip.web }}` 에는
-둘 다 맞지만 **더 긴 쪽이 이깁니다.** AD 는 프리픽스가 같을 때에만 봅니다 (2.8).
-정적을 남겨 두면 OSPF 가 안 쓰인다는 말은 이 랩에서는 맞지 않습니다.
+정적 경로가 남아 있는데도 `ospf` 가 쓰입니다. `{{ cidr.vlan40 }}` 이 `{{ zone['site-b'] }}` 보다 길기 때문입니다 (2.8).
+그래도 지우는 이유는 셋입니다.
 
-그러면 왜 걷어내는가. 이유는 셋입니다.
-
-| # | 이유 | 언제 문제가 되는가 |
+| 순서 | 이유 | 문제가 되는 때 |
 |---|---|---|
-| ① | `{{ zone['site-b'] }}` 안에서 OSPF 가 광고하지 않는 주소는 여전히 정적을 탑니다 | 대역이 늘어날 때 |
-| ② | 정적은 내 쪽 링크 상태만 봅니다. 상대 라우터가 멈춰도 그대로 남습니다 | 상대 장비가 멈췄을 때 (2.9) |
-| ③ | 같은 목적지를 두 곳에서 관리하게 됩니다 | 다음 사람이 인수인계받을 때 |
+| ① | OSPF 가 알리지 않는 `{{ zone['site-b'] }}` 안의 주소는 정적 경로로 갑니다 | 대역이 늘어날 때 |
+| ② | 정적 경로는 내 포트의 상태만 봅니다 | 상대 라우터가 멈췄을 때 (2.9) |
+| ③ | 같은 목적지를 두 곳에서 관리하게 됩니다 | 다른 사람이 인수인계받을 때 |
 
-정적 경로는 `r1` · `r2` · `r4` 세 대에 있습니다. 지우는 명령은 넣을 때 쓴 줄 앞에 `no` 를 붙이는 것입니다.
+`r1` · `r2` · `r4` 에서 넣을 때 쓴 줄 앞에 `no` 를 붙여 지웁니다.
 
 ```
 # r1 - vtysh
@@ -962,41 +1009,20 @@ r4(config)# no ip route {{ zone['site-a'] }} {{ p2p['r2-r4'].addresses.r2 }}
 r4(config)# end
 ```
 
-**확인** — 세 대 모두에서 비어 있어야 합니다.
+**확인** — 세 대 모두 아무것도 나오지 않아야 합니다.
 
 ```
 # r1 - vtysh
 r1# show ip route static
 ```
 
-`show ip route` 전체를 다시 보면 이제 `S` 로 시작하는 줄이 하나도 없습니다.
-남은 것은 `C`(직접 연결)와 `O`(OSPF 가 배운 것)뿐입니다.
-
-```labdiagram
-kind: mini
-cols: [r1, [r2, r3], r4]
-links:
-  - { a: r1, b: r2, label: Full, sub: "cost {{ p2p['r1-r2'].ospf_cost }}" }
-  - { a: r1, b: r3, label: Full, sub: "cost {{ p2p['r1-r3'].ospf_cost }}" }
-  - { a: r2, b: r4, label: Full, sub: "cost {{ p2p['r2-r4'].ospf_cost }}" }
-  - { a: r3, b: r4, label: Full, sub: "cost {{ p2p['r3-r4'].ospf_cost }}" }
-marks:
-  r1: ["정적 0줄", "{{ loopback.r1 }}"]
-  r2: ["정적 0줄", "{{ loopback.r2 }}"]
-  r3: ["정적 0줄", "{{ loopback.r3 }}"]
-  r4: ["정적 0줄", "{{ loopback.r4 }}"]
-notes:
-  - 목표 구성에 도달했습니다. 사람이 적어 준 경로는 한 줄도 없습니다
-  - 대역이 하나 늘어도 이 라우터들은 손대지 않습니다
-```
+`show ip route` 를 다시 보면 `S` 로 시작하는 줄이 없습니다. 직접 연결(`C`)과 OSPF(`O`)만 남았습니다.
 
 ---
 
-## 4. 만든 것이 도는지 확인한다
+## 4. 확인한다
 
-설정을 다 쳤다는 것과 통신이 된다는 것은 다른 말입니다. 여기서 실제로 확인합니다.
-
-### 4.1 통신부터 해 본다
+### 4.1 통신 확인하기
 
 ```bash
 # pc1
@@ -1005,12 +1031,12 @@ ping -c 3 {{ ip.web }}
 
 ```bash
 # pc1
-curl -sS -o /dev/null -w '%{http_code}\n' http://{{ ip.web }}/
+curl http://{{ ip.web }}/health
 ```
 
-`200` 이 나오면 Site-A 의 사용자 PC 에서 Site-B 의 서버까지 실제로 닿은 것입니다.
+`ping` 에 응답이 오고 `curl` 에 `ok` 가 나오면 Site-A 의 PC 에서 Site-B 의 서버까지 통신이 되는 것입니다.
 
-### 4.2 의도한 길로 가는지 본다
+### 4.2 지나가는 경로 확인하기
 
 ```bash
 # pc1
@@ -1024,19 +1050,18 @@ traceroute -n -w1 -q1 {{ ip.web }}
  4  {{ ip.web }}
 ```
 
-| 홉 | 누구인가 | 왜 이 주소가 보이는가 |
+| 홉 | 장비 | 알 수 있는 것 |
 |---|---|---|
-| 1 | `r1` 의 VLAN{{ vlans[10].id }} 게이트웨이 | pc1 이 처음 넘긴 곳 |
-| 2 | `r2` 의 `eth1` | r1 이 주 경로로 넘겼습니다 |
-| 3 | `r4` 의 `eth1` | r2 가 넘겼습니다 |
+| 1 | `r1` 의 VLAN{{ vlans[10].id }} 게이트웨이 | pc1 이 패킷을 처음 보낸 곳 |
+| 2 | `r2` 의 `eth1` | r1 이 주 경로를 골랐습니다 |
+| 3 | `r4` 의 `eth1` | r2 를 지나 Site-B 에 들어왔습니다 |
 | 4 | `web` | 목적지 |
 
-2번 홉이 `{{ p2p['r1-r3'].addresses.r3 }}`(r3)이면 cost 를 반대로 넣은 것입니다.
-`r1` 에서 `show ip ospf interface eth2` 와 `eth3` 의 `Cost:` 를 비교해 보세요.
+2번 홉이 `{{ p2p['r1-r3'].addresses.r3 }}`(r3)이면 cost 를 반대로 넣은 것입니다 (6.3).
 
-### 4.3 제어 평면 세 화면
+### 4.3 정상일 때의 OSPF 화면
 
-통신이 되든 안 되든 이 셋은 한 번씩 보고 넘어갑니다. 평상시 모습을 봐 둬야 이상을 알아봅니다.
+정상일 때의 모습을 봐 두면 문제가 생겼을 때 비교할 수 있습니다.
 
 ```
 # r1 - vtysh
@@ -1045,15 +1070,20 @@ r1# show ip ospf interface eth2
 r1# show ip ospf database
 ```
 
-`show ip ospf database` 는 지도 그 자체입니다. `r1` 과 `r2` 에서 떠서 **두 출력이 같은지** 보세요.
-같은 area 의 라우터는 같은 지도를 갖습니다. 다르면 그 자체가 문제입니다.
+`show ip ospf database` 가 LSDB 입니다. `r1` 과 `r2` 에서 각각 쳐서 LSA 목록이 같은지 봅니다 (2.2).
 
-### 4.4 cost 로 길을 바꿔 봅니다
+### 4.4 cost 로 경로 바꾸기
 
-두 길 중 어디로 갈지는 cost 가 정합니다. 숫자 하나를 바꿔 그 말이 맞는지 봅니다.
-길만 옮겨 갈 뿐 통신은 계속됩니다.
+`r1` 의 `eth2` cost 를 백업 경로의 합({{ p2p['r1-r3'].ospf_cost + p2p['r3-r4'].ospf_cost }})보다 크게 만듭니다. 경로만 바뀌고 통신은 계속됩니다.
 
-`r1` 에서 주 경로(`eth2`)의 cost 를 백업 합계보다 크게 올립니다.
+```labdiagram
+kind: flow
+title: r1 의 eth2 cost 를 200 으로 바꾼 뒤의 계산
+rows:
+  - [ { shape: start, title: "r1 에서 r4 로" } ]
+  - [ { title: "r2 를 지나면", lines: ["200 + {{ p2p['r2-r4'].ospf_cost }} = {{ 200 + p2p['r2-r4'].ospf_cost }}"] },
+      { title: "r3 를 지나면", lines: ["{{ p2p['r1-r3'].ospf_cost }} + {{ p2p['r3-r4'].ospf_cost }} = {{ p2p['r1-r3'].ospf_cost + p2p['r3-r4'].ospf_cost }}"], tone: ok } ]
+```
 
 ```
 # r1 - vtysh
@@ -1063,14 +1093,14 @@ r1(config-if)# ip ospf cost 200
 r1(config-if)# end
 ```
 
-바뀐 cost 가 다른 라우터에 퍼지고 길을 다시 계산하는 데 몇 초 걸립니다. 10초쯤 뒤에 봅니다.
+10초쯤 뒤에 봅니다.
 
 ```
 # r1 - vtysh
 r1# show ip route ospf
 ```
 
-`{{ cidr.vlan40 }}` 줄의 `via` 가 `{{ p2p['r1-r3'].addresses.r3 }}`(r3)로 바뀌었습니다. 실제로 그리로 가는지 봅니다.
+`{{ cidr.vlan40 }}` 의 `via` 가 `{{ p2p['r1-r3'].addresses.r3 }}`(r3)로 바뀌었습니다. 실제 경로도 봅니다.
 
 ```bash
 # pc1
@@ -1084,7 +1114,7 @@ traceroute -n {{ ip.web }}
  4  {{ ip.web }}
 ```
 
-2번 홉이 `r2` 에서 `r3` 로 바뀌었습니다. 이번에는 돌아오는 방향입니다.
+2번 홉이 `r3` 로 바뀌었습니다. 이번에는 돌아오는 방향입니다.
 
 ```bash
 # web
@@ -1098,24 +1128,25 @@ traceroute -n {{ ip.pc1 }}
  4  {{ ip.pc1 }}
 ```
 
-**돌아오는 길은 여전히 `r2` 입니다.** 2번 홉이 `{{ p2p['r2-r4'].addresses.r2 }}` 입니다.
-cost 는 나가는 방향에만 적용되는데 `r1` 이 내보내는 쪽만 바꿨기 때문입니다.
-이렇게 가는 길과 오는 길이 다른 것을 **비대칭 경로**라고 합니다.
+돌아오는 경로는 여전히 `r2` 입니다. `r1` 이 내보내는 방향의 cost 만 바꿨기 때문입니다 (2.5).
 
-<details><summary>더 알고 싶다면 — 3번 홉의 주소가 왜 반대쪽 포트의 것인가</summary>
+```labdiagram
+kind: path
+nodes: [r1, r2, r3, r4]
+cases:
+  - title: "pc1 → web : r3 를 지납니다"
+    hops:
+      - { from: r1, to: r3, label: "" }
+      - { from: r3, to: r4, label: "" }
+  - title: "web → pc1 : r2 를 지납니다"
+    hops:
+      - { from: r4, to: r2, label: "" }
+      - { from: r2, to: r1, label: "" }
+```
 
-`traceroute` 의 각 줄은 그 자리의 라우터가 보낸 답입니다. 리눅스는 그 답을 **내보내는** 포트의
-주소를 출발지로 씁니다. 가는 길과 오는 길이 같으면 들어온 포트와 내보내는 포트가 같아 티가 나지
-않습니다. 지금은 둘이 달라서 보입니다.
+이렇게 가는 경로와 오는 경로가 다른 것이 asymmetric routing 입니다.
 
-| 어디서 쳤나 | 3번 홉 | 패킷이 들어온 포트 | 답을 내보낸 포트 |
-|---|---|---|---|
-| `pc1` | `r4` | `eth2` (r3 쪽) | `eth1` (r2 쪽) — `{{ p2p['r2-r4'].addresses.r4 }}` |
-| `web` | `r1` | `eth2` (r2 쪽) | `eth3` (r3 쪽) — `{{ p2p['r1-r3'].addresses.r1 }}` |
-
-그래서 어느 길로 갔는지는 2번 홉을 보고 판단합니다.
-
-</details>
+어느 쪽으로 갔는지는 2번 홉으로 판단합니다. 3번 홉에는 라우터가 응답을 내보낸 포트의 주소가 나와서, 지나온 쪽과 다를 수 있습니다.
 
 확인했으면 설계값 {{ p2p['r1-r2'].ospf_cost }} 으로 맞춥니다. [검증] 이 이 값을 봅니다.
 
@@ -1132,47 +1163,48 @@ r1# show ip ospf interface eth2
 
 ---
 
-## 5. 더 살펴보기 — 인사가 오가는 것을 봅니다
+## 5. 더 살펴보기 — Hello 를 보내는 포트와 보내지 않는 포트
 
-{{ routing.ospf.timers.hello }}초마다 나간다던 Hello 를 직접 봅니다. 보기만 하는 실습입니다.
+설정을 바꾸지 않고 두 포트를 비교해 봅니다.
 
-라우터끼리 잇는 선부터 봅니다. 30초쯤 지켜본 뒤 `Ctrl` + `C` 로 멈춥니다.
-
-```bash
-# r1 - linux
-sudo tcpdump -ni eth2 proto ospf
+```
+# r1 - vtysh
+r1# show ip ospf interface eth2
+r1# show ip ospf interface eth1.10
 ```
 
-`{{ p2p['r1-r2'].addresses.r1 }}` 과 `{{ p2p['r1-r2'].addresses.r2 }}` 가 번갈아 `224.0.0.5` 로 보내는 줄이 나옵니다.
-`224.0.0.5` 는 "OSPF 를 쓰는 라우터 모두" 를 뜻하는 주소입니다. 상대 주소를 몰라도 인사할 수 있는 까닭입니다.
-
-이번에는 사용자망입니다. 같은 시간만큼 지켜봅니다.
-
-```bash
-# pc1
-sudo tcpdump -ni eth1 proto ospf
-```
-
-한 줄도 나오지 않습니다. 3.2 에서 `eth1.10` 에 건 `ip ospf passive` 가 하는 일이 이것입니다 (2.7).
+| 포트 | 화면에 나오는 줄 | 뜻 |
+|---|---|---|
+| `eth2` | `Hello due in …` | 다음 Hello 를 보낼 때까지 남은 시간 |
+| `eth1.10` | `No Hellos (Passive interface)` | passive 라서 Hello 를 보내지 않습니다 (2.7) |
 
 ---
 
 ## 6. 따라 하다 막히면
 
-위에서부터 순서대로 봅니다. 인접이 서야 경로가 계산되므로 이웃부터 확인합니다.
+경로보다 neighbor 를 먼저 봅니다. Neighbor 가 없으면 경로도 생기지 않습니다.
+
+```labdiagram
+kind: flow
+title: OSPF 문제를 보는 순서
+rows:
+  - [ { shape: decision, title: "neighbor 가 Full 인가" } ]
+  - [ { label: 아니오, title: "양쪽 설정 비교", lines: ["6.1 · 6.4"], tone: warn },
+      { label: 예, title: "경로를 봅니다", lines: ["없으면 6.2", "다른 쪽이면 6.3"] } ]
+```
 
 | 증상 | 가장 흔한 이유 | 볼 곳 |
 |---|---|---|
-| 이웃이 하나도 안 보입니다 | 상대를 아직 안 켰습니다 · area 가 다릅니다 | 6.1 |
+| neighbor 가 하나도 안 보입니다 | 상대를 아직 안 켰거나 area 가 다릅니다 | 6.1 |
 | `Full/DR` · `Full/Backup` 으로 보입니다 | `ip ospf network point-to-point` 가 빠졌습니다 | 2.6 |
 | `ExStart` 에서 멈춥니다 | 양쪽 MTU 가 다릅니다 | 2.3 |
-| 이웃은 `Full` 인데 경로가 없습니다 | 그 대역의 포트를 area 에 안 넣었습니다 | 6.2 |
-| 통신은 되는데 엉뚱한 길로 갑니다 | cost 를 반대로 넣었습니다 | 6.3 |
-| 인접이 붙었다 끊겼다 합니다 | router-id 가 겹쳤습니다 | 6.4 |
+| `Full` 인데 경로가 없습니다 | 그 대역의 포트를 area 에 안 넣었습니다 | 6.2 |
+| 통신은 되는데 다른 경로로 갑니다 | cost 를 반대로 넣었습니다 | 6.3 |
+| neighbor 가 붙었다 끊겼다 합니다 | router-id 가 겹쳤습니다 | 6.4 |
 
-### 6.1 이웃이 하나도 안 보인다
+### 6.1 Neighbor 가 하나도 안 보일 때
 
-양쪽에서 같은 선을 봅니다. `r1`–`r2` 라면 이렇게 칩니다.
+같은 링크의 양쪽을 봅니다. `r1` 과 `r2` 사이라면 이렇게 칩니다. 아무것도 안 나오는 쪽은 OSPF 를 안 켠 것입니다.
 
 ```
 # r1 - vtysh
@@ -1184,31 +1216,28 @@ r1# show ip ospf interface eth2
 r2# show ip ospf interface eth1
 ```
 
-두 출력을 나란히 놓고 아래 넷이 같은지 비교합니다. 아예 아무것도 안 나오는 쪽은 OSPF 를 안 켠 것입니다.
-
-| 볼 것 | 양쪽이 같아야 합니다 | 다르면 |
+| 볼 것 | 정상이라면 | 다르면 |
 |---|---|---|
-| `Area` | 같은 area ID | 인접이 아예 안 섭니다 |
-| `Internet Address` | 같은 서브넷 · 같은 마스크 | Hello 가 버려집니다 |
-| `Timer intervals` | Hello 와 Dead 가 같습니다 | 안 서거나 불안정합니다 |
-| `Network Type` | 양쪽 다 `POINTOPOINT` | 안 섭니다 |
+| `Area` | 양쪽이 같은 area ID | neighbor 가 안 보입니다 |
+| `Internet Address` | 같은 서브넷 · 같은 마스크 | Hello 를 버립니다 |
+| `Timer intervals` | Hello 와 Dead 가 같음 | neighbor 가 안 맺어집니다 |
+| `Network Type` | 양쪽 다 `POINTOPOINT` | 경로가 제대로 계산되지 않습니다 |
 
-라우터 사이 포트에 `ip ospf passive` 를 잘못 걸어도 증상이 같습니다. passive 는 Hello 를 보내지 않기 때문입니다.
-`show running-config` 에서 그 포트의 절을 확인하고, 있으면 `no ip ospf passive` 로 지웁니다.
+라우터 사이 포트에 `ip ospf passive` 를 넣어도 Hello 를 보내지 않아 증상이 같습니다.
+`show running-config` 에서 그 포트를 확인하고, 있으면 `no ip ospf passive` 로 지웁니다.
 
-### 6.2 이웃은 `Full` 인데 그 대역 경로가 없다
+### 6.2 `Full` 인데 경로가 없을 때
 
-OSPF 는 area 에 넣은 포트의 대역만 알립니다. 그 대역이 붙은 라우터에서 포트 목록을 봅니다.
-서버망이 안 보인다면 `r4` 입니다.
+OSPF 는 area 에 넣은 포트의 대역만 알립니다. 그 대역이 붙은 라우터에서 포트 목록을 봅니다. 서버망이라면 `r4` 입니다.
 
 ```
 # r4 - vtysh
 r4# show ip ospf interface
 ```
 
-`eth3` 이 목록에 없으면 3.5 의 `interface eth3` 세 줄을 다시 칩니다.
+`eth3` 이 목록에 없으면 3.5 의 `interface eth3` 부분을 다시 칩니다.
 
-### 6.3 통신은 되는데 엉뚱한 길로 간다
+### 6.3 다른 경로로 갈 때
 
 ```
 # r1 - vtysh
@@ -1216,19 +1245,18 @@ r1# show ip ospf interface eth2
 r1# show ip ospf interface eth3
 ```
 
-`Cost:` 가 `eth2` 는 {{ p2p['r1-r2'].ospf_cost }}, `eth3` 은 {{ p2p['r1-r3'].ospf_cost }} 이어야 합니다. 다르면 1.5 의 표대로 다시 넣습니다.
+`Cost:` 가 `eth2` 는 {{ p2p['r1-r2'].ospf_cost }}, `eth3` 은 {{ p2p['r1-r3'].ospf_cost }} 이어야 합니다. 다르면 1.3 의 표대로 다시 넣습니다.
 
-### 6.4 인접이 붙었다 끊겼다 한다
+### 6.4 Neighbor 가 붙었다 끊겼다 할 때
 
-두 라우터가 같은 이름표를 쓰면 서로를 자기라고 여겨 지도를 계속 다시 그립니다.
-네 대에서 첫 줄의 `Router ID` 를 확인합니다.
+두 라우터의 router-id 가 같으면 서로의 LSA 를 구분하지 못합니다. 네 대에서 첫 줄의 `Router ID` 를 봅니다.
 
 ```
 # r1 - vtysh
 r1# show ip ospf
 ```
 
-겹치면 1.5 의 표대로 `ospf router-id` 를 고친 뒤 OSPF 를 다시 시작합니다.
+겹치면 1.3 의 표대로 `ospf router-id` 를 고친 뒤 OSPF 를 다시 시작합니다.
 
 ```
 # r1 - vtysh
@@ -1241,15 +1269,12 @@ r1# clear ip ospf process
 
 | 확인할 것 | 명령 | 정상이라면 |
 |---|---|---|
-| 인접이 섰는가 | `show ip ospf neighbor` | 이웃 수만큼 `Full` |
-| area · cost · 타이머 | `show ip ospf interface <포트>` | 양쪽이 같습니다 |
-| 지도가 같은가 | `show ip ospf database` (양쪽) | 두 출력이 일치 |
-| 배운 경로 | `show ip route ospf` | `O>*` 로 의도한 next-hop |
-| 정적이 남았는가 | `show ip route static` | 비어 있습니다 |
-| 실제 경로 | `traceroute -n` (pc1) | 주 경로(r2) 경유 |
-
-이번 모듈을 한 줄로 줄이면 이렇습니다.
-**라우터끼리 인사하고(Hello), 쪽지를 모아 같은 지도를 만들고(LSDB), 통행료 합이 가장 싼 길을 고른다(cost).**
+| neighbor 가 맺어졌나 | `show ip ospf neighbor` | 연결된 라우터 수만큼 `Full` |
+| area · cost · 타이머 | `show ip ospf interface <포트>` | area 와 타이머가 양쪽이 같음 |
+| LSDB 가 같은가 | `show ip ospf database` (양쪽) | LSA 목록이 같음 |
+| 배운 경로 | `show ip route ospf` | `O>*` 와 의도한 next-hop |
+| 정적 경로가 남았나 | `show ip route static` | 비어 있음 |
+| 실제 경로 | `traceroute -n` (pc1) | r2 를 지남 |
 
 ---
 
@@ -1257,22 +1282,22 @@ r1# clear ip ospf process
 
 | 오해 | 사실 |
 |---|---|
-| "OSPF 를 켰으니 정적은 놔둬도 된다" | 프리픽스가 겹치면 사람이 헷갈리고, 상대가 멈췄을 때 블랙홀이 됩니다 |
-| "AD 가 작으면 무조건 이긴다" | 프리픽스가 같을 때만 AD 를 봅니다. `/24` 는 `/19` 를 이깁니다 |
-| "인접이 Full 이면 그 경로로 간다" | 인접과 경로 선택은 별개입니다. 지도가 결정합니다 |
-| "링크가 UP 이면 정상" | 상대가 죽어도 내 포트는 UP 일 수 있습니다 |
-| "OSPF 는 경로를 주고받는다" | 지도 조각을 주고받고 경로는 각자 계산합니다 |
-| "cost 는 속도다" | 사람이 정하는 설계 의도입니다. 대역폭 기반 기본값은 참고일 뿐입니다 |
-| "cost 를 바꾸면 양방향이 바뀐다" | 나가는 방향만 바뀝니다. 비대칭 경로가 생깁니다 |
-| "이중화가 있으니 안전하다" | 백업 경로의 인접이 서 있는지 주기적으로 확인해야 합니다 |
-| "수렴은 항상 빠르다" | 링크 다운은 빠릅니다. 상대만 죽은 경우는 {{ routing.ospf.timers.dead }}초입니다 |
+| "OSPF 를 켰으니 정적 경로는 둬도 된다" | 상대가 멈췄을 때 blackhole 이 될 수 있습니다 (2.8) |
+| "AD 가 작으면 무조건 이긴다" | 프리픽스 길이가 같을 때만 AD 를 봅니다. `/24` 는 `/19` 를 이깁니다 |
+| "Full 이면 그쪽으로 간다" | 경로는 LSDB 전체로 계산합니다 (2.9) |
+| "링크가 UP 이면 정상" | 상대가 멈춰도 내 포트는 UP 일 수 있습니다 |
+| "OSPF 는 경로를 주고받는다" | LSA 를 주고받고 경로는 각자 계산합니다 |
+| "cost 는 속도다" | 사람이 정할 수 있는 값입니다. 대역폭은 기본값을 계산할 때만 씁니다 |
+| "cost 를 바꾸면 양방향이 바뀐다" | 나가는 방향만 바뀝니다 |
+| "백업 경로가 있으니 안전하다" | 백업 쪽 neighbor 가 `Full` 인지 주기적으로 봐야 합니다 |
+| "장애가 나면 바로 바뀐다" | 상대만 멈춘 경우 최대 {{ routing.ospf.timers.dead }}초가 걸립니다 |
 
 #### 실무 팁
 
-- OSPF 문제는 `show ip ospf neighbor` 한 줄에서 시작합니다. State 가 원인의 절반을 말해 줍니다.
-- 양쪽 라우터의 `show ip ospf interface <포트>` 를 나란히 놓고 봅니다. 눈으로 비교하면 대부분 보입니다.
-- 변경 전 `show ip ospf neighbor` 를 저장해 둡니다. 평상시 상태를 모르면 이상을 알아볼 수 없습니다.
-- 백업 경로는 평소에 쓰이지 않아 멈춰 있어도 티가 안 납니다. `show ip ospf neighbor` 로 백업 쪽 이웃도 주기적으로 봅니다.
+- OSPF 문제는 `show ip ospf neighbor` 의 State 부터 봅니다.
+- 양쪽 라우터의 `show ip ospf interface <포트>` 를 나란히 놓고 비교합니다.
+- 작업 전에 `show ip ospf neighbor` 결과를 저장해 둡니다.
+- 백업 경로는 평소에 쓰이지 않아 끊겨도 모르기 쉽습니다. 백업 쪽 neighbor 도 함께 확인합니다.
 - 실장비 명령 대응:
 
   | 이 랩 (FRR) | Cisco IOS |
@@ -1282,6 +1307,8 @@ r1# clear ip ospf process
   | `show ip ospf database` | `show ip ospf database` |
   | `show ip route ospf` | `show ip route ospf` |
   | `interface eth2` · `ip ospf cost 200` | `interface …` · `ip ospf cost 200` |
+  | `ospf router-id {{ loopback.r1 }}` | `router-id {{ loopback.r1 }}` |
+  | `ip ospf passive` (인터페이스) | `passive-interface …` (`router ospf 1` 아래) |
   | `interface eth2` · `ip ospf area {{ routing.ospf.area }}` | `network … area 0` 또는 `ip ospf 1 area 0` |
 
 ---
@@ -1295,4 +1322,4 @@ r1# clear ip ospf process
 
 둘 다 몇 번이든 다시 할 수 있습니다.
 
-경로는 둘이 됐지만 `pc1` 이 나가는 첫 홉은 아직 `r1` 하나뿐입니다. 다음 M5 에서 그 첫 홉도 둘로 만듭니다.
+경로는 둘이 됐지만 `pc1` 의 게이트웨이는 아직 `r1` 하나뿐입니다. 다음 M5 에서 게이트웨이도 둘로 만듭니다.

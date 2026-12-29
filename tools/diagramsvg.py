@@ -6,6 +6,7 @@
 토폴로지와 같은 이유로 CDN 을 쓰지 않고, 같은 이유로 색을 CSS 변수로 둔다 —
 랩 서버는 폐쇄망일 수 있고, 화면은 화이트와 다크를 오간다.
 """
+import hashlib
 import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -23,11 +24,13 @@ def _path(pts):
 def render(spec, title="", standalone=False):
     """standalone: 파일로 나가는 그림. 콘솔 CSS 가 없으므로 색 규칙을 심는다."""
     s = D.build(spec)
-    out = [f'<svg viewBox="0 0 {s.w} {s.h}" width="{s.w}" height="{s.h}" class="dia" '
+    mid = 'dh' + hashlib.md5(repr((s.lines, s.texts)).encode()).hexdigest()[:8]
+    out = [f'<svg viewBox="0 0 {s.w} {s.h}" width="{s.w}" height="{s.h}" class="dia{" fit" if s.w <= 420 else ""}" '
            f'xmlns="http://www.w3.org/2000/svg" role="img" '
            f'aria-label="{escape(title or s.title or "구성도")}">',
-           # 화살촉은 한 번만 정의하고 선들이 가리킨다.
-           '<defs><marker id="dh" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" '
+           # 화살촉 이름은 그림마다 다르다. 같은 이름을 쓰면 브라우저가 첫 그림의 것을
+           # 찾는데, 그 그림이 접힌 쪽에 있으면 화살촉이 통째로 안 그려진다.
+           f'<defs><marker id="{mid}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" '
            'markerHeight="7" orient="auto-start-reverse">'
            '<path d="M0,0 L8,4 L0,8 z" class="head"/></marker></defs>']
     if standalone:
@@ -54,7 +57,7 @@ def render(spec, title="", standalone=False):
                    f'<g transform="translate({g["x"]:.1f},{g["y"]:.1f})">'
                    f'{devices.body(g["shape"], g["w"], g["h"])}</g></g>')
     for l in s.lines:
-        arrow = ' marker-end="url(#dh)"' if l["arrow"] == "end" else ""
+        arrow = f' marker-end="url(#{mid})"' if l["arrow"] == "end" else ""
         out.append(f'<path class="{l["cls"]}" d="{_path(l["pts"])}"{arrow}/>')
     for t in s.texts:
         out.append(f'<text class="{t["cls"]}" x="{t["x"]:.1f}" y="{t["y"]:.1f}" '

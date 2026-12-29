@@ -67,44 +67,11 @@ def provisioned(lab_id):
     return load(lab_id).get("provisioned")
 
 
-def set_provisioned(lab_id, ok):
-    st = load(lab_id)
-    if st.get("provisioned") is bool(ok):
-        return st                      # 바뀐 게 없으면 파일을 건드리지 않는다
-    st["provisioned"] = bool(ok)
-    return save(lab_id, st)
-
-
-def stage_gap(lab_id, module_stage):
-    """이 모듈을 하려면 랩이 어느 단계여야 하는가 — 지금 상태와 비교한다.
-
-    설정은 누적이다(m4 를 적용하면 m1~m4 가 다 들어간다). 그래서 "적용 목록에
-    있는가"가 아니라 "지금 단계가 어디까지 왔는가"로 본다.
-
-      behind — 랩이 모자란다. [이 모듈 적용] 을 누르면 그 단계까지 올라간다.
-      ok     — 맞다.
-      ahead  — 랩이 앞서 있다. 되돌려야 실습 결과가 교재와 맞는다.
-
-    site.yml 만 다시 올리는 것으로는 뒤로 갈 수 없다. node_active 가 거짓인 노드는
-    역할이 통째로 건너뛰어지는데, 건너뛴다는 것은 "되돌린다"가 아니라 "손대지 않는다"라서
-    netplan 만 되돌아가고 FRR·nftables 는 앞 단계 그대로 남는다. 그래서 [이 모듈 적용]
-    버튼은 site.yml 이 아니라 reset.yml 을 부른다 (흔적을 지운 뒤 site.yml 을 import 한다).
-    """
-    now = load(lab_id).get("stage")
-    if module_stage not in L.STAGES:
-        return {"dir": "ok", "now": now, "need": module_stage}
-    if now not in L.STAGES:
-        return {"dir": "behind", "now": None, "need": module_stage}
-    i, j = L.STAGES.index(now), L.STAGES.index(module_stage)
-    return {"dir": "ok" if i == j else ("behind" if i < j else "ahead"),
-            "now": now, "need": module_stage}
-
-
 def repair():
     """앞뒤가 안 맞는 랩 상태를 바로잡는다. 콘솔이 뜰 때 한 번 부른다.
 
     **주인도 VM 도 없는 랩이 단계를 갖고 있을 수 없다.** 그런 파일이 남아
-    있으면 다음에 그 랩을 배정받는 사람이 남의 단계와 「적용됨」 카드를
+    있으면 다음에 그 랩을 빌리는 사람이 남의 단계와 「적용됨」 카드를
     물려받는다. 지울 때 함께 되돌리지만, 계정을 지우는 것처럼 **나중에**
     주인이 없어지는 길도 있어서 여기서 한 번 더 훑는다.
 
@@ -158,32 +125,10 @@ def record(lab_id, action, stage=None, ok=True, job_id=None):
         st["provisioned"] = False
         if not owner(lab_id):
             # 주인이 없는 랩만 시작점으로 되돌린다.
-            #   [랩 생성] 은 저장된 stage 를 그대로 다시 올린다. 그래서 랩이
-            #   망가져 지웠다 다시 만드는 교육생은 있던 자리로 돌아온다 —
-            #   여기서 stage 를 지워 버리면 M0 부터 다시 적용해야 한다.
-            #   반대로 주인이 없으면 되돌릴 사람도 없다. 남겨 두면 다음에
-            #   배정받는 사람이 **남의 단계에서 시작한다.**
+            #   남겨 두면 다음에 빌리는 사람이 **남의 단계에서 시작한다.**
             keep = st["last_job"]
             st = fresh(lab_id)
             st["provisioned"] = False
             st["last_job"] = keep
     return save(lab_id, st)
 
-
-def module_status(lab_id, module):
-    """모듈 카드에 표시할 상태."""
-    st = load(lab_id)
-    stage = module["stage"]
-    if stage in st.get("verified", []):
-        return "verified"
-    if stage in st.get("applied", []) or st.get("stage") == stage:
-        return "applied"
-    # 모르는 단계가 오면 "아직" 으로 본다.
-    #   단계 목록은 **프로세스가 뜰 때** 한 번 읽는다. 단계를 늘리는 배포를 하고
-    #   콘솔을 재시작하지 않으면, 저장된 진행에는 있는 단계가 목록에는 없다.
-    #   그때 예외를 던지면 대시보드 전체가 500 이 되어 모든 교육생이 막힌다 —
-    #   실제로 M5 를 끼워 넣은 배포에서 그렇게 됐다. 카드 하나가 덜 정확한 편이 낫다.
-    now = st.get("stage")
-    if now in L.STAGES and stage in L.STAGES and L.STAGES.index(now) > L.STAGES.index(stage):
-        return "passed"
-    return "pending"

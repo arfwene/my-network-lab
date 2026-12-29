@@ -44,16 +44,14 @@
           <input name="token_secret" type="password" autocomplete="new-password"
                  placeholder="{{ '저장돼 있습니다 — 바꿀 때만 입력' if pve.token_secret_set else '토큰 생성 시 한 번만 보이는 값' }}">
         </label>
-        <label>랩 개수 <small>이 서버가 준비할 랩 수 ({{ lab_range[0] }}~{{ lab_range[1] }})</small>
+        <label>동시 실습 인원 <small>한 번에 켤 수 있는 랩 수 ({{ lab_range[0] }}~{{ lab_range[1] }})</small>
           <input name="lab_count" value="{{ pve.lab_count }}" required
                  pattern="[0-9]+" style="max-width:8rem">
         </label>
       </div>
       <p class="note">
-        랩 개수는 <b>관리망 VLAN 을 몇 개까지 뚫어 둘지</b>를 정합니다. 실제 VM 은 랩마다 따로 배포합니다.
-        넉넉히 잡아도 비용이 없습니다 — VLAN 만 준비되고 아무것도 만들어지지 않습니다.<br>
-        <b>줄이면</b> 그 번호의 랩이 목록·지도에서 사라집니다. 이미 만든 VM 은 남으므로,
-        줄이기 전에 그 랩을 먼저 삭제해 주세요.
+        한 사람이 랩 하나를 씁니다. 코스에 따라 랩 하나에 메모리 5 ~ 9.5GB 가 필요합니다.
+        메모리가 모자라면 실습을 시작할 때 막아 주므로, 회사 VM 이 쓰는 메모리는 줄지 않습니다.
       </p>
       <label class="chk"><input type="checkbox" name="insecure_tls" {{ 'checked' if pve.insecure_tls }}>
         인증서 검증 건너뛰기 <small>Proxmox 기본(자체 서명) 인증서를 쓰면 켜 둡니다</small></label>

@@ -29,6 +29,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DRY=0; KEEP_LABS=0; KEEP_REPO=0; ASSUME_YES=0
 HELPER=/usr/local/sbin/lab-access-apply
+MHELPER=/usr/local/sbin/lab-mgmt-apply
 POLDIR=/etc/my-network-lab
 SUDOERS=/etc/sudoers.d/my-network-lab
 SNIPPET=/etc/ssh/sshd_config.d/60-lab-jump.conf
@@ -82,7 +83,7 @@ fi
 mapfile -t JUMPERS < <(getent passwd | awk -F: -v t="$TAG" '$5 ~ t {print $1}' | sort)
 [ ${#JUMPERS[@]} -eq 0 ] || plan "점프 계정 ${#JUMPERS[@]}개: ${JUMPERS[*]}"
 
-for f in "$UNIT" "$SNIPPET" "$SUDOERS" "$HELPER" "$NETPLAN"; do
+for f in "$UNIT" "$SNIPPET" "$SUDOERS" "$HELPER" "$MHELPER" "$NETPLAN"; do
   [ -e "$f" ] && plan "$f"
 done
 [ -d "$POLDIR" ] && plan "$POLDIR/"
@@ -214,8 +215,8 @@ else
 fi
 
 # ============================================================ 7. root 헬퍼
-step "점프 계정 적용 헬퍼 · sudoers"
-for f in "$SUDOERS" "$HELPER"; do
+step "root 헬퍼 · sudoers"
+for f in "$SUDOERS" "$HELPER" "$MHELPER"; do
   if [ -e "$f" ]; then run sudo rm -f "$f"; ok "$f 제거"; fi
 done
 [ -d "$POLDIR" ] && { run sudo rm -rf "$POLDIR"; ok "$POLDIR 제거"; }

@@ -58,8 +58,8 @@ Ansible 을 `console/.venv` 안에 넣는다 — 콘솔과 CLI 가 **같은 ansi
 | 4 | `build-golden-template.sh` — 골든 템플릿 | Proxmox 호스트 · root | **CLI** | 1회 |
 | 5 | `[관리자 → 연결 설정]` — 주소 · 토큰 입력 | 웹 콘솔 | **GUI** | 1회 |
 | 6 | `[관리자 → 설치]` — 점검 · 관리망 브리지 생성 | 웹 콘솔 | **GUI** | 1회 |
-| 7 | `[랩 생성]` → `[이 모듈 적용]` → `[검증]` | 웹 콘솔 | **GUI** | 수시 |
-| 8 | `[관리자 → 계정 관리]` — 교육생 계정 | 웹 콘솔 | **GUI** | 수시 |
+| 7 | `[관리자 → 계정과 랩]` — 교육생 계정 | 웹 콘솔 | **GUI** | 수시 |
+| 8 | `[실습 시작]` → `[터미널]` → `[검증]` | 웹 콘솔 | **GUI** | 수시 |
 
 - **터미널은 1~4 뿐이다.** 3·4 는 다른 호스트(Proxmox)라 콘솔이 대신할 수 없다.
 - 5~8 은 전부 화면이다. 일상 운영에 `make` 를 칠 일은 없다.
@@ -117,7 +117,7 @@ make ipam       # 계산된 주소 계획 — 사내 대역과 겹치는지 눈�
 
 **주의**
 - `ssh_public_keys` 에 **이 서버의 공개키를 반드시 넣는다.** cloud-init 이 이 목록으로 노드의 `authorized_keys` 를 만든다. 빠지면 VM 은 뜨지만 Ansible 이 한 대도 로그인하지 못한다.
-- 여기 넣은 키는 전 랩 전 노드에 박히고 바꾸려면 VM 을 다시 만들어야 한다. **교육생 키는 넣지 않는다** — 콘솔 `[접속 키]` 로 등록한다.
+- 여기 넣은 키는 전 랩 전 노드에 박히고 바꾸려면 VM 을 다시 만들어야 한다. 교육생은 브라우저 터미널로 들어가므로 키가 필요 없다.
 - `node_name` 을 틀리면 증상이 401/403 이 아니라 **"노드가 없다"** 다.
 - 접속 값 우선순위: `site.yml` → `site.local.yml` → **`var/runtime.yml`(콘솔 [연결 설정])**. 뒤가 이긴다. 콘솔에서 한 번이라도 저장했으면 파일을 고쳐도 덮인다. 되돌리려면 `rm var/runtime.yml`. 지금 어느 쪽이 이기는지는 `make doctor` 의 "접속 값 출처".
 
@@ -168,62 +168,27 @@ scp /tmp/lab.img root@<proxmox>:/var/lib/vz/template/lab/
 
 1. `[관리자 → 연결 설정]` — Proxmox 주소 · 노드 이름 · 데이터스토어 · **API 토큰** 입력 → 확인
 2. `[관리자 → 설치]` — 점검 결과가 나온다
-   - 콘솔이 대신 할 수 있는 것 → **버튼** (관리망 브리지 생성 · 교육생 접속 파일 · 문서 생성)
+   - 콘솔이 대신 할 수 있는 것 → **버튼** (관리망 브리지 생성 · 문서 생성)
    - root / 다른 호스트가 필요한 것 → **복사할 명령**
 3. **오류 0** 을 확인한 뒤 다음으로 넘어간다
 
-### 7단계 — 랩 배포 · GUI
+### 7단계 — 교육생 계정 · GUI
 
-`[랩 생성]` → `[이 모듈 적용]` → `[검증]`.
+`[관리자 → 계정과 랩]` 에서 계정을 만들고, 한 번만 보이는 임시 비밀번호를 전달한다. 따로 나눠 줄 파일은 없다.
 
-- tfvars 와 인벤토리는 버튼을 누를 때마다 다시 만든다. 미리 생성해 둘 것이 없다.
-- **배선은 항상 전체 토폴로지**다. 모듈을 넘어갈 때 VM 은 그대로 두고 설정 범위만 넓힌다.
-- `[이 모듈 적용]` 은 랩을 그 모듈의 시작 상태로 되돌린다 — 교육생이 망가뜨렸을 때의 복구 버튼이기도 하다.
-
-### 8단계 — 교육생 접속 · GUI
-
-교육생은 **운영 서버를 ProxyJump 로 거쳐** 랩 노드에 SSH 한다.
+### 8단계 — 실습 · GUI
 
 ```
-교육생 PC ──ssh──▶ 운영 서버(점프 계정) ──ssh──▶ 랩 노드 (pc1 · r1 · web …)
+교육생 브라우저 ──8080──▶ 운영 서버(웹 콘솔) ──ssh──▶ 랩 장비 (pc1 · r1 · web …)
 ```
 
-점프 계정은 **셸이 없고 자기 랩 노드로만 나간다** (`ForceCommand` + nologin, `PermitOpen` = 자기 랩 14대:22).
-운영 서버 셸을 주면 퀴즈 정답(`assessment.yml`)과 API 토큰이 있는 자리에 닿기 때문이다.
-
-**관리자가 할 일**
-- `[관리자 → 계정 관리]` 에서 계정 발급. 그 뒤는 자동이다.
-- 교육생이 첫 로그인에서 비밀번호를 바꾸고 `[접속 키]` 에 공개키를 등록하면 콘솔이 점프 계정 적용과 랩 노드 반영을 **자동으로 건다**.
-- 손으로 걸 때만 `[관리자 → 설치] → [점프 계정 적용]`. 콘솔에서 사라진 사람은 **접근을 회수한다**.
-- 랩 구성(주소 · 랩 수 · 노드)을 바꿨으면 운영 서버에서 `./install.sh --no-apt` 를 한 번 실행하고 `[점프 계정 적용]` 을 누른다. 접속 허용 목록은 root 만 고칠 수 있어 화면에서 바꾸지 못한다. 빠뜨리면 관리자 화면 위에 「접속 허용 목록」 띠가 뜬다.
-
-**교육생이 할 일** — `[접속 키]` 에서 공개키 등록, 그리고 쓰는 프로그램에 맞는 접속 설정 내려받기. 관리자가 파일을 나눠 줄 일이 없다.
-
-| 받는 것 | 무엇 | 손이 가는 곳 |
-|---|---|---|
-| `[내 SSH 설정 내려받기]` | `~/.ssh/config` 조각 (ProxyJump) | 붙여넣기 한 번 |
-| `[Xshell 세션 내려받기]` | `my-network-lab` 폴더 · 세션 14개 + 설치 스크립트 (zip) | `설치.bat` 두 번 클릭 |
-
-- Xshell 에는 `ProxyJump` 가 없다. 대신 **프록시 종류 JUMPHOST** 가 같은 일을 하는데, 프록시는 세션 파일이 아니라 `Common\Proxy\<이름>.ini` 에 따로 있고 그 안의 `SESSION=` 이 **절대 경로**라 미리 만들어 둘 수 없다 → zip 의 `설치.bat` 이 그 자리에서 경로를 찾아 써 준다.
-- **개인 키 가져오기 한 번만 수동이다.** Xshell 은 `[가져오기]` 를 거치며 키를 자기 형식(`NSSSH`)으로 바꿔 저장하고, `SECSH\UserKeys\` 에 그냥 놓아 둔 OpenSSH 키는 읽지 않는다(확인함) → 밖에서 대신해 줄 방법이 없다. `설치.bat` 은 상태만 확인하고 절차를 띄운다.
-- 키 이름은 교재·콘솔이 `ssh-keygen -f ~/.ssh/<access.key_name>` 으로 만들게 해 맞춘다. Xshell 이 가져온 파일 이름을 키 이름으로 쓰므로 이름을 바꿀 일이 없다. 다른 이름을 쓰던 사람은 `[사용자 키 관리자]` 에서 그 키의 이름을 바꾼다.
-- 키 이름이 기본값(`id_ed25519`)이 아니므로 `gen-ssh-config.py` 가 `IdentityFile` 을 함께 넣는다. `IdentitiesOnly` 는 켜지 않는다 — 기본 이름으로 이미 키를 만들어 둔 사람을 막지 않기 위해서다.
-- CLI 로 같은 것을 만들려면 `make xshell LAB=1` (→ `dist/my-network-lab/`).
-
-**Proxmox 콘솔 계정 (M0 실습 5 가 요구한다)**
-교육생이 자기 관리 링크를 내리면 SSH 자체가 죽는다. 되돌릴 유일한 길이 화면 콘솔이다.
-
-```bash
-make consoleaccess                          # → dist/console-access.sh
-scp dist/console-access.sh root@<proxmox>:/tmp/ && ssh root@<proxmox> /tmp/console-access.sh
-```
-
-- **랩당 1계정**이다 (1인 1계정 아님). 교육생이 늘어도 다시 하지 않고, **랩을 늘릴 때만** 한다.
-- 권한은 VMID 가 아니라 **랩 풀(`/pool/lab<N>`)** 에 건다. VMID 에 걸면 랩을 지울 때 권한도 함께 지워져, 다시 만든 뒤 교육생이 로그인은 되는데 VM 이 한 대도 안 보인다. 풀은 랩을 지워도 남는다.
-- VM 을 풀에 넣는 일은 Terraform 이 한다(`pool_id`). 풀 자체는 배포 직전에 콘솔이 만든다(`tools/ensure-pool.py`).
-- 계정 `lab<N>-console@pve` 는 **그 랩 VM 14대의 콘솔만** 열린다.
-- 로그인 화면에는 **`lab<N>-console` 만** 넣고 Realm 에서 `Proxmox VE authentication server` 를 고른다. `@pve` 를 같이 넣으면 `...@pve@pve` 가 되어 **401** 이다.
-- 비밀번호는 `var/console.db` 에 있고 교육생 `[접속 키] → 5. 콘솔` 에 자기 랩 것만 표시된다.
+- 교재에서 `[실습 시작]` 을 누르면 그 코스에 필요한 장비가 만들어지고 설정까지 올라간다.
+- 장비는 브라우저의 `[터미널]` 에서 연다. 운영 서버에 교육생용 SSH 계정은 없다.
+- 4시간이 지나면 랩을 지운다. 30분 · 10분 전에 알리고, `[연장]` 을 누르면 다시 4시간이 된다.
+- 동시에 실습하는 인원은 `[연결 설정]` 의 랩 수(기본 6)까지다. 자리가 없으면 화면에 안내가 나온다.
+- `[이 모듈 적용]` 은 장비를 그 모듈의 시작 상태로 되돌린다.
+- 랩 현황과 빌린 사람이 없는 랩은 `[계정과 랩]` 에 나온다. 지우는 것도 거기서 한다.
+- SSH 가 끊긴 장비는 Proxmox 콘솔 화면으로 들어간다. 계정과 비밀번호는 `[계정과 랩]` 의 「Proxmox 에서 장비 화면을 직접 열 때」 에 있다.
 
 ---
 
@@ -316,8 +281,8 @@ sudo systemctl restart my-network-lab
 | 상태 점검 | `[관리자 → 설치]` 또는 `make doctor` |
 | 서비스 상태 · 로그 | `systemctl status my-network-lab` · `journalctl -u my-network-lab -f` |
 | 랩 초기화 | `[이 모듈 적용]` 또는 `make reset LAB=1 STAGE=m4` |
-| 랩 삭제 | `[삭제]` 또는 `cd infra/terraform/envs/lab1 && terraform destroy` |
-| 계정 목록 | `[관리자 → 계정 관리]` 또는 `make users` |
+| 랩 삭제 | `[관리자 → 계정과 랩]` 의 `[지우기]` 또는 `cd infra/terraform/envs/lab1 && terraform destroy` |
+| 계정 목록 | `[관리자 → 계정과 랩]` 또는 `make users` |
 
 **백업 — `var/` 하나다.** 계정 · 비밀번호 해시 · 진도 · API 토큰이 전부 여기 있다.
 
@@ -384,14 +349,11 @@ sudo rm /etc/systemd/system/my-network-lab.service && sudo systemctl daemon-relo
 |---|---|
 | `[관리자 → 설치]` 점검 | `make doctor` |
 | `[관리망 브리지 만들기]` | `make mgmt LABS=9` |
-| `[랩 생성]` | `make deploy LAB=1` |
+| `[실습 시작]` | `make deploy LAB=1` → `make config LAB=1 STAGE=m3` |
 | `[이 모듈 적용]` | `make reset LAB=1 STAGE=m3` |
 | `[검증]` 탭 | `python3 tools/run-checks.py --lab 1 --module m03` |
 | `[연결 확인]` | `make verify LAB=1 STAGE=m3` |
-| `[내 SSH 설정 내려받기]` | `python3 tools/gen-ssh-config.py --lab 1 --user trainee01` |
-| `[Xshell 세션 내려받기]` | `make xshell LAB=1` |
-| `[계정 관리]` | `python3 tools/console-user.py add trainee01 --lab 1` |
-| `[점프 계정 적용]` | `make jumpaccess` → `sudo ./dist/jump-access.sh` |
+| `[계정과 랩]` | `python3 tools/console-user.py add trainee01` |
 | 교재 · 부록 파일로 뽑기 | `make gen LAB=1` (인쇄 · 오프라인 배포용. 화면은 이 파일 없이도 나온다) |
 
 > **`make reset` 은 콘솔의 `[이 모듈 적용]` 과 한 곳에서 다르다.** 교육생이 직접 만드는 단계

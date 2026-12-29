@@ -49,12 +49,12 @@ for i, (k1, n1) in enumerate(items):
 if not ERR:
     ok(f"랩 대역 {len(items)}개 상호 충돌 없음")
 
-# office_lan 은 특히 중요 — 겹치면 점프 호스트 라우팅이 깨져 접속 자체가 안 된다
+# office_lan 은 특히 중요 — 겹치면 운영 서버 라우팅이 깨져 접속 자체가 안 된다
 office = net(blocks["office_lan"])
 for k in ("lab_block", "management"):
     if office.overlaps(net(blocks[k])):
         err(f"치명적: 사무실 대역({office})과 {k}({blocks[k]})가 겹친다. "
-            f"점프 호스트의 라우팅이 충돌해 랩 접속이 불가능해진다")
+            f"운영 서버의 라우팅이 충돌해 랩 접속이 불가능해진다")
 
 # =============================================================================
 # 2. 사용 금지 대역과 겹치지 않는가  (M2 · C8 의 자동화)
@@ -126,14 +126,13 @@ for k in ("public_transit", "public_service", "external_net"):
 def access_hosts():
     """접속 주소가 말이 되는가.
 
-    office_ip 는 교육생이 랩에 들어오는 유일한 문이다(gen-ssh-config 의 ProxyJump 대상).
-    사무실 대역 밖이거나 랩 대역과 겹치면 아무도 접속하지 못하는데,
-    그 사실은 교육생이 처음 ssh 를 칠 때에야 드러난다. 여기서 잡는다.
+    office_ip 는 교육생 브라우저가 여는 웹 콘솔 주소다.
+    사무실 대역 밖이거나 랩 대역과 겹치면 아무도 접속하지 못한다. 여기서 잡는다.
     """
     A = L.SITE["access"]
     office = A.get("office_lan")
     pairs = [("access.jump_host.office_ip", (A.get("jump_host") or {}).get("office_ip"),
-              "랩 운영 서버(점프 호스트)의 사무실 LAN 주소"),
+              "랩 운영 서버의 사무실 LAN 주소"),
              ("access.proxmox.host_ip", (A.get("proxmox") or {}).get("host_ip"),
               "Proxmox 호스트 주소")]
     try:
@@ -164,7 +163,7 @@ def access_hosts():
                     f"랩이 쓸 대역이라 충돌한다")
                 clean = False
     if clean:
-        ok(f"접속 주소 확인 (점프 {(A.get('jump_host') or {}).get('office_ip')} · "
+        ok(f"접속 주소 확인 (운영 서버 {(A.get('jump_host') or {}).get('office_ip')} · "
            f"Proxmox {(A.get('proxmox') or {}).get('host_ip')})")
 
 
@@ -289,7 +288,7 @@ def publish_guard():
     sensitive = {s for s in sensitive if len(s) > 6}
 
     # 값이 **통째로 같을 때만** 찾으면 앞부분만 적은 것을 놓친다.
-    #   site.local.yml 에 점프 호스트 주소가 있어도, 문서에 그 주소의 앞
+    #   site.local.yml 에 운영 서버 주소가 있어도, 문서에 그 주소의 앞
     #   세 옥텟만 적고 뒤를 x 로 흐려 놓으면 그냥 지나갔다. 실제로 그렇게
     #   사내 대역이 공개 저장소의 최신 파일로 나갔다 — 그것도 "이 대역이
     #   이력에 남아 있다" 고 경고하는 문서에서.
@@ -410,7 +409,29 @@ def progress_gating():
             for cid in (inc.get("only") or []) + (inc.get("exclude") or []):
                 if cid not in items.get(inc["from"], set()):
                     err(f"{mid} 가 {inc['from']} 에 없는 검사 {cid} 를 가져온다")
-    ok(f"진도 게이팅 확인 (모듈 {len(mods)}개 · 교재 절 번호 대조)")
+    # 코스 — 모든 모듈이 한 코스에만 들어 있고, 순환 없이 열 수 있는가
+    cat = _y.safe_load((L.ROOT / "modules/catalog.yml").read_text(encoding="utf-8"))
+    cs = [c for t in cat["tracks"] for c in t["courses"]]
+    placed = [m for c in cs for m in c["modules"]]
+    ids = {m for m, _ in mods}
+    for m in sorted(ids ^ set(placed)) + sorted({m for m in placed if placed.count(m) > 1}):
+        err(f"catalog.yml — {m} 은 모듈 폴더와 코스에 꼭 한 번씩 있어야 한다")
+    names = {c["id"]: c["modules"] for c in cs}
+    for c in cs:
+        for r in c.get("requires") or []:
+            if r not in names and r not in ids:
+                err(f"catalog.yml — {c['id']} 의 requires {r} 는 없는 코스 · 모듈이다")
+    done, moved = set(), True
+    while moved:
+        moved = False
+        for c in cs:
+            need = {m for r in c.get("requires") or [] for m in names.get(r, [r])}
+            if need <= done and not set(c["modules"]) <= done:
+                done |= set(c["modules"])
+                moved = True
+    for m in sorted(ids - done):
+        err(f"catalog.yml — {m} 은 무엇을 통과해도 열리지 않는다 (requires 가 서로 물려 있다)")
+    ok(f"진도 게이팅 확인 (코스 {len([c for c in cs if c['modules']])}개 · 모듈 {len(mods)}개 · 교재 절 번호 대조)")
 
 
 progress_gating()

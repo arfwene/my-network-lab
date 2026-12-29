@@ -45,33 +45,6 @@ def _valid_admin_keys():
     return good
 
 
-def _lab_keys(lab_id):
-    """이 랩에 배포할 교육생 공개키.
-
-    콘솔 DB 에서 읽는다 — site.yml 에 두면 **전 랩 전 노드**에 박히고, 명단이 바뀔 때마다
-    VM 을 다시 만들어야 한다. 여기서 읽으면 배정된 랩에만 들어가고 즉시 반영된다.
-
-    DB 가 없으면(설치 직후·CI) 빈 목록이다. 운영 서버 키는 어차피 cloud-init 으로
-    들어가 있으므로 Ansible 접속에는 지장이 없다.
-    """
-    if not (L.ROOT / "var/console.db").exists():
-        return []
-    try:
-        import db                                      # noqa: PLC0415
-        out = []
-        for k in db.lab_keys(lab_id):
-            try:
-                out.append({"username": k["username"], "name": k["name"],
-                            "key": sshkeys.normalize(k["key"])})
-            except Exception as e:                     # noqa: BLE001
-                print(f"경고: {k['username']} 의 공개키를 뺐다 ({e})", file=sys.stderr)
-        return out
-    except Exception as e:                             # noqa: BLE001
-        print(f"경고: 교육생 키를 읽지 못했다 ({type(e).__name__}: {e}). "
-              f"관리자 키만 배포된다", file=sys.stderr)
-        return []
-
-
 def _proxy_args():
     """랩 관리망에 직접 닿지 못하는 서버를 위한 경유(ProxyJump) 설정.
 
@@ -89,9 +62,10 @@ def _proxy_args():
 
 
 def main(lab_id, stage, config_stage=None):
-    # 노드는 전부 포함한다 — 배선은 이미 끝나 있고, 관리망 접속은 단계와 무관하게 가능해야 한다.
+    # 만들어 둔 노드는 전부 포함한다 — 배선은 이미 끝나 있고, 관리망 접속은 단계와 무관하게 가능해야 한다.
     # 각 노드의 node_active 가 "이 단계에서 설정을 올리는가"를 결정한다.
-    nodes = [L.node_config(lab_id, n, stage, config_stage) for n in L.TOPO["nodes"]]
+    nodes = [L.node_config(lab_id, n, stage, config_stage) for n in L.TOPO["nodes"]
+             if n["name"] in L.built_nodes(lab_id)]
     base = L.ROOT / f"infra/ansible/inventory/lab{lab_id}"
     (base / "host_vars").mkdir(parents=True, exist_ok=True)
     (base / "group_vars").mkdir(parents=True, exist_ok=True)
@@ -122,9 +96,8 @@ def main(lab_id, stage, config_stage=None):
         "stages": L.STAGES,
         "ansible_user": "lab",
         "ansible_python_interpreter": "/usr/bin/python3",
-        # 랩 노드 authorized_keys = 운영/관리자 키(site.yml) + 이 랩 교육생 키(콘솔 DB)
+        # 랩 노드에는 운영 서버만 들어간다. 사람은 콘솔의 브라우저 터미널을 거친다.
         "admin_ssh_keys": _valid_admin_keys(),
-        "trainee_ssh_keys": _lab_keys(lab_id),
         **_proxy_args(),
         "mgmt": {
             "cidr": L.mgmt_cidr(lab_id),

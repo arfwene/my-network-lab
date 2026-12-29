@@ -282,6 +282,19 @@ def vmid(lab_id, node):
     return vmid_range(lab_id)[0] + idx - 1
 
 
+def built_file(lab_id):
+    """이 랩에 만들기로 한 장비의 목록 (gen-tfvars.py 가 쓰고 Terraform 이 읽는다)."""
+    return ROOT / f"infra/terraform/envs/lab{lab_id}/lab.auto.tfvars.json"
+
+
+def built_nodes(lab_id):
+    """이 랩에 만들기로 한 장비 이름. 코스에 필요한 만큼만 만든 랩은 전체보다 적다."""
+    try:
+        return {n["name"] for n in json.loads(built_file(lab_id).read_text(encoding="utf-8"))["nodes"]}
+    except (OSError, ValueError, KeyError):
+        return {n["name"] for n in TOPO["nodes"]}
+
+
 def vmid_range(lab_id):
     """이 랩이 점유하는 VMID 구간 (양 끝 포함). 배포 전 충돌 검사에 쓴다."""
     L_ = IPAM["labs"]
@@ -310,23 +323,6 @@ def mgmt_ip(lab_id, node):
     return _a4(mgmt_net(lab_id), IPAM["management"]["hosts"][node])
 
 
-
-ACCESS_POLICY = Path("/etc/my-network-lab/policy.json")
-
-
-def access_policy_gap(path=ACCESS_POLICY):
-    """설계에는 있는데 점프 계정이 못 나가는 노드 이름들.
-
-    점프 계정이 어디로 나갈 수 있는지는 root 소유 정책 파일이 정한다. 설계에 노드가
-    늘어도 그 파일은 그대로라, 새 노드에만 ssh 가 막힌다. 콘솔은 그 파일을 못 고치므로
-    (고칠 수 있으면 콘솔이 곧 root 다) 여기서는 찾아서 알리기만 한다.
-    """
-    try:
-        labs = json.loads(path.read_text(encoding="utf-8"))["labs"]
-    except (OSError, ValueError, KeyError):
-        return []                      # 헬퍼를 설치하지 않은 서버다
-    return sorted({n["name"] for n in TOPO["nodes"] for lab, ips in labs.items()
-                   if mgmt_ip(int(lab), n["name"]) not in ips})
 
 def jump_ip(lab_id):
     return _a4(mgmt_net(lab_id), IPAM["access"]["jump_host"]["host_octet"])
@@ -834,7 +830,6 @@ def doc_context(lab_id=1, stage="m11"):
         "mgmt_cidr": mgmt_cidr(lab_id), "mgmt_if": IPAM["management"]["interface"],
         "lab_block": IPAM["ipv4"]["lab_block"],
         "console_url": IPAM["access"]["proxmox"]["api_endpoint"],
-        "jump_ip": IPAM["access"]["jump_host"]["office_ip"],
         "lab_user": IPAM["access"]["lab_user"],
         "topology": mermaid(lab_id, stage),
         "vlans": {v["id"]: v for v in TOPO["vlans"]},

@@ -20,7 +20,7 @@ network:
       accept-ra: false
       addresses: ["{{ mgmt_ip }}/{{ mgmt_prefixlen }}"]
       # 기본 경로를 두지 않는다. 관리망은 랩과 분리된 별개 세계이고,
-      # 점프 호스트가 같은 세그먼트에 있어 라우팅이 필요 없다.
+      # 운영 서버가 같은 세그먼트에 있어 라우팅이 필요 없다.
 {# 인터페이스 이름은 배선의 성질이므로 단계와 무관하게 항상 고정한다.
    주소는 설정이므로 해당 모듈에 도달했을 때만 붙인다. 실제 현장과 같은 모델. #}
 {% for i in lab_interfaces if i.bridge_id and not i.parent %}
