@@ -242,9 +242,9 @@
   }
 
   // 명령 블록에 「어느 장비에서 치는지」와 [복사] 를 붙인다.
-  //   교재는 첫 줄에 `# pc1` · `# r1 - vtysh` 로 적는다. 그 줄을 이름표로 올리고
+  //   교재는 첫 줄에 `# pc1` · `# r1` 로 적는다. 그 줄을 이름표로 올리고
   //   복사할 때는 명령만 가져간다.
-  //   라우터 안에서 치는 블록은 프롬프트(`r1(config)# `)가 붙어 있다. 복사할 때는 떼고,
+  //   스위치와 라우터에서 치는 블록은 프롬프트(`r1(config)# `)가 붙어 있다. 복사할 때는 떼고,
   //   함께 적힌 출력은 빼고 가져간다.
   const WHERE = /^#\s*(내 PC|[a-z][a-z-]*\d*)\s*(?:에서)?\s*(?:[-—·:]\s*(.*))?$/;
   const PROMPT = /^[a-z][a-z0-9-]*(?:\([^)]*\))?[#>] ?/;
@@ -254,9 +254,8 @@
       if (pre.parentElement.classList.contains('cmdbox')) return;
       const lines = code.textContent.replace(/\n$/, '').split('\n');
       const m = lines[0].match(WHERE);
-      // 스위치는 접속하면 바로 명령창이라 `# sw1` 다음 줄이 프롬프트로 시작한다.
-      const ios = m && !m[2] && PROMPT.test(lines[1] || '');
-      const vty = ios || (m && /^vtysh/.test(m[2] || ''));
+      // 스위치와 라우터는 접속하면 바로 명령창이라 `# sw1` 다음 줄이 프롬프트로 시작한다.
+      const vty = m && PROMPT.test(lines[1] || '');
       if (!code.classList.contains('language-bash') && !vty) return;
       const box = document.createElement('div');
       box.className = 'cmdbox';
@@ -266,7 +265,7 @@
       if (m) {
         const b = document.createElement('b');
         b.textContent = m[1];
-        const more = (ios ? '스위치 명령창' : m[2] || '').replace(/^vtysh/, '라우터 명령창(vtysh)').replace(/^linux/, '리눅스 셸');
+        const more = [vty && (/^sw/.test(m[1]) ? '스위치 명령창' : '라우터 명령창'), m[2]].filter(Boolean).join(' · ');
         who.append(b, more ? ` · ${more}` : '');
         lines.shift();
         code.textContent = lines.join('\n');

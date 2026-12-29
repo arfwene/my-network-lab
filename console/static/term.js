@@ -87,6 +87,8 @@
         e.preventDefault();
         return false;
       }
+      // Cisco 의 중단 키. 브라우저 터미널은 이 조합을 스스로 보내지 않는다.
+      if (e.ctrlKey && e.shiftKey && e.code === 'Digit6') { x.input('\x1e'); e.preventDefault(); return false; }
       return !((e.ctrlKey || e.metaKey) && k === 'v');       // 붙여넣기는 브라우저에 맡긴다
     });
     return t;
@@ -345,7 +347,7 @@
   box.querySelectorAll('.tsplit button').forEach(b => { b.onclick = () => split(+b.dataset.n); });
   small.addEventListener('change', show);
   $('.ttymax').onclick = () => { m.max = !m.max; show(); };
-  const KEYS = { esc: '\x1b', tab: '\t', cc: '\x03', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C' };
+  const KEYS = { esc: '\x1b', tab: '\t', cc: '\x03', cz: '\x1a', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C' };
   $('.ttykeys').addEventListener('pointerdown', e => {
     const k = e.target.dataset?.k;
     if (!k) return;

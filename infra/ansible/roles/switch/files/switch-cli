@@ -16,13 +16,12 @@ import fcntl
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
-import termios
 import time
-import tty
-import unicodedata
+
+sys.path.insert(0, os.environ.get("LAB_CLI_LIB", "/usr/local/lib/lab-cli"))
+from labcli import Bad, CliError, Editor, child, shell, width  # noqa: E402
 
 BR = "br0"
 RUN = os.environ.get("LAB_SWITCH_RUN", "/run/lab-switch")
@@ -30,10 +29,6 @@ ETC = os.environ.get("LAB_SWITCH_ETC", "/etc/lab-switch")
 RUNNING, STARTUP = f"{RUN}/running-config", f"{ETC}/startup-config"
 AGING = 300
 ALL = frozenset(range(1, 4095))
-
-
-class CliError(Exception):
-    pass
 
 
 # ------------------------------------------------------------------ 값 읽기
@@ -376,15 +371,6 @@ KIND = {
 REST = ("<LINE>", "<RANGE>")            # 줄 끝까지를 값 하나로 받는다
 
 
-class Bad(CliError):
-    """어디까지 읽었는지 함께 들고 있는 문법 오류."""
-
-    def __init__(self, at, kind, line):
-        self.at, self.kind, self.line = at, kind, line
-        super().__init__({"ambiguous": f'% Ambiguous command:  "{line.strip()}"',
-                          "incomplete": "% Incomplete command."}.get(kind, "% Invalid input detected at '^' marker."))
-
-
 def walk(rows, line, partial=False):
     """line 을 문법과 맞춘다. (남은 후보, 끝 낱말) 을 돌려준다.
 
@@ -432,6 +418,7 @@ class Cli:
     def __init__(self, cfg=None, loading=False):
         self.cfg, self.loading = cfg, loading
         self.mode, self.sel, self.out, self.over = "user", [], sys.stdout, False
+        self.ed = None                      # 입력기
 
     def say(self, text=""):
         if not self.loading:
@@ -601,14 +588,9 @@ class Cli:
             for v, mac, port in fdb():
                 sh("bridge", "fdb", "del", mac, "dev", port, "master", "vlan", str(v), check=False)
         elif cmd == "linux":
-            u = os.environ.get("SUDO_USER")
-            print("리눅스 셸입니다. exit 를 치면 스위치 명령창으로 돌아갑니다.")
-            sys.stdout.flush()
-            subprocess.run(["runuser", "-l", u, "-c", "LAB_SHELL=1 exec bash -i"] if u and not os.geteuid()
-                           else ["bash", "-i"], env={**os.environ, "LAB_SHELL": "1"})
+            shell("스위치")
         elif cmd == "lab-whereami":
-            sys.stdout.flush()
-            subprocess.run(["lab-whereami"])
+            child(["lab-whereami"], self.ed)
         elif cmd.startswith("show"):
             self.cfg = read_config(RUNNING)
             self.show(cmd, a)
@@ -752,7 +734,7 @@ class Cli:
         except FileNotFoundError:
             print("% 스위치가 아직 준비되지 않았습니다. 웹 콘솔에서 [이 모듈 적용] 을 누르세요.")
             return 1
-        ed = Editor(self)
+        ed = self.ed = Editor(self)
         while not self.over:
             line = ed.read()
             if line is None:
@@ -761,173 +743,10 @@ class Cli:
                 self.execute(line, len(self.prompt))
             except KeyboardInterrupt:
                 print()
-            if ed.ctrl_z:
-                self.mode = "exec" if self.mode != "user" else "user"
+            if ed.leave:
+                self.mode = "exec"
             sys.stdout.flush()
         return 0
-
-
-def width(s):
-    return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 0 if unicodedata.combining(ch) else 1 for ch in s)
-
-
-class Editor:
-    """한 줄 입력기. `?` 를 치는 순간 도움말이 나와야 해서 readline 을 쓰지 않는다."""
-
-    def __init__(self, cli):
-        self.cli, self.past, self.ctrl_z, self.rest = cli, [], False, b""
-
-    def byte(self):
-        if not self.rest:
-            self.rest = os.read(0, 4096)
-            if not self.rest:
-                raise EOFError
-        b, self.rest = self.rest[:1], self.rest[1:]
-        return b
-
-    def key(self):
-        b = self.byte()
-        if b == b"\x1b":
-            seq = self.byte()
-            if seq in (b"[", b"O"):
-                while True:
-                    c = self.byte()
-                    seq += c
-                    if c.isalpha() or c == b"~":
-                        break
-            return "esc" + seq.decode("latin1")
-        n = 1 if b[0] < 0xC0 else 2 if b[0] < 0xE0 else 3 if b[0] < 0xF0 else 4
-        while len(b) < n:
-            b += self.byte()
-        return b.decode("utf-8", "replace")
-
-    def draw(self):
-        """입력이 화면보다 길면 커서가 보이는 만큼만 옆으로 밀어 그린다."""
-        room = max(shutil.get_terminal_size().columns - len(self.cli.prompt) - 1, 10)
-        a = 0
-        while width(self.buf[a:self.pos]) > room:
-            a += 1
-        b = len(self.buf)
-        while width(self.buf[a:b]) > room:
-            b -= 1
-        back = width(self.buf[self.pos:b])
-        self.put("\r\x1b[K" + self.cli.prompt + self.buf[a:b] + (f"\x1b[{back}D" if back else ""))
-
-    @staticmethod
-    def put(s):
-        sys.stdout.write(s)
-        sys.stdout.flush()
-
-    def help(self):
-        head = self.buf[:self.pos]
-        self.put("?\r\n")
-        try:
-            _, opts = self.cli.options(head)
-            if not opts:
-                raise Bad(len(head), "invalid", head)
-            w = max(map(len, opts)) + 2
-            self.put("".join(f"  {k:<{w}}{v}".rstrip() + "\r\n" for k, v in opts.items()))
-        except Bad as e:
-            mark = " " * (len(self.cli.prompt) + width(head[:e.at])) + "^\r\n" if e.kind == "invalid" else ""
-            self.put(mark + str(e) + "\r\n")
-        self.draw()
-
-    def complete(self):
-        try:
-            last, opts = self.cli.options(self.buf[:self.pos])
-        except Bad:
-            return
-        words = [k for k in opts if last and k.startswith(last.lower())]
-        if len(words) == 1:
-            self.buf = self.buf[:self.pos - len(last)] + words[0] + " " + self.buf[self.pos:].lstrip()
-            self.pos += len(words[0]) - len(last) + 1
-            self.draw()
-
-    def read(self):
-        self.ctrl_z = False
-        if not sys.stdin.isatty():
-            line = sys.stdin.readline()
-            if line:
-                print(self.cli.prompt + line.rstrip("\n"))
-            return line.rstrip("\n") if line else None
-        old = termios.tcgetattr(0)
-        tty.setraw(0, termios.TCSADRAIN)
-        try:
-            return self.edit()
-        except EOFError:
-            return None
-        finally:
-            termios.tcsetattr(0, termios.TCSADRAIN, old)
-
-    def edit(self):
-        self.buf, self.pos = "", 0
-        at, draft = len(self.past), ""
-        self.draw()
-        while True:
-            k = self.key()
-            if k in "\r\n":
-                self.pos = len(self.buf)
-                self.draw()
-                self.put("\r\n")
-                if self.buf.strip() and (not self.past or self.past[-1] != self.buf):
-                    self.past.append(self.buf)
-                return self.buf
-            if k == "?" and not re.match(r"\s*desc\w*\s", self.buf):
-                self.help()
-                continue
-            if k == "\t":
-                self.complete()
-                continue
-            if k == "\x1a":                                      # Ctrl-Z
-                self.put("^Z\r\n")
-                self.ctrl_z = True
-                return self.buf
-            if k == "\x03":                                      # Ctrl-C
-                self.put("^C\r\n")
-                return ""
-            if k == "\x04":                                      # Ctrl-D
-                if not self.buf:
-                    self.put("\r\n")
-                    return None
-                k = "esc[3~"
-            if k in ("\x7f", "\x08"):
-                if self.pos:
-                    self.buf = self.buf[:self.pos - 1] + self.buf[self.pos:]
-                    self.pos -= 1
-            elif k == "esc[3~":
-                self.buf = self.buf[:self.pos] + self.buf[self.pos + 1:]
-            elif k in ("esc[D", "escOD", "\x02"):
-                self.pos = max(self.pos - 1, 0)
-            elif k in ("esc[C", "escOC", "\x06"):
-                self.pos = min(self.pos + 1, len(self.buf))
-            elif k in ("esc[H", "escOH", "esc[1~", "\x01"):
-                self.pos = 0
-            elif k in ("esc[F", "escOF", "esc[4~", "\x05"):
-                self.pos = len(self.buf)
-            elif k in ("esc[A", "escOA", "\x10", "esc[B", "escOB", "\x0e"):
-                step = -1 if k in ("esc[A", "escOA", "\x10") else 1
-                if not 0 <= at + step <= len(self.past):
-                    continue
-                if at == len(self.past):
-                    draft = self.buf
-                at += step
-                self.buf = draft if at == len(self.past) else self.past[at]
-                self.pos = len(self.buf)
-            elif k in ("\x15", "\x18"):                          # Ctrl-U
-                self.buf, self.pos = self.buf[self.pos:], 0
-            elif k == "\x0b":                                    # Ctrl-K
-                self.buf = self.buf[:self.pos]
-            elif k == "\x17":                                    # Ctrl-W
-                a = re.sub(r"\S+\s*$", "", self.buf[:self.pos])
-                self.buf, self.pos = a + self.buf[self.pos:], len(a)
-            elif k == "\x0c":                                    # Ctrl-L
-                self.put("\x1b[2J\x1b[H")
-            elif len(k) == 1 and k.isprintable():
-                self.buf = self.buf[:self.pos] + k + self.buf[self.pos:]
-                self.pos += 1
-            else:
-                continue
-            self.draw()
 
 
 def main(argv):

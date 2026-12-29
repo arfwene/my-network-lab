@@ -1,6 +1,18 @@
 ---
-# FRRouting — vtysh 는 Cisco IOS 명령을 거의 그대로 쓴다.
-#   show ip route / show ip ospf neighbor / show running-config
+# 라우팅은 FRRouting 이 하고, 설정과 조회는 Cisco IOS 형식의 명령창(router-cli)으로 한다.
+#   router-cli 는 뒤에서 vtysh 를 쓴다. 검사(assessment.yml)는 vtysh 를 바로 부른다.
+- name: 라우터 명령창 배포
+  ansible.builtin.copy:
+    src: router-cli
+    dest: /usr/local/bin/router-cli
+    mode: "0755"
+
+- name: 접속하면 명령창이 열리게 한다
+  ansible.builtin.copy:
+    src: router-login.sh
+    dest: /etc/profile.d/zz-router-cli.sh
+    mode: "0644"
+
 - name: FRR 데몬 활성화
   ansible.builtin.lineinfile:
     path: /etc/frr/daemons

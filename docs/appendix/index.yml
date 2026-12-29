@@ -29,7 +29,7 @@ appendix:
     print: true
 
   - id: vendor-cli
-    title: "벤더 CLI 매핑 — Cisco IOS ↔ FRR · Linux"
+    title: "벤더 CLI 매핑 — Cisco IOS ↔ 이 랩"
     summary: "개념은 같고 명령어만 바뀝니다. 실장비로 넘어갈 때 이 표만 있으면 됩니다."
     print: true
 

@@ -232,7 +232,7 @@ checks:
         echo END
       expect: END
       expect_none: ["="]
-      hint: "`ip addr` 로 어느 포트가 꺼졌는지 봅니다. [이 모듈 적용] 을 누르면 설계대로 켜집니다."
+      hint: "`show ip interface brief` 로 어느 포트가 꺼졌는지 봅니다. [이 모듈 적용] 을 누르면 설계대로 켜집니다."
 
     - id: r5-links
       see: "3.1"
@@ -279,7 +279,7 @@ checks:
         echo END
       expect: END
       expect_none: ["="]
-      hint: "`ip addr` 로 어느 포트가 꺼졌는지 봅니다. [이 모듈 적용] 을 누르면 설계대로 켜집니다."
+      hint: "`show ip interface brief` 로 어느 포트가 꺼졌는지 봅니다. [이 모듈 적용] 을 누르면 설계대로 켜집니다."
 
     - id: sw2-ports
       see: "5"

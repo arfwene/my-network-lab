@@ -76,32 +76,39 @@ parts:
 
 ## 5. 라우터 CLI 드나들기
 
-라우터(r1 ~ r5)에서는 `sudo vtysh` 로 라우터 CLI 에 들어갑니다. 명령 형식은 Cisco IOS 와 거의 같습니다.
+라우터(`r1` ~ `r5`)는 터미널을 열면 바로 라우터 CLI 입니다. 명령 형식은 Cisco IOS 와 같습니다. 스위치도 같은 방법으로 씁니다.
 
 ```labdiagram
 kind: path
-nodes: ["$", "r1#", "설정"]
+nodes: ["r1#", "설정", "포트"]
 cases:
   - title: "들어갈 때"
     hops:
-      - { from: "$", to: "r1#", label: "sudo vtysh" }
       - { from: "r1#", to: "설정", label: "conf t" }
-  - title: "나올 때"
+      - { from: "설정", to: "포트", label: "interface eth2" }
+  - title: "나올 때 — 한 단계씩"
     hops:
-      - { from: "설정", to: "r1#", label: "end" }
-      - { from: "r1#", to: "$", label: "exit" }
+      - { from: "포트", to: "설정", label: "exit" }
+      - { from: "설정", to: "r1#", label: "exit" }
 ```
 
 `conf t` 는 `configure terminal` 을 줄인 명령입니다.
-리눅스 명령은 `$` 에서, 라우터 명령은 `#` 에서 칩니다.
+
+| 키 | 하는 일 |
+|---|---|
+| `Ctrl` + `Z` | 어느 단계에서든 `r1#` 으로 돌아옵니다. `end` 와 같습니다 |
+| `Ctrl` + `C` | 치던 줄을 버립니다. 설정 모드였다면 `r1#` 으로 돌아옵니다 |
+| `Ctrl` + `Shift` + `6` | 돌고 있는 `ping` · `traceroute` 를 멈춥니다. 이 랩에서는 `Ctrl` + `C` 도 됩니다 |
+| `Ctrl` + `A` · `Ctrl` + `E` | 줄의 맨 앞 · 맨 뒤로 갑니다 |
+
 라우터 CLI 에서 `?` 를 누르면 그 자리에 쓸 수 있는 낱말이 나옵니다.
 
 ## 6. 자주 보는 오류
 
 | 화면에 나온 말 | 뜻 | 할 일 |
 |---|---|---|
-| `command not found` | 명령 이름이 틀렸거나 라우터 명령을 `$` 에서 쳤습니다 | 철자와 프롬프트를 봅니다 |
-| `Unknown command` | 리눅스 명령을 라우터 CLI 에서 쳤습니다 | `exit` 로 나와서 다시 칩니다 |
+| `command not found` | 명령 이름이 틀렸거나 라우터 명령을 PC 에서 쳤습니다 | 철자와 프롬프트를 봅니다 |
+| `% Unknown command` | 라우터에 없는 명령이거나, 설정 명령을 `r1#` 에서 쳤습니다 | 철자와 프롬프트를 봅니다 |
 | `Operation not permitted` | 관리자 권한이 필요합니다 | 앞에 `sudo` 를 붙입니다 |
 | `Cannot find device "eth9"` | 그런 인터페이스가 없습니다 | `ip addr` 로 이름을 확인합니다 |
 | 커서만 깜빡입니다 | 명령이 아직 실행 중입니다 | `Ctrl` + `C` 를 누릅니다 |

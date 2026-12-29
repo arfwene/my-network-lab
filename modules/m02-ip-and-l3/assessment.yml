@@ -190,7 +190,7 @@ quiz:
       answer: [0]
       explain: |
         트렁크는 링크의 양 끝을 모두 설정해야 합니다. 스위치 쪽은 trunk port, 라우터 쪽은 서브인터페이스입니다.
-        Cisco 라면 스위치의 `switchport mode trunk` 와 라우터의 `encapsulation dot1Q 10` 이 짝입니다 (3.5).
+        스위치의 `switchport mode trunk` 와 라우터의 `encapsulation dot1Q 10` 이 짝입니다 (3.5).
 
 checks:
   required: true
@@ -203,7 +203,7 @@ checks:
       run: "ip -br addr show | grep -E 'eth1[.](10|20)'"
       expect_all: ["{{ gw.vlan10 }}", "{{ gw.vlan20 }}"]
       hint: |
-        `r1` 의 서브인터페이스입니다. `ip -br addr show` 에 eth1.10 / eth1.20 이 보여야 합니다.
+        `r1` 의 서브인터페이스입니다. `show ip interface brief` 에 eth1.10 / eth1.20 이 보여야 합니다.
         없으면 3.5 를 다시 합니다.
 
     - id: r1-forwarding
@@ -261,7 +261,7 @@ checks:
         순서대로 봐 주세요.
           ① ip route show default   — 게이트웨이가 있는가
           ② ping {{ gw.vlan10 }}    — 게이트웨이까지는 가는가 (여기서 막히면 VLAN·마스크 문제)
-          ③ r1 에서 ip -br addr     — 반대편 게이트웨이 주소도 있는가
+          ③ r1 에서 show ip interface brief — 반대편 게이트웨이 주소도 있는가
           ④ pc2 의 기본 경로        — 돌아오는 경로가 있는가
 
     - id: mac-differs

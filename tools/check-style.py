@@ -150,34 +150,28 @@ def sudo_missing(mod_dir):
     return out
 
 
-# 라우터는 두 곳에서 명령을 친다 — 리눅스 셸과 `vtysh`. 같은 화면처럼 보이는데
-# 서로 통하지 않아서, 교재가 어느 쪽인지 말해 주지 않으면 교육생이 vtysh 명령을
-# 셸에 치고 "command not found" 를 만난다. 그래서 라우터에서 도는 블록은
-# 머리말에 `# r1 - vtysh` 또는 `# r1 - linux` 를 달기로 했다.
-#   라우터가 아닌 노드(pc1 · web · sw1 …)에는 vtysh 가 없으므로 붙이지 않는다 —
-#   구분할 것이 없는 자리에 표시를 달면 글자만 는다.
+# 라우터는 접속하면 바로 Cisco 형식의 명령창이다 (router-cli). 블록에 리눅스 명령이
+# 섞이면 교육생은 "% Unknown command" 를 만난다. 그래서 라우터 블록은 첫 줄에 이름을 적고
+# 나머지는 프롬프트까지 적는다 — 프롬프트가 있으면 명령창에서 치는 줄이다.
 ROUTERS = ("r1", "r2", "r3", "r4", "r5")
-ROUTER_PROMPT = re.compile(r"^(%s)(\([^)]*\))?[#>]\s*\S" % "|".join(ROUTERS))
-ROUTER_HDR = re.compile(r"^#\s*(%s)\b" % "|".join(ROUTERS))
-CTX_MARK = re.compile(r"^#\s*(%s) - (vtysh|linux)\b" % "|".join(ROUTERS))
+ROUTER_HDR = re.compile(r"^#\s*(%s)(?:\s+—\s.*)?$" % "|".join(ROUTERS))
+ROUTER_ANY = re.compile(r"^(?:#\s*)?(%s)\b\s*(?:-|—|$|#|\()" % "|".join(ROUTERS))
 
 
 def ctx_missing(mod_dir):
-    """라우터 블록인데 vtysh · linux 표시가 없는 것. [(파일, 줄)] 을 돌려준다."""
+    """이름표나 프롬프트가 빠진 라우터 블록. [(파일, 줄)] 을 돌려준다."""
     out = []
     for f in sorted(mod_dir.glob("*.md.j2")):
         for m in CODE_FENCE.finditer(f.read_text(encoding="utf-8")):
             b = m.group(0)
             lang = b.splitlines()[0][3:].strip()
             body = [l for l in b.splitlines()[1:-1] if l.strip()]
-            if not body:
+            # 프롬프트만 있는 블록은 「아무것도 안 나온다」 를 보여 주는 출력이다
+            if not body or not ROUTER_ANY.match(body[0]) or re.fullmatch(r"r\d#", body[0]):
                 continue
-            head = body[0]
-            if CTX_MARK.match(head):
-                continue
-            # vtysh 세션(프롬프트로 시작) 이거나, 라우터 이름을 단 bash 블록이거나
-            if ROUTER_PROMPT.match(head) or (lang == "bash" and ROUTER_HDR.match(head)):
-                out.append((f.name, head.strip()[:60]))
+            h = ROUTER_HDR.match(body[0])
+            if lang or not h or len(body) < 2 or not re.match(rf"{h[1]}(\([^)]*\))?#", body[1]):
+                out.append((f.name, body[0].strip()[:60]))
     return out
 
 
@@ -390,7 +384,7 @@ def main(only=None):
     for mod, fn, s in sudos:
         print(f"{R}✘{N} {mod}/{fn} root 명령에 sudo 가 없다 — {s}")
     for mod, fn, s in ctxs:
-        print(f"{R}✘{N} {mod}/{fn} 라우터 블록에 vtysh · linux 표시가 없다 — {s}")
+        print(f"{R}✘{N} {mod}/{fn} 라우터 블록에 이름표나 프롬프트가 없다 — {s}")
     for mod, qid, why in leaks:
         print(f"{R}✘{N} {mod} {qid}: {why} — 모양만 보고 정답을 고를 수 있다")
     for name, n in over:

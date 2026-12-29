@@ -360,7 +360,7 @@ cases:
 라우터의 정상 상태도 기록합니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip ospf neighbor
 r1# show ip route ospf
 ```
@@ -432,14 +432,14 @@ cases:
 
 `r4` 터미널을 둘 열고 한 줄씩 붙여 넣습니다. 패킷 다섯 개를 잡으면 저절로 끝납니다.
 
-```bash
-# r4 - linux — 창 1. 들어오는 쪽 (r2 방향)
-sudo tcpdump -i {{ port.r4.r2 }} -nn -c 5 'host {{ ip.pc1 }} and tcp port 80'
+```
+# r4 — 창 1. 들어오는 쪽 (r2 방향)
+r4# tcpdump -i {{ port.r4.r2 }} -nn -c 5 'host {{ ip.pc1 }} and tcp port 80'
 ```
 
-```bash
-# r4 - linux — 창 2. 나가는 쪽 (서버망 방향)
-sudo tcpdump -i {{ port.r4.sw2 }} -nn -c 5 'host {{ ip.pc1 }} and tcp port 80'
+```
+# r4 — 창 2. 나가는 쪽 (서버망 방향)
+r4# tcpdump -i {{ port.r4.sw2 }} -nn -c 5 'host {{ ip.pc1 }} and tcp port 80'
 ```
 
 pc1 에서 웹 페이지를 요청합니다.
@@ -483,7 +483,7 @@ marks: { r2: "합계 {{ p2p['r1-r2'].ospf_cost + p2p['r2-r4'].ospf_cost }}", r3:
 지금 값을 확인하고 메모장에 적어 둡니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show running-config
 ```
 
@@ -494,7 +494,7 @@ r1# show running-config
 `r2` 쪽 합계가 `r3` 쪽보다 커지게 합니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# configure terminal
 r1(config)# interface {{ port.r1.r2 }}
 r1(config-if)# ip ospf cost {{ p2p['r1-r3'].ospf_cost + p2p['r3-r4'].ospf_cost + 50 }}
@@ -514,7 +514,7 @@ traceroute -n -w1 -q1 {{ ip.web }}
 적어 둔 값을 다시 넣습니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# configure terminal
 r1(config)# interface {{ port.r1.r2 }}
 r1(config-if)# ip ospf cost {{ p2p['r1-r2'].ospf_cost }}
@@ -531,12 +531,12 @@ pc1 에서 `traceroute` 를 한 번 더 칩니다. 3.1 에서 기록한 것과 �
 `r1` 과 `r3` 에서 같은 명령을 치고 비교합니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip ospf interface {{ port.r1.r3 }}
 ```
 
 ```
-# r3 - vtysh
+# r3
 r3# show ip ospf interface {{ port.r3.r1 }}
 ```
 
@@ -562,12 +562,12 @@ r3# show ip ospf interface {{ port.r3.r1 }}
 2.4 에서 본 것처럼 MASTER 를 먼저 확인해야 어느 장비를 볼지 정해집니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show vrrp
 ```
 
 ```
-# r5 - vtysh
+# r5
 r5# show vrrp
 ```
 

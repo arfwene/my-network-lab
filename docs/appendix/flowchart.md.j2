@@ -55,7 +55,7 @@ rows:
 
 | 문제 | 이 랩 | Cisco IOS |
 |---|---|---|
-| ① 인터페이스가 꺼져 있다 | `sudo ip link set <if> up` | `no shutdown` |
+| ① 인터페이스가 꺼져 있다 | PC 는 `sudo ip link set <if> up`, 라우터는 `no shutdown` | `no shutdown` |
 | ③ 스위치 포트가 꺼져 있다 | 스위치에서 `no shutdown` | `no shutdown` |
 | ④ VLAN 이나 native VLAN 이 다르다 | `show interfaces trunk` 를 양쪽에서 비교합니다 | `show interfaces trunk` 를 양쪽에서 비교합니다 |
 

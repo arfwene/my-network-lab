@@ -328,7 +328,7 @@ rows:
 이 랩의 라우터 간 링크는 모두 `/30` 이라 둘만 씁니다 (「정적 라우팅」 2.2). 하지만 이더넷의 기본값은 broadcast 이므로 직접 바꿔 줍니다.
 
 ```
-# r1 - vtysh
+# r1
 r1(config-if)# ip ospf network point-to-point
 ```
 
@@ -372,10 +372,10 @@ passive 로 둘 곳은 `r1` 의 `eth1.10` `eth1.20`, `r4` 의 `eth3`, 네 대의
 인터페이스에 적습니다.
 
 ```
-# r1 - vtysh
+# r1
 r1(config)# interface eth1.10
-r1(config-if)# ip ospf area {{ routing.ospf.area }}
-r1(config-if)# ip ospf passive
+r1(config-subif)# ip ospf area {{ routing.ospf.area }}
+r1(config-subif)# ip ospf passive
 ```
 
 Cisco IOS 는 `router ospf 1` 아래에 `passive-interface GigabitEthernet0/1` 처럼 적습니다. 하는 일은 같습니다.
@@ -515,21 +515,7 @@ marks:
 
 터미널을 다섯 개 열어 주세요: `r1` `r2` `r3` `r4` `pc1`. `pc1` 은 4장에서 씁니다.
 
-이 랩의 라우터는 **FRRouting**(FRR)을 씁니다. 설정은 `vtysh` 안에서 하고, Cisco IOS 명령과 거의 같습니다.
-
-```bash
-# r1 - linux
-sudo vtysh
-```
-
-```
-Hello, this is FRRouting (version 8.4).
-Copyright 1996-2005 Kunihiro Ishiguro, et al.
-
-r1#
-```
-
-프롬프트가 `r1#` 으로 바뀌면 라우터 설정 화면에 들어온 상태입니다.
+설정은 라우터 터미널을 열면 나오는 명령창에서 합니다.
 
 | 하려는 것 | 명령 | 프롬프트 |
 |---|---|---|
@@ -538,14 +524,13 @@ r1#
 | 인터페이스 설정 | `interface eth2` | `r1(config-if)#` |
 | OSPF 설정 | `router ospf` | `r1(config-router)#` |
 | 한 단계 나가기 | `exit` | 한 단계 위로 |
-| 맨 위로 나가기 | `end` | `r1#` |
+| 맨 위로 나가기 | `end` 또는 `Ctrl` + `Z` | `r1#` |
 | 설정 파일에 저장 | `write memory` (줄여서 `wr`) | `r1#` |
-| 셸로 나가기 | `exit` 또는 `Ctrl-D` | 셸 |
 
 뒤에 무엇을 쓸 수 있는지 모를 때는 `?` 를 칩니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# configure terminal
 r1(config)# interface eth2
 r1(config-if)# ip ospf ?
@@ -561,7 +546,7 @@ r1(config-if)# ip ospf ?
 ```
 
 실제로는 열대여섯 줄이 나옵니다. 이 모듈에서 쓰는 것만 골랐습니다.
-다 봤으면 `Ctrl` + `C` 로 치던 글자를 지우고 `end` 로 `r1#` 까지 돌아옵니다.
+다 봤으면 `Ctrl` + `C` 를 누릅니다. 치던 글자를 버리고 `r1#` 으로 돌아옵니다.
 
 설정은 치는 즉시 running-config 에 적용되고, `write memory` 를 해야 startup-config 에 저장됩니다.
 **이 모듈에서는 `write memory` 를 하지 마세요.**
@@ -571,7 +556,7 @@ r1(config-if)# ip ospf ?
 ### 3.1 시작 상태 확인하기
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip route
 ```
 
@@ -593,7 +578,7 @@ C>* {{ p2p['r1-r3'].cidr }} is directly connected, eth3
 | `>*` | 실제로 쓰는 경로 |
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip ospf neighbor
 ```
 
@@ -615,7 +600,7 @@ rows:
 `r3` 도 봅니다.
 
 ```
-# r3 - vtysh
+# r3
 r3# show ip route
 ```
 
@@ -638,7 +623,7 @@ C>* {{ p2p['r3-r4'].cidr }} is directly connected, eth2
 | `lo0` | 장비 안 | area {{ routing.ospf.area }} · passive |
 
 ```
-# r1 - vtysh
+# r1
 r1# configure terminal
 r1(config)# router ospf
 r1(config-router)# ospf router-id {{ loopback.r1 }}
@@ -654,13 +639,13 @@ r1(config-if)# ip ospf network point-to-point
 r1(config-if)# ip ospf cost {{ p2p['r1-r3'].ospf_cost }}
 r1(config-if)# exit
 r1(config)# interface eth1.10
-r1(config-if)# ip ospf area {{ routing.ospf.area }}
-r1(config-if)# ip ospf passive
-r1(config-if)# exit
+r1(config-subif)# ip ospf area {{ routing.ospf.area }}
+r1(config-subif)# ip ospf passive
+r1(config-subif)# exit
 r1(config)# interface eth1.20
-r1(config-if)# ip ospf area {{ routing.ospf.area }}
-r1(config-if)# ip ospf passive
-r1(config-if)# exit
+r1(config-subif)# ip ospf area {{ routing.ospf.area }}
+r1(config-subif)# ip ospf passive
+r1(config-subif)# exit
 r1(config)# interface lo0
 r1(config-if)# ip ospf area {{ routing.ospf.area }}
 r1(config-if)# ip ospf passive
@@ -673,7 +658,7 @@ area 는 `router ospf` 아래에 `network` 로 적을 수도 있습니다. 이 �
 **확인**
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip ospf interface eth2
 ```
 
@@ -688,7 +673,7 @@ eth2 is up
 `Area` · `Cost` · `Router ID` 가 방금 넣은 값과 같은지 봅니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip ospf neighbor
 ```
 
@@ -716,7 +701,7 @@ notes:
 `r2` 는 포트가 둘입니다. passive 로 둘 것은 `lo0` 하나입니다.
 
 ```
-# r2 - vtysh
+# r2
 r2# configure terminal
 r2(config)# router ospf
 r2(config-router)# ospf router-id {{ loopback.r2 }}
@@ -740,7 +725,7 @@ r2(config-if)# end
 **확인** — 몇 초 기다린 뒤 `r1` 에서 봅니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip ospf neighbor
 ```
 
@@ -777,7 +762,7 @@ marks:
 이제 배운 경로를 봅니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip route ospf
 ```
 
@@ -804,7 +789,7 @@ O   {{ p2p['r1-r2'].cidr }} [110/10] is directly connected, eth2, weight 1, 00:0
 포트 구성은 `r2` 와 같고 cost 만 `{{ p2p['r1-r3'].ospf_cost }}` 으로 큽니다.
 
 ```
-# r3 - vtysh
+# r3
 r3# configure terminal
 r3(config)# router ospf
 r3(config-router)# ospf router-id {{ loopback.r3 }}
@@ -828,7 +813,7 @@ r3(config-if)# end
 **확인**
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip ospf neighbor
 ```
 
@@ -856,7 +841,7 @@ marks:
 `r4` 는 포트가 셋입니다. 서버망 쪽 `eth3` 에는 라우터가 없으므로 passive 로 둡니다.
 
 ```
-# r4 - vtysh
+# r4
 r4# configure terminal
 r4(config)# router ospf
 r4(config-router)# ospf router-id {{ loopback.r4 }}
@@ -884,7 +869,7 @@ r4(config-if)# end
 **확인** — 네 대 모두 neighbor 가 둘이어야 합니다.
 
 ```
-# r4 - vtysh
+# r4
 r4# show ip ospf neighbor
 ```
 
@@ -914,7 +899,7 @@ notes:
 `r1` 이 배운 경로를 봅니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip route ospf
 ```
 
@@ -944,7 +929,7 @@ OSPF 가 계산한 값은 `show ip ospf route` 로도 볼 수 있습니다.
 ### 3.6 네 대의 설정 확인하기
 
 ```
-# r1 - vtysh
+# r1
 r1# show running-config
 ```
 
@@ -965,7 +950,7 @@ r1# show running-config
 지우기 전에 서버로 가는 경로를 봅니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip route {{ ip.web }}
 ```
 
@@ -988,14 +973,14 @@ Routing entry for {{ cidr.vlan40 }}
 `r1` · `r2` · `r4` 에서 넣을 때 쓴 줄 앞에 `no` 를 붙여 지웁니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# configure terminal
 r1(config)# no ip route {{ zone['site-b'] }} {{ p2p['r1-r2'].addresses.r2 }}
 r1(config)# end
 ```
 
 ```
-# r2 - vtysh
+# r2
 r2# configure terminal
 r2(config)# no ip route {{ zone['site-a'] }} {{ p2p['r1-r2'].addresses.r1 }}
 r2(config)# no ip route {{ zone['site-b'] }} {{ p2p['r2-r4'].addresses.r4 }}
@@ -1003,7 +988,7 @@ r2(config)# end
 ```
 
 ```
-# r4 - vtysh
+# r4
 r4# configure terminal
 r4(config)# no ip route {{ zone['site-a'] }} {{ p2p['r2-r4'].addresses.r2 }}
 r4(config)# end
@@ -1012,7 +997,7 @@ r4(config)# end
 **확인** — 세 대 모두 아무것도 나오지 않아야 합니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip route static
 ```
 
@@ -1074,7 +1059,7 @@ flows:
 정상일 때의 모습을 봐 두면 문제가 생겼을 때 비교할 수 있습니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip ospf neighbor
 r1# show ip ospf interface eth2
 r1# show ip ospf database
@@ -1096,7 +1081,7 @@ rows:
 ```
 
 ```
-# r1 - vtysh
+# r1
 r1# configure terminal
 r1(config)# interface eth2
 r1(config-if)# ip ospf cost 200
@@ -1106,7 +1091,7 @@ r1(config-if)# end
 10초쯤 뒤에 봅니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip route ospf
 ```
 
@@ -1157,7 +1142,7 @@ notes: ["①~⑥ pc1 에서 web 으로 갈 때는 r3 를 지납니다", "⑦~⑫
 확인했으면 설계값 {{ p2p['r1-r2'].ospf_cost }} 으로 맞춥니다. [검증] 이 이 값을 봅니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# configure terminal
 r1(config)# interface eth2
 r1(config-if)# ip ospf cost {{ p2p['r1-r2'].ospf_cost }}
@@ -1174,7 +1159,7 @@ r1# show ip ospf interface eth2
 설정을 바꾸지 않고 두 포트를 비교해 봅니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip ospf interface eth2
 r1# show ip ospf interface eth1.10
 ```
@@ -1213,12 +1198,12 @@ rows:
 같은 링크의 양쪽을 봅니다. `r1` 과 `r2` 사이라면 이렇게 칩니다. 아무것도 안 나오는 쪽은 OSPF 를 안 켠 것입니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip ospf interface eth2
 ```
 
 ```
-# r2 - vtysh
+# r2
 r2# show ip ospf interface eth1
 ```
 
@@ -1237,7 +1222,7 @@ r2# show ip ospf interface eth1
 OSPF 는 area 에 넣은 포트의 대역만 알립니다. 그 대역이 붙은 라우터에서 포트 목록을 봅니다. 서버망이라면 `r4` 입니다.
 
 ```
-# r4 - vtysh
+# r4
 r4# show ip ospf interface
 ```
 
@@ -1246,7 +1231,7 @@ r4# show ip ospf interface
 ### 6.3 다른 경로로 갈 때
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip ospf interface eth2
 r1# show ip ospf interface eth3
 ```
@@ -1258,14 +1243,14 @@ r1# show ip ospf interface eth3
 두 라우터의 router-id 가 같으면 서로의 LSA 를 구분하지 못합니다. 네 대에서 첫 줄의 `Router ID` 를 봅니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip ospf
 ```
 
 겹치면 1.3 의 표대로 `ospf router-id` 를 고친 뒤 OSPF 를 다시 시작합니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# clear ip ospf process
 ```
 
@@ -1306,7 +1291,7 @@ r1# clear ip ospf process
 - 백업 경로는 평소에 쓰이지 않아 끊겨도 모르기 쉽습니다. 백업 쪽 neighbor 도 함께 확인합니다.
 - 실장비 명령 대응:
 
-  | 이 랩 (FRR) | Cisco IOS |
+  | 이 랩 | Cisco IOS |
   |---|---|
   | `show ip ospf neighbor` | `show ip ospf neighbor` |
   | `show ip ospf interface eth2` | `show ip ospf interface GigabitEthernet0/1` |

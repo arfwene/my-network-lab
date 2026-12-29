@@ -427,14 +427,14 @@ notes:
 sudo tcpdump -i eth1 -e -nn icmp
 ```
 
-```bash
-# r1 - linux — 창 B (trunk)
-sudo tcpdump -i eth1 -e -nn 'vlan and icmp'
+```
+# r1 — 창 B (trunk)
+r1# tcpdump -i eth1 -e -nn 'vlan and icmp'
 ```
 
-```bash
-# r1 - linux — 창 C (r2 로 나가는 포트, 태그 없음)
-sudo tcpdump -i eth2 -e -nn icmp
+```
+# r1 — 창 C (r2 로 나가는 포트, 태그 없음)
+r1# tcpdump -i eth2 -e -nn icmp
 ```
 
 ```bash
@@ -541,23 +541,23 @@ sudo tcpdump -i eth1 -nn -c 4 icmp
 
 #### ③ 가운데 — `r2` 에서 나가는 포트
 
-```bash
-# r2 - linux — r4 쪽 포트
-sudo tcpdump -i {{ port.r2.r4 }} -nn -c 4 icmp
+```
+# r2 — r4 쪽 포트
+r2# tcpdump -i {{ port.r2.r4 }} -nn -c 4 icmp
 ```
 
 보이면 `pc1` 에서 `r2` 까지는 정상입니다. 안 보였다면 앞쪽인 `r1` 을 봅니다.
 
 #### ④ 남은 절반 — `r4` 의 양쪽 포트
 
-```bash
-# r4 - linux — r2 쪽 포트 (들어오는 곳)
-sudo tcpdump -i {{ port.r4.r2 }} -nn -c 4 icmp
+```
+# r4 — r2 쪽 포트 (들어오는 곳)
+r4# tcpdump -i {{ port.r4.r2 }} -nn -c 4 icmp
 ```
 
-```bash
-# r4 - linux — 서버망 쪽 포트 (나가는 곳)
-sudo tcpdump -i {{ port.r4.sw2 }} -nn -c 4 icmp
+```
+# r4 — 서버망 쪽 포트 (나가는 곳)
+r4# tcpdump -i {{ port.r4.sw2 }} -nn -c 4 icmp
 ```
 
 들어오는 포트에만 보였다면 `r4` 가 버린 것입니다. 양쪽에 다 보였는데 `web` 에 없다면 `r4` 와 `web` 사이를 봅니다.

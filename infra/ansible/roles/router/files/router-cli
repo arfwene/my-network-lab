@@ -1,0 +1,616 @@
+#!/usr/bin/python3
+"""Cisco IOS 형식의 라우터 명령창.
+
+라우팅(정적 경로 · OSPF · VRRP)은 FRR 이 한다. 이 프로그램은 뒤에 vtysh 를 하나 띄워 두고
+친 줄을 넘긴다. FRR 에 없는 것은 여기서 처리한다.
+
+  encapsulation dot1Q      VLAN 서브인터페이스를 만든다
+  ip address <주소> <마스크>  포트의 주소를 바꾼다 (주소의 주인은 커널이다)
+  vrrp <번호> ip <주소>      가상 MAC 을 가진 인터페이스를 함께 만든다
+  show ip interface brief · show ip arp · ping · traceroute · tcpdump
+
+  router-cli                      명령창을 연다 (접속하면 자동으로 열린다)
+  router-cli -c 'show ip route'   한 줄만 실행한다
+"""
+import fcntl
+import ipaddress
+import json
+import os
+import pty
+import re
+import select
+import signal
+import struct
+import subprocess
+import sys
+import termios
+import time
+
+sys.path.insert(0, os.environ.get("LAB_CLI_LIB", "/usr/local/lib/lab-cli"))
+from labcli import CliError, Editor, child, shell  # noqa: E402
+
+VTYSH = os.environ.get("LAB_VTYSH", "/usr/bin/vtysh")
+INVALID = "% Invalid input detected."
+
+
+class Lost(CliError):
+    """뒤의 vtysh 와 말이 끊겼다. 새로 띄워야 한다."""
+
+
+def sh(*a, check=True):
+    r = subprocess.run(a, capture_output=True, text=True)
+    if check and r.returncode:
+        raise CliError("% " + (r.stderr.strip() or f"{a[0]} 실패"))
+    return r.stdout
+
+
+# ------------------------------------------------------------------ 커널의 포트
+def links():
+    """이 라우터의 포트. 관리망과 VRRP 의 가상 인터페이스는 뺀다."""
+    out = {}
+    for d in json.loads(sh("ip", "-j", "-d", "addr", "show") or "[]"):
+        n = d.get("ifname", "")
+        if re.fullmatch(r"eth\d+(\.\d+)?|lo0", n) and (d.get("linkinfo") or {}).get("info_kind") != "macvlan":
+            out[n] = d
+    return dict(sorted(out.items(), key=lambda kv: (kv[0] == "lo0", [int(x) for x in re.findall(r"\d+", kv[0])])))
+
+
+def vid(d):
+    i = d.get("linkinfo") or {}
+    return i["info_data"]["id"] if i.get("info_kind") == "vlan" else None
+
+
+def v4(d):
+    return [ipaddress.ip_interface(f"{a['local']}/{a['prefixlen']}") for a in d["addr_info"] if a["family"] == "inet"]
+
+
+def v6(d):
+    return [f"{a['local']}/{a['prefixlen']}" for a in d["addr_info"]
+            if a["family"] == "inet6" and a.get("scope") == "global"]
+
+
+def if_name(text):
+    """eth1 · eth1.10 · lo0. Cisco 식 이름(Gi0/1.10)으로 적어도 같은 번호로 읽는다."""
+    m = re.fullmatch(r"(?:e|eth|ethernet|fa|fastethernet|gi|gigabitethernet)(?:\d+/)*(\d+)(?:\.(\d+))?", text.lower())
+    if m:
+        return f"eth{int(m[1])}" + (f".{int(m[2])}" if m[2] else "")
+    return "lo0" if re.fullmatch(r"lo(opback)?0", text.lower()) else None
+
+
+def dotted(mac):
+    h = mac.replace(":", "")
+    return f"{h[:4]}.{h[4:8]}.{h[8:]}"
+
+
+def address(words):
+    """`A.B.C.D 255.255.255.0` 이나 `A.B.C.D/24`."""
+    try:
+        if len(words) == 2 and "/" not in words[0] and re.fullmatch(r"\d+(\.\d+){3}", words[1]):
+            a = ipaddress.IPv4Interface("/".join(words))
+            if str(a.netmask) != words[1]:                        # 0.0.0.255 는 wildcard 로 읽힌다
+                raise ValueError
+        elif len(words) == 1 and "/" in words[0]:
+            a = ipaddress.IPv4Interface(words[0])
+        elif len(words) == 1 and ipaddress.IPv4Address(words[0]):
+            raise CliError("% Incomplete command.")
+        else:
+            raise ValueError
+    except ValueError:
+        raise CliError(INVALID)
+    n = a.network
+    if n.prefixlen < 31 and a.ip in (n.network_address, n.broadcast_address):
+        raise CliError(f"% Bad mask /{n.prefixlen} for address {a.ip}")
+    return a
+
+
+# ------------------------------------------------------------------ 뒤에서 도는 vtysh
+class Vtysh:
+    def __init__(self):
+        pid, self.fd = pty.fork()
+        if not pid:
+            os.environ.update(TERM="dumb", VTYSH_PAGER="cat", LC_ALL="C.UTF-8")
+            try:
+                os.execv(VTYSH, [VTYSH])
+            except OSError:
+                os._exit(127)
+        self.pid = pid
+        # 화면이 좁으면 긴 줄이 접혀서 읽기 어렵다.
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 200, 2000, 0, 0))
+        self.host = self.prompt = None
+        out = self.until(re.compile(r"(?:^|[\r\n])([\w.-]+)# $"))
+        self.host = re.search(r"([\w.-]+)# $", out)[1]
+        self.prompt = f"{self.host}# "
+
+    def until(self, end, limit=30):
+        buf, stop = b"", time.time() + limit
+        while time.time() < stop:
+            if select.select([self.fd], [], [], 0.2)[0]:
+                try:
+                    got = os.read(self.fd, 65536)
+                except OSError:
+                    got = b""
+                if not got:
+                    raise Lost("% 라우팅 프로그램(FRR)과 연결이 끊겨 다시 연결했습니다. 명령을 다시 쳐 주세요.")
+                buf += got
+                text = re.sub(r"\x1b\[[?\d;]*[A-Za-z]", "", buf.decode("utf-8", "replace"))
+                if end.search(text):
+                    return text
+        os.write(self.fd, b"\x03")
+        raise Lost("% 응답이 없어 멈췄습니다. 다시 쳐 주세요.")
+
+    def run(self, line):
+        os.write(self.fd, line.encode() + b"\r")
+        pat = re.compile(rf"\n\r?({re.escape(self.host)}(?:\([\w-]+\))?# )$")
+        try:
+            out = self.until(pat)
+        except KeyboardInterrupt:
+            os.write(self.fd, b"\x03")
+            self.until(pat, 5)
+            raise
+        m = pat.search(out)
+        self.prompt = m[1]
+        body = out[:m.start()].replace("\r", "")
+        return body.partition("\n")[2] + ("\n" if "\n" in body else "")
+
+    def help(self, head):
+        """vtysh 의 `?`. {낱말: 설명}. 틀린 자리면 빈 dict."""
+        os.write(self.fd, head.encode() + b"?")
+        out = self.until(re.compile(r"\n\r?" + re.escape(self.prompt + head) + r"$"), 5).replace("\r", "")
+        os.write(self.fd, b"\x15!\r")                            # 남은 글자를 지우고 빈 줄로 맞춘다
+        self.until(re.compile(rf"!\r*\n\r?{re.escape(self.prompt)}$"), 5)
+        return {m[1]: m[2].strip() for m in re.finditer(r"^ {2}(\S+)(?:[ \t]+(.*))?$", out, re.M)}
+
+    def close(self):
+        try:
+            os.kill(self.pid, signal.SIGHUP)
+            os.close(self.fd)
+            os.waitpid(self.pid, 0)
+        except OSError:
+            pass
+
+
+# ------------------------------------------------------------------ 명령
+# 여기서 처리하는 명령. 나머지는 모두 vtysh 로 넘긴다. <…> 뒤는 줄 끝까지 값으로 받는다.
+EXEC = {
+    "copy running-config startup-config": "save", "write": "save", "write memory": "save",
+    "disable": "disable", "enable": "enable", "exit": "leave", "logout": "leave", "quit": "leave",
+    "lab-whereami": "whereami", "linux": "linux",
+    "ping <A.B.C.D>": "ping", "traceroute <A.B.C.D>": "trace", "tcpdump <LINE>": "tcpdump",
+    "show arp": "arp", "show ip arp": "arp", "show ip interface brief": "brief",
+    "show running-config": "running", "show running-config interface <IF>": "running",
+    "show interfaces": "interfaces", "show interfaces <IF>": "interfaces",
+}
+CONFIG = {"interface <IF>": "interface", "no interface <IF>": "no_interface"}
+IFACE = {
+    "encapsulation dot1Q <1-4094>": "encap", "no encapsulation dot1Q": "no_encap",
+    "ip address <A.B.C.D>": "ip", "no ip address": "no_ip", "no ip address <A.B.C.D>": "no_ip",
+    "shutdown": "shut", "no shutdown": "no_shut",
+}
+HELP = {
+    "encapsulation": "서브인터페이스가 받을 VLAN 태그를 정합니다", "dot1Q": "802.1Q 태그", "<1-4094>": "VLAN 번호",
+    "configure": "설정 모드로 들어갑니다", "clear": "상태를 지우고 다시 시작합니다", "terminal": "터미널",
+    "end": "설정 모드를 끝냅니다", "router": "라우팅 프로토콜을 설정합니다", "vrrp": "게이트웨이 이중화",
+    "copy": "설정을 저장합니다", "write": "설정을 저장합니다", "memory": "startup-config 에 저장합니다",
+    "running-config": "지금 설정", "startup-config": "저장된 설정", "disable": "user 모드로 돌아갑니다",
+    "enable": "privileged 모드로 들어갑니다", "exit": "접속을 끝냅니다", "logout": "접속을 끝냅니다",
+    "quit": "접속을 끝냅니다", "lab-whereami": "포트마다 어디에 연결되어 있는지 봅니다", "linux": "리눅스 셸로 나갑니다",
+    "ping": "상대가 응답하는지 봅니다", "traceroute": "지나가는 라우터를 봅니다",
+    "tcpdump": "포트를 지나는 패킷을 봅니다", "arp": "ARP 테이블", "brief": "한 줄씩 줄여서 봅니다",
+    "interface": "포트", "interfaces": "포트의 상태", "<IF>": "포트 이름. 예: eth1, eth1.10", "address": "IP 주소를 정합니다",
+    "<A.B.C.D>": "IP 주소", "<LINE>": "tcpdump 의 옵션. 예: -i eth1 -n icmp", "show": "상태와 설정을 봅니다",
+    "shutdown": "포트를 끕니다. no 를 붙이면 켭니다", "ip": "IP 설정과 상태", "no": "설정을 지웁니다",
+}
+# `?` 에서 가리는 FRR 전용 낱말. 치면 동작은 한다.
+HIDE = set("""add agentx allow-external-route-update babel bfd debug dump eigrp evpn find fpm graceful-restart isis
+key l2vpn link-detect link-params list mpls mtrace multicast openfabric output pbr pbr-map pbr-policy pseudowire rpki
+segment-routing tunnel vni watchfrr zebra""".split())
+USER_OK = ("show", "ping", "traceroute", "enable", "exit", "logout", "quit", "lab-whereami", "linux")
+# 줄임말이 다른 명령과 겹치지 않게 하는 가장 짧은 길이
+SHORTEST = {"encapsulation": 3, "enable": 2, "tcpdump": 7, "linux": 5, "lab-whereami": 5, "disable": 4, "logout": 4,
+            "ping": 2, "traceroute": 2, "write": 2, "exit": 2, "quit": 1, "copy": 2, "address": 2, "arp": 2,
+            "interfaces": 10, "interface": 3, "running-config": 2, "startup-config": 2, "brief": 2, "no": 2, "show": 2,
+            "shutdown": 3}
+
+
+def fits(typed, word):
+    return word.lower().startswith(typed.lower()) and len(typed) >= SHORTEST.get(word, 1)
+
+
+def match(table, line):
+    toks = line.split()
+    for pat, name in table.items():
+        ws = pat.split()
+        fixed = [w for w in ws if w[0] != "<"]
+        if (len(toks) > len(fixed) if len(fixed) < len(ws) else len(toks) == len(fixed)) \
+                and all(map(fits, toks, fixed)):
+            return name, toks[len(fixed):]
+    return None, []
+
+
+class Cli:
+    def __init__(self):
+        self.vt = Vtysh()
+        self.user = self.over = False
+        self.iface = self.ed = None         # 지금 설정하는 포트 · 입력기
+        self.kept = {}                      # 끈 포트의 주소
+
+    @property
+    def mode(self):
+        m = re.search(r"\(([\w-]+)\)", self.vt.prompt)
+        return m[1] if m else ""
+
+    @property
+    def prompt(self):
+        if self.user:
+            return f"{self.vt.host}>"
+        if self.mode == "config-if" and "." in (self.iface or ""):
+            return f"{self.vt.host}(config-subif)#"
+        return self.vt.prompt.rstrip()
+
+    @staticmethod
+    def say(s=""):
+        print(s)
+
+    def tables(self):
+        if not self.mode:
+            return [EXEC]
+        return [IFACE, CONFIG] if self.mode == "config-if" else [CONFIG]
+
+    # -------------------------------------------------------------- 도움말
+    def options(self, head):
+        toks = head.split()
+        last = "" if not head or head[-1].isspace() else toks.pop()
+        rows, tables = {}, self.tables()
+        full = head
+        if self.mode and toks and toks[0] == "do":
+            toks, tables = toks[1:], [EXEC]
+        for t in tables:
+            for pat in t:
+                ws = pat.split()
+                if len(ws) >= len(toks) and all(w[0] != "<" and fits(x, w) for x, w in zip(toks, ws)):
+                    w = ws[len(toks)] if len(ws) > len(toks) else "<cr>"
+                    if w[0] == "<" and not last or w.lower().startswith(last.lower()):
+                        rows[w.strip("<>") if w != "<cr>" else w] = HELP.get(w, "")
+        try:
+            theirs = self.vt.help(full)
+        except Lost:
+            self.vt.close()
+            self.vt, self.iface, theirs = Vtysh(), None, {}
+        if self.user and not toks:
+            theirs = {k: v for k, v in theirs.items() if k in USER_OK}
+            rows = {k: v for k, v in rows.items() if k in USER_OK}
+        if len(toks) == 0:
+            here = {**HELP, "exit": "한 단계 나갑니다", "quit": "한 단계 나갑니다"} if self.mode else HELP
+            theirs = {k: here.get(k, v) for k, v in theirs.items() if k not in HIDE}
+        rows = {**theirs, **rows}
+        rows.pop("cr", None)
+        cr = rows.pop("<cr>", None)
+        rows = dict(sorted(rows.items(), key=lambda kv: (not kv[0][:1].isalpha() or kv[0].isupper(), kv[0].lower())))
+        if cr is not None and not last:
+            rows["<cr>"] = ""
+        return last, rows
+
+    # -------------------------------------------------------------- 실행
+    def run(self, line):
+        line = re.sub(r"^sudo\s+", "", line.strip())
+        if not line or line[0] == "!":
+            return
+        exec_, tables = not self.mode, self.tables()
+        if self.mode and re.match(r"do\s", line):
+            line, exec_, tables = line[3:].strip(), True, [EXEC]
+        if exec_ and self.user and not any(fits(line.split()[0], w) for w in USER_OK):
+            raise CliError(f"{INVALID} 먼저 enable 을 칩니다.")
+        for t in tables:
+            name, args = match(t, line)
+            if name:
+                return getattr(self, "do_" + name)(args, line)
+        v = re.fullmatch(r"(no\s+)?vrrp\s+(\d+)(?:\s+(?:ip|version)\s+(\S+))?", line) if self.mode == "config-if" else None
+        if v and (v[1] or " ip " in f" {line} "):
+            return self.vrrp(line, bool(v[1]), int(v[2]), v[3])
+        self.pass_on(line if not (exec_ and self.mode) else "do " + line)
+
+    def pass_on(self, line):
+        before = self.mode
+        out = self.vt.run(line)
+        if out.strip():
+            sys.stdout.write(out if out.endswith("\n") else out + "\n")
+        if self.mode != "config-if" and before == "config-if":
+            self.iface = None
+
+    def quiet(self, line):
+        """vtysh 에 넘기고, 거절당했을 때만 알린다."""
+        out = self.vt.run(line).strip()
+        if out.startswith("%"):
+            raise CliError(out)
+
+    def do_enable(self, a, line):
+        self.user = False
+
+    def do_disable(self, a, line):
+        self.user = True
+
+    def do_leave(self, a, line):
+        self.over = True
+
+    def do_save(self, a, line):
+        self.quiet("write memory")
+        self.say("Building configuration...\n[OK]\n(라우팅 설정만 저장합니다. 포트의 주소와 서브인터페이스는 재부팅하면 사라집니다)")
+
+    def do_whereami(self, a, line):
+        self.child(["lab-whereami"])
+
+    def do_linux(self, a, line):
+        shell("라우터")
+
+    def child(self, argv):
+        child(argv, self.ed)
+
+    def do_ping(self, a, line):
+        m = re.fullmatch(r"(?:ipv6 |ip )?([\w.:]+)(?: rep\w* (\d{1,4}))?(?: sou\w* (\S+))?", " ".join(a))
+        if not m:
+            raise CliError(INVALID)
+        src = ["-I", if_name(m[3]) or m[3]] if m[3] else []
+        self.say("Type escape sequence to abort. (Ctrl+Shift+6 또는 Ctrl+C)")
+        self.child(["ping", "-c", m[2] or "5", "-W", "2", *src, m[1]])
+
+    def do_trace(self, a, line):
+        if len(a) != 1 or not re.fullmatch(r"[\w.:]+", a[0]):
+            raise CliError(INVALID)
+        self.say("Type escape sequence to abort. (Ctrl+Shift+6 또는 Ctrl+C)")
+        self.child(["traceroute", "-n", a[0]])
+
+    def do_tcpdump(self, a, line):
+        import shlex
+        try:
+            self.child(["tcpdump", *shlex.split(line)[1:]])
+        except ValueError:
+            raise CliError("% 따옴표가 닫히지 않았습니다.")
+
+    # -------------------------------------------------------------- 조회
+    def do_interfaces(self, a, line):
+        if len(a) > 1 or a and not if_name(a[0]):
+            raise CliError(INVALID)
+        self.pass_on("show interface" + (" " + if_name(a[0]) if a else ""))
+
+    def do_arp(self, a, line):
+        self.say("Protocol  Address          Age (min)  Hardware Addr   Type   Interface")
+        lk = links()
+        for n, d in lk.items():
+            for x in v4(d) if n != "lo0" else []:
+                self.say(f"Internet  {str(x.ip):<16}         -  {dotted(d['address'])}  ARPA   {n}")
+        for r in json.loads(sh("ip", "-j", "-4", "neigh", "show") or "[]"):
+            if r["dev"] in lk and "lladdr" in r:
+                self.say(f"Internet  {r['dst']:<16}         0  {dotted(r['lladdr'])}  ARPA   {r['dev']}")
+
+    def do_brief(self, a, line):
+        self.say("Interface              IP-Address      OK? Method Status                Protocol")
+        for n, d in links().items():
+            ad = v4(d)
+            off, up = "UP" not in d["flags"], "LOWER_UP" in d["flags"]
+            self.say(f"{n:<22} {str(ad[0].ip) if ad else 'unassigned':<15} YES {'manual' if ad else 'unset':<6} "
+                     f"{'administratively down' if off else 'up' if up else 'down':<21} {'up' if up and not off else 'down'}")
+
+    def do_running(self, a, line):
+        one = if_name(a[0]) if a else None
+        if a and (not one or len(a) > 1):
+            raise CliError(INVALID)
+        text = self.vt.run(("do " if self.mode else "") + "show running-config")
+        lines = [x for x in text.splitlines() if not re.match(r"(Building|Current) configuration", x)]
+        head, tail, have, cur = [], [], {}, None
+        for x in lines:
+            m = re.match(r"interface (\S+)$", x)
+            if m:
+                cur = have.setdefault(m[1], [])
+            elif cur is not None and x[:1] == " ":
+                cur.append(x)
+            elif cur is not None and x in ("exit", "!"):
+                cur = None if x == "!" else cur
+            else:
+                cur = None
+                (tail if have else head).append(x)
+        # 주소와 VLAN 은 커널에서 읽어 같은 자리에 적는다.
+        out = []
+        lk = links()
+        for n in [*lk, *(k for k in have if k not in lk and have[k])]:
+            d, rest = lk.get(n), have.get(n, [])
+            own = []
+            if d:
+                own += [f" encapsulation dot1Q {vid(d)}"] if vid(d) else []
+                own += [f" ip address {x.ip} {x.netmask}{' secondary' if i else ''}" for i, x in enumerate(v4(d))]
+                own += [y for y in (f" ipv6 address {x}" for x in v6(d)) if y not in rest]
+                if "UP" not in d["flags"] and " shutdown" not in rest:
+                    own.append(" shutdown")
+            out.append((n, [f"interface {n}", *(x for x in rest if x.startswith(" description")), *own,
+                            *(x for x in rest if not x.startswith((" description", " ip address"))), "!"]))
+        if one:
+            hit = [b for n, b in out if n == one]
+            if not hit:
+                raise CliError(INVALID)
+            self.say("Building configuration...\n\nCurrent configuration :\n!\n" + "\n".join(hit[0]) + "\nend\n")
+            return
+        while head and head[-1] in ("", "!"):
+            head.pop()
+        while tail and tail[0] in ("", "!"):
+            tail.pop(0)
+        body = [*head, "!", *(x for _, b in out for x in b), *tail]
+        self.say("Building configuration...\n\nCurrent configuration:\n" + "\n".join(body).strip("\n"))
+
+    # -------------------------------------------------------------- 포트 설정
+    def do_interface(self, a, line):
+        n = if_name(a[0]) if len(a) == 1 else None
+        lk = links()
+        if not n or (n if n == "lo0" else n.split(".")[0]) not in lk:
+            raise CliError(f"% 이 라우터에 없는 포트입니다: {' '.join(a)} (있는 포트: {', '.join(lk)})")
+        self.quiet(f"interface {n}")
+        self.iface = n
+
+    def do_no_interface(self, a, line):
+        n = if_name(a[0]) if len(a) == 1 else None
+        if not n or "." not in n:
+            raise CliError("% 서브인터페이스만 지울 수 있습니다. 예: no interface eth1.10")
+        if n not in links():
+            raise CliError(INVALID)
+        self.remove(n)
+        if self.iface == n:
+            self.vt.run("exit")
+            self.iface = None
+        self.vt.run(f"no interface {n}")
+
+    @staticmethod
+    def remove(n):
+        sh("ip", "link", "del", n)
+        time.sleep(0.3)                      # FRR 이 알아챌 때까지
+
+    def do_encap(self, a, line):
+        if len(a) != 1 or not a[0].isdigit() or not 1 <= int(a[0]) <= 4094:
+            raise CliError(INVALID)
+        n, v = self.iface, int(a[0])
+        if "." not in n:
+            raise CliError("% 서브인터페이스에서만 쓸 수 있습니다. 예: interface eth1.10")
+        lk, parent = links(), n.split(".")[0]
+        if n in lk and vid(lk[n]) == v:
+            return
+        for k, d in lk.items():
+            if k != n and k.startswith(parent + ".") and vid(d) == v:
+                raise CliError(f"% VLAN {v} 은(는) {k} 이(가) 이미 쓰고 있습니다.")
+        keep = v4(lk[n]) if n in lk else []
+        if n in lk:
+            self.remove(n)
+        sh("ip", "link", "add", "link", parent, "name", n, "type", "vlan", "id", str(v))
+        for x in keep:
+            sh("ip", "addr", "add", str(x), "dev", n)
+        sh("ip", "link", "set", n, "up")
+
+    def do_no_encap(self, a, line):
+        if self.iface in links() and "." in self.iface:
+            self.remove(self.iface)
+
+    def do_ip(self, a, line):
+        second = len(a) > 1 and len(a[-1]) >= 3 and "secondary".startswith(a[-1])
+        new, lk, n = address(a[:-1] if second else a), links(), self.iface
+        if n not in lk:
+            raise CliError("% 먼저 encapsulation dot1Q 로 VLAN 번호를 정해야 합니다.")
+        for k, d in lk.items():
+            for x in v4(d):
+                if k != n and x.network.overlaps(new.network):
+                    raise CliError(f"% {new.network.network_address} overlaps with {k}")
+        old = v4(lk[n])
+        if new in old:
+            return
+        if not second:
+            for x in old:
+                sh("ip", "addr", "del", str(x), "dev", n, check=False)
+        sh("ip", "addr", "add", str(new), "dev", n)
+
+    def do_shut(self, a, line):
+        # 포트가 꺼지면 리눅스(networkd)가 주소를 걷고, 켜지면 랩의 처음 값으로 되돌린다.
+        # 라우터는 설정한 주소를 그대로 지키므로 여기서 기억했다가 돌려놓는다.
+        lk = links()
+        if self.iface in lk and "UP" in lk[self.iface]["flags"]:
+            self.kept[self.iface] = {n: v4(d) for n, d in lk.items() if n.split(".")[0] == self.iface or n == self.iface}
+        self.quiet("shutdown")
+
+    def do_no_shut(self, a, line):
+        self.quiet("no shutdown")
+        kept = self.kept.pop(self.iface, None)
+        if not kept:
+            return
+        for wait in (0.5, 1.5):
+            time.sleep(wait)
+            lk = links()
+            for n, want in kept.items():
+                now = v4(lk[n]) if n in lk else want
+                for x in now:
+                    if x not in want:
+                        sh("ip", "addr", "del", str(x), "dev", n, check=False)
+                for x in want:
+                    if x not in now:
+                        sh("ip", "addr", "add", str(x), "dev", n, check=False)
+
+    def do_no_ip(self, a, line):
+        d = links().get(self.iface)
+        old = v4(d) if d else []
+        if a:
+            x = address(a)
+            if x not in old:
+                raise CliError("% 이 포트에 없는 주소입니다.")
+            old = [x]
+        for x in old:
+            sh("ip", "addr", "del", str(x), "dev", self.iface)
+
+    def vrrp(self, line, no, group, ip):
+        """FRR 의 VRRP 는 가상 MAC 을 가진 macvlan 이 있어야 동작한다. Cisco 는 알아서 만든다."""
+        dev, d = f"{self.iface}-{group}", links().get(self.iface)
+        if no:
+            self.pass_on(line)
+            if not ip:
+                sh("ip", "link", "del", dev, check=False)
+            return
+        try:
+            vip = ipaddress.IPv4Address(ip)
+        except ValueError:
+            return self.pass_on(line)
+        home = next((x for x in v4(d) if vip in x.network), None) if d else None
+        if not home:
+            raise CliError("% 가상 IP 가 이 포트의 대역에 없습니다. 포트의 주소부터 정합니다.")
+        if home.ip == vip:
+            raise CliError(f"% {vip} 은(는) 이 포트의 주소입니다. 포트에 다른 주소를 먼저 줍니다.")
+        if not os.path.exists(f"/sys/class/net/{dev}"):
+            sh("ip", "link", "add", dev, "link", self.iface, "address", f"00:00:5e:00:01:{group:02x}",
+               "type", "macvlan", "mode", "bridge")
+        sh("ip", "addr", "replace", f"{vip}/{home.network.prefixlen}", "dev", dev)
+        sh("ip", "link", "set", dev, "up")
+        time.sleep(0.3)
+        self.pass_on(line)
+
+    # -------------------------------------------------------------- 화면
+    def execute(self, line):
+        try:
+            self.run(line)
+            return True
+        except CliError as e:
+            if isinstance(e, Lost):
+                self.vt.close()
+                self.vt, self.iface = Vtysh(), None
+            self.say(str(e))
+        return False
+
+    def loop(self):
+        ed = self.ed = Editor(self)
+        while not self.over:
+            line = ed.read()
+            if line is None:
+                break
+            try:
+                self.execute(line)
+                if ed.leave and self.mode:
+                    self.pass_on("end")
+            except KeyboardInterrupt:
+                print()
+            sys.stdout.flush()
+        return 0
+
+
+def main(argv):
+    if argv and (len(argv) % 2 or argv[::2] != ["-c"] * (len(argv) // 2)):
+        print(__doc__, file=sys.stderr)
+        return 2
+    if os.geteuid():
+        print("% 관리자 권한이 필요합니다: sudo router-cli", file=sys.stderr)
+        return 1
+    try:
+        cli = Cli()
+    except (CliError, TypeError):
+        print("% 라우터가 아직 준비되지 않았습니다. 웹 콘솔에서 [이 모듈 적용] 을 누르세요.")
+        return 1
+    try:
+        return (0 if all([cli.execute(x) for x in argv[1::2]]) else 1) if argv else cli.loop()
+    finally:
+        cli.vt.close()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except BrokenPipeError:
+        os._exit(0)

@@ -203,7 +203,7 @@ checks:
       run: "vtysh -c 'show ip route static'"
       expect_all: ["{{ zone['site-b'] }}", "{{ p2p['r1-r2'].addresses.r2 }}"]
       hint: |
-        r1 에서 sudo vtysh 로 들어가 확인하고 설정합니다.
+        r1 의 명령창에서 확인하고 설정합니다.
           r1# show ip route static
           r1# configure terminal
           r1(config)# ip route {{ zone['site-b'] }} {{ p2p['r1-r2'].addresses.r2 }}

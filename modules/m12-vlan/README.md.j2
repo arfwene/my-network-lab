@@ -577,9 +577,9 @@ Port        Vlans allowed and active in management domain
 
 트렁크의 반대쪽인 `r1` 에서 캡처합니다. `-e` 는 MAC 주소와 태그까지 보여 달라는 옵션입니다.
 
-```bash
-# r1 - linux
-sudo tcpdump -i {{ r }} -e -nn arp
+```
+# r1
+r1# tcpdump -i {{ r }} -e -nn arp
 ```
 
 켜 둔 채로 두 PC 에서 ping 을 보냅니다. 응답은 오지 않아도 됩니다. broadcast 인 ARP Request 가 트렁크로 나가는 것을 보려고 합니다.

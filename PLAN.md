@@ -473,7 +473,7 @@ M0 [퀴즈 ✔ + 검사 ✔] ──열림──> M1 [퀴즈 ? + 검사 ?] ──
 
 | 역할 | 노드 | 이미지 | 핵심 도구 · CLI |
 |---|---|---|---|
-| 라우터 | r1, r2, r3, r4 | Ubuntu 24.04 + **FRRouting** | `vtysh` (Cisco IOS 호환 명령), `ip route` |
+| 라우터 | r1, r2, r3, r4 | Ubuntu 24.04 + **FRRouting** | `router-cli` (Cisco IOS 형식 명령창) |
 | 스위치 | sw1, sw2 | Ubuntu 24.04 + **Linux Bridge (VLAN filtering)** + IOS 형식 명령창(`switch-cli`) | `show mac address-table`, `show vlan brief` |
 | PC | pc1, pc2 | Ubuntu 24.04 (desktop tools) | `ping`, `traceroute`, `ss`, `tcpdump`, `curl`, `dig` |
 | 서버 | web / ftp / dns | Ubuntu 24.04 + nginx / vsftpd / bind9 | 서비스별 |
@@ -482,7 +482,7 @@ M0 [퀴즈 ✔ + 검사 ✔] ──열림──> M1 [퀴즈 ? + 검사 ?] ──
 **선택 근거**
 - Proxmox · AWS 양쪽에서 **동일 이미지 · 동일 설정**으로 동작 → 이식성 목표에 직결
 - 라이선스 리스크 없음
-- FRR `vtysh`는 `show ip route` / `show ip ospf neighbor` / `show running-config` 등 Cisco 명령을 그대로 사용 → 실장비 전환 학습 비용이 낮음
+- 라우터와 스위치 모두 Cisco IOS 형식의 명령창을 연다. 라우팅은 FRR 이, 프레임 전달은 Linux bridge 가 맡는다 → 실장비 전환 학습 비용이 낮음
 - Linux Bridge 위에 IOS 형식 명령창을 올려, 교육생은 실장비와 같은 `show vlan brief` · `switchport` 명령을 친다
 - 리소스가 가벼워 10~12노드 동시 구동 가능
 

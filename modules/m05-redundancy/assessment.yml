@@ -167,7 +167,7 @@ checks:
       expect_none: ["{{ vrrp.vlan10.virtual_ip }}/"]
       hint: |
         서브인터페이스에는 r1 의 실주소만 있어야 합니다 (3.2).
-        게이트웨이 주소가 남아 있으면 3.2 의 ip addr del 줄을 다시 칩니다.
+        게이트웨이 주소가 남아 있으면 3.2 의 ip address 줄을 다시 칩니다.
 
     - id: backup-has-address
       see: "3.3"
@@ -198,22 +198,22 @@ checks:
       hint: |
         r5 의 두 서브인터페이스를 area 에 넣고 passive 로 둡니다 (3.3).
         r5(config)# interface {{ port.r5.sw1 }}.{{ vlans[10].id }}
-        r5(config-if)# ip ospf area {{ routing.ospf.area }}
-        r5(config-if)# ip ospf passive
+        r5(config-subif)# ip ospf area {{ routing.ospf.area }}
+        r5(config-subif)# ip ospf passive
 
     - id: vmac-device
       see: "3.4"
       kind: config
-      title: "가상 MAC 인터페이스가 양쪽에 있는가"
+      title: "r1 이 두 VLAN 의 가상 MAC 을 쓰는가"
       host: r1
       run: "ip -d link show | grep -c macvlan"
       expect: "2"
       hint: |
-        VLAN 마다 하나씩, 두 개여야 합니다. 3.4 의 블록을 다시 붙여 넣습니다.
+        VLAN 마다 하나씩, 두 개여야 합니다. r1 에서 3.4 의 vrrp … ip 줄을 다시 붙여 넣습니다.
         VRRP 는 이 인터페이스로 가상 IP 와 가상 MAC 을 씁니다.
 
     - id: master-r1
-      see: "3.5"
+      see: "3.4"
       kind: state
       title: "r1 이 두 VLAN 모두에서 MASTER 인가"
       host: r1
@@ -225,7 +225,7 @@ checks:
         Advertisements Rx 가 0 인 쪽이 있으면 두 라우터 사이의 L2 를 봅니다 (6.2).
 
     - id: backup-r5
-      see: "3.5"
+      see: "3.4"
       kind: state
       title: "r5 가 두 VLAN 모두에서 BACKUP 인가"
       host: r5
@@ -235,18 +235,18 @@ checks:
         둘 다 MASTER 이면 서로의 광고를 받지 못합니다 (6.2). r5 의 priority 가 200 으로 남아 있는지도 봅니다 (4.2).
 
     - id: vip-up-on-master
-      see: "3.5"
+      see: "3.4"
       kind: config
       title: "MASTER 인 r1 이 가상 IP 를 쓰고 있는가"
       host: r1
       run: "ip -br addr show {{ port.r1.sw1 }}.{{ vlans[10].id }}-{{ vrrp.vlan10.vrid }}"
       expect_all: ["UP", "{{ vrrp.vlan10.virtual_ip }}/"]
       hint: |
-        r1 에서 show vrrp 를 쳐서 Status (v4) 가 Master 인지 봅니다 (3.5).
+        r1 에서 show vrrp 를 쳐서 Status (v4) 가 Master 인지 봅니다 (3.4).
         가상 인터페이스가 안 나오면 3.4 를 다시 합니다 (6.1).
 
     - id: trainee-sees-vmac
-      see: "3.5"
+      see: "3.4"
       kind: state
       title: "PC 가 아는 게이트웨이 MAC 이 가상 MAC 인가"
       host: pc1
@@ -257,14 +257,14 @@ checks:
         주소가 맞다면 pc1 의 ARP 표를 비웁니다: sudo ip neigh flush dev eth1
 
     - id: gw-reachable
-      see: "3.5"
+      see: "3.4"
       kind: connectivity
       title: "pc2 에서 게이트웨이까지 통신이 되는가"
       host: pc2
       run: "ping -c 2 -W 2 {{ gw.vlan20 }}"
       expect_all: ["2 received"]
       hint: |
-        VLAN {{ vlans[20].id }} 도 3.2 ~ 3.5 를 모두 했는지 확인합니다.
+        VLAN {{ vlans[20].id }} 도 3.2 ~ 3.4 를 모두 했는지 확인합니다.
 
     - id: end-to-end
       see: "4.1"

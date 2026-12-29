@@ -283,7 +283,7 @@ checks:
       hint: |
         사용자망에는 라우터가 없으므로 passive 로 둡니다 (2.7).
         r1(config)# interface eth1.10
-        r1(config-if)# ip ospf passive
+        r1(config-subif)# ip ospf passive
 
     - id: primary-path
       see: "4.2"

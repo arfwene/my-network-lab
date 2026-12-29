@@ -482,7 +482,7 @@ curl -sS -m 5 http://{{ public.external_site.inet_loopback }}/
 바로 실패합니다. 사내 라우터에 바깥으로 가는 경로가 없습니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip route 0.0.0.0/0
 ```
 
@@ -510,7 +510,7 @@ cases:
 **`r4`** — default route 를 `edge` 로 두고 OSPF 로 사내에 알립니다.
 
 ```
-# r4 - vtysh
+# r4
 r4# configure terminal
 r4(config)# ip route 0.0.0.0/0 {{ p2p['r4-edge'].addresses.edge }}
 r4(config)# router ospf
@@ -518,7 +518,7 @@ r4(config-router)# default-information originate
 r4(config-router)# end
 ```
 
-**`inet`** — ISP 가 우리 공인 대역을 `edge` 로 보내게 합니다. 이 장비에는 `vtysh` 가 없어 리눅스 명령으로 넣습니다.
+**`inet`** — ISP 가 우리 공인 대역을 `edge` 로 보내게 합니다. 이 장비는 리눅스 서버라서 리눅스 명령으로 넣습니다.
 
 ```bash
 # inet
@@ -528,7 +528,7 @@ sudo ip route add {{ public.service_block.cidr }} via {{ public.transit.addresse
 `r1` 이 default route 를 배웠는지 봅니다. 몇 초 걸릴 수 있습니다.
 
 ```
-# r1 - vtysh
+# r1
 r1# show ip route 0.0.0.0/0
 ```
 

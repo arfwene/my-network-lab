@@ -2,7 +2,7 @@
 {% set wc = netmask(zone['site-b']).split('.') %}
 {% set wildcard = (255 - wc[0]|int) ~ '.' ~ (255 - wc[1]|int) ~ '.' ~ (255 - wc[2]|int) ~ '.' ~ (255 - wc[3]|int) %}
 
-# 부록 ⑥ 벤더 CLI 매핑 — Cisco IOS ↔ FRR · Linux
+# 부록 ⑥ 벤더 CLI 매핑 — Cisco IOS ↔ 이 랩
 
 Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적었습니다.
 개념은 같고 명령만 다릅니다. CCNA 를 준비하거나 실장비를 만질 때 찾아보세요.
@@ -13,30 +13,33 @@ Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적
 
 | Cisco | 이 랩 |
 |---|---|
-| 라우터의 IOS CLI | `r1` ~ `r5` 의 `vtysh` (FRR) |
+| 라우터의 IOS CLI | `r1` ~ `r5` 의 명령창 (IOS 형식) |
 | Catalyst 스위치의 IOS CLI | `sw1` · `sw2` 의 명령창 (IOS 형식) |
 | ACL · NAT · 방화벽 | `edge` 의 OPNsense 웹 화면 |
 | SPAN (포트 미러링)과 분석기 | `tcpdump` |
 
-`vtysh` 는 IOS 와 명령 형식이 비슷합니다. `configure terminal` · `interface` · `show ip route` 를 그대로 씁니다.
-스위치의 명령은 IOS 와 같고, 포트 이름만 `Gi0/1` 대신 `eth1` 입니다. 방화벽은 7번 표를 보세요.
+명령은 IOS 와 같고, 포트 이름만 `Gi0/1` 대신 `eth1` 입니다. 라우팅은 FRR 이라는 프로그램이 맡아서 OSPF 와 IPv6 의 몇 줄은 IOS 와 다릅니다. 다른 줄은 아래 표에 적었습니다. 방화벽은 7번 표를 보세요.
 
 ---
 
 ## 1. 접속과 모드
 
-| 하는 일 | Cisco IOS | FRR (vtysh) |
+| 하는 일 | Cisco IOS | 이 랩의 라우터 |
 |---|---|---|
-| CLI 진입 | 콘솔이나 SSH 로 접속한 뒤 `enable` | `sudo vtysh` |
+| CLI 진입 | 콘솔이나 SSH 로 접속한 뒤 `enable` | 터미널을 열면 바로 `r1#` |
 | 설정 모드 | `configure terminal` | `configure terminal` |
 | 인터페이스 모드 | `interface Gi0/1` | `interface eth2` |
+| 설정 모드 한 번에 나가기 | `Ctrl-Z` · `Ctrl-C` | 같습니다 |
+| 돌고 있는 `ping` 멈추기 | `Ctrl-Shift-6` | `Ctrl-Shift-6` · `Ctrl-C` |
 | 설정 보기 | `show running-config` | `show running-config` |
 | 설정 저장 | `copy running-config startup-config` · `write memory` | `write memory` |
 | 나가기 | `end` · `exit` | `end` · `exit` |
 
 ## 2. 인터페이스
 
-| 하는 일 | Cisco IOS | Linux |
+라우터에서는 왼쪽 명령을, PC 와 서버에서는 오른쪽 명령을 씁니다.
+
+| 하는 일 | Cisco IOS · 이 랩의 라우터 | Linux |
 |---|---|---|
 | 상태와 주소 | `show ip interface brief` | `ip addr` |
 | 자세히 | `show interfaces Gi0/1` | `ip addr show eth1` |
@@ -82,14 +85,14 @@ Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적
 | 장비 | VLAN 10 을 받는 설정 |
 |---|---|
 | Cisco 라우터 | `interface Gi0/0.10` + `encapsulation dot1q 10` |
-| 이 랩의 라우터 (리눅스 + FRR) | `ip link add link eth1 name eth1.10 type vlan id 10` |
+| 이 랩의 라우터 | `interface eth1.10` + `encapsulation dot1Q 10` |
 | OPNsense 방화벽 | VLAN 인터페이스에서 Parent 와 VLAN tag 를 고릅니다 |
 
 > 주의 — trunk 양쪽의 native VLAN 이 다르면 링크는 UP 인데 그 VLAN 만 통신이 안 됩니다. 벤더가 달라도 증상은 같습니다 (「VLAN 과 트렁크」 2.7).
 
 ## 4. 라우팅
 
-| 하는 일 | Cisco IOS | FRR (vtysh) |
+| 하는 일 | Cisco IOS | 이 랩의 라우터 |
 |---|---|---|
 | 라우팅 테이블 | `show ip route` | `show ip route` |
 | 특정 목적지 | `show ip route 10.10.40.0` | `show ip route 10.10.40.0/24` |
@@ -97,9 +100,9 @@ Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적
 | static route | `ip route {{ zone['site-b'].split('/')[0] }} {{ netmask(zone['site-b']) }} {{ p2p['r1-r2'].addresses.r2 }}` | `ip route {{ zone['site-b'] }} {{ p2p['r1-r2'].addresses.r2 }}` |
 | 기본 경로 | `ip route 0.0.0.0 0.0.0.0 <다음 홉>` | `ip route 0.0.0.0/0 <다음 홉>` |
 
-마스크 적는 법이 다릅니다. IOS 는 `{{ netmask(zone['site-b']) }}`, FRR 은 `{{ '/' ~ zone['site-b'].split('/')[1] }}` 로 적습니다.
+static route 의 마스크 적는 법이 다릅니다. IOS 는 `{{ netmask(zone['site-b']) }}`, 이 랩은 `{{ '/' ~ zone['site-b'].split('/')[1] }}` 로 적습니다.
 
-라우팅 테이블 한 줄은 이렇게 읽습니다. FRR 화면이고, IOS 에는 `>` 가 없습니다.
+라우팅 테이블 한 줄은 이렇게 읽습니다. 이 랩의 화면이고, IOS 에는 `>` 가 없습니다.
 
 ```labdiagram
 kind: spans
@@ -119,7 +122,7 @@ parts:
 
 ## 5. OSPF
 
-| 하는 일 | Cisco IOS | FRR (vtysh) |
+| 하는 일 | Cisco IOS | 이 랩의 라우터 |
 |---|---|---|
 | 프로세스 | `router ospf 1` | `router ospf` |
 | 대역 광고 | `network 10.10.10.0 0.0.0.255 area 0` | `network 10.10.10.0/24 area 0` |
@@ -138,14 +141,14 @@ neighbor 조건(area · 서브넷 · MTU · timer · 인증)은 양쪽이 같습
 
 ## 6. IPv6 와 게이트웨이 이중화
 
-| 하는 일 | Cisco IOS | FRR · Linux |
+| 하는 일 | Cisco IOS | 이 랩의 라우터 |
 |---|---|---|
 | IPv6 라우팅 켜기 | `ipv6 unicast-routing` | 랩에 미리 켜 두었습니다 |
-| 주소 확인 | `show ipv6 interface brief` | `ip -6 addr` |
+| 주소 확인 | `show ipv6 interface brief` | `show interface brief` |
 | 라우팅 테이블 | `show ipv6 route` | `show ipv6 route` |
 | OSPFv3 켜기 | `ipv6 ospf 1 area 0` (interface 설정) | `ipv6 ospf6 area 0` (interface 설정) |
 | OSPFv3 neighbor | `show ipv6 ospf neighbor` | `show ipv6 ospf6 neighbor` |
-| NDP 표 | `show ipv6 neighbors` | `ip -6 neigh` |
+| NDP 표 | `show ipv6 neighbors` | (PC 에서) `ip -6 neigh` |
 | RA 끄기 | `ipv6 nd ra suppress` | `ipv6 nd suppress-ra` |
 | VRRP 상태 | `show vrrp brief` | `show vrrp` |
 | HSRP 상태 | `show standby brief` | 없습니다. HSRP 는 Cisco 전용입니다 |
@@ -173,14 +176,14 @@ IOS 의 ACL 은 끝에 보이지 않는 `deny any` 가 있어서, 허용하지 �
 | 상대까지 가는가 | `ping <대상>` | `ping -c 3 <대상>` |
 | 거쳐 가는 경로 | `traceroute <대상>` | `traceroute -n <대상>` |
 | 포트가 열려 있는가 | `telnet <대상> 80` | `nc -vz <대상> 80` |
-| 캡처 | SPAN 으로 복사해 분석기에서 봅니다 | `tcpdump -i eth1 -n` |
+| 캡처 | SPAN 으로 복사해 분석기에서 봅니다 | `tcpdump -i eth1 -n` (이 랩의 라우터에서도 됩니다) |
 
 실장비에서는 보통 한 포트의 트래픽을 다른 포트로 복사해(SPAN) 분석기로 봅니다.
 어느 포트를 볼지 정하는 방법은 「패킷 분석」과 같습니다.
 
 ## 9. 저장과 되돌리기
 
-| 하는 일 | Cisco IOS | FRR (vtysh) |
+| 하는 일 | Cisco IOS | 이 랩의 라우터 |
 |---|---|---|
 | 백업 | `copy running-config tftp:` | `show running-config` 출력을 저장합니다 |
 | 저장 | `write memory` | `write memory` |
@@ -197,4 +200,4 @@ IOS 의 ACL 은 끝에 보이지 않는 `deny any` 가 있어서, 허용하지 �
 |---|---|---|
 | 마스크 표기 | `{{ netmask(zone['site-b']) }}`, OSPF 는 `{{ wildcard }}` | `{{ '/' ~ zone['site-b'].split('/')[1] }}` |
 | 인터페이스 이름 | `GigabitEthernet0/1` · `Gi0/1.10` | `eth1` · `eth1.10` |
-| 설정 저장 | 저장하지 않으면 재부팅할 때 사라집니다 | 라우터 설정은 `write memory` 로 저장합니다 |
+| 설정 저장 | 저장하지 않으면 재부팅할 때 사라집니다 | `write memory` 는 라우팅 설정만 저장합니다. 포트의 주소와 서브인터페이스는 [이 모듈 적용] 으로 되돌립니다 |

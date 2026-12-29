@@ -211,6 +211,14 @@
     dest: /usr/local/bin/lab-whereami
     mode: "0755"
 
+- name: 명령창이 쓰는 입력기 배포 (스위치 · 라우터)
+  when: node_role in ['switch', 'router']
+  block:
+    - name: 명령창 폴더
+      ansible.builtin.file: {path: /usr/local/lib/lab-cli, state: directory, mode: "0755"}
+    - name: 입력기
+      ansible.builtin.copy: {src: labcli.py, dest: /usr/local/lib/lab-cli/labcli.py, mode: "0644"}
+
 - name: 우분투의 업데이트 안내를 끈다
   # 랩 장비는 인터넷에 나가지 못한다. 켜 두면 접속할 때마다 "Failed to connect to
   # changelogs.ubuntu.com" 이 먼저 나와, 처음 보는 사람은 고장으로 읽는다.

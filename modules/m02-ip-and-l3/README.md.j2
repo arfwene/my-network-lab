@@ -664,51 +664,62 @@ rows:
 
 #### 만들기
 
-```bash
-# r1 - linux
-sudo ip link add link {{ port.r1.sw1 }} name eth1.{{ vlans[10].id }} type vlan id {{ vlans[10].id }}
-sudo ip addr add {{ gw.vlan10 }}/{{ cidr.vlan10.split('/')[1] }} dev eth1.{{ vlans[10].id }}
-sudo ip link set eth1.{{ vlans[10].id }} up
-
-sudo ip link add link {{ port.r1.sw1 }} name eth1.{{ vlans[20].id }} type vlan id {{ vlans[20].id }}
-sudo ip addr add {{ gw.vlan20 }}/{{ cidr.vlan20.split('/')[1] }} dev eth1.{{ vlans[20].id }}
-sudo ip link set eth1.{{ vlans[20].id }} up
-```
-
-VLAN 마다 세 줄입니다. 태그 번호로 서브인터페이스를 만들고, 게이트웨이 주소를 주고, 켭니다.
-
-`r1` 은 리눅스에서 FRR 이 도는 라우터입니다. 인터페이스는 리눅스가 만들고, FRR(`vtysh`)은 그 위에서 라우팅을 맡습니다. 그래서 여기서는 리눅스 명령을 씁니다.
-Cisco 라우터는 같은 일을 라우터 명령창에서 합니다.
+`r1` 터미널을 열면 바로 라우터의 명령창입니다. 스위치와 같은 Cisco 명령을 쓰고, 라우터는 처음부터 `r1#` 에서 시작합니다.
 
 ```
-Router(config)# interface GigabitEthernet0/0
-Router(config-if)# no shutdown
-Router(config-if)# interface GigabitEthernet0/0.{{ vlans[10].id }}
-Router(config-subif)# encapsulation dot1Q {{ vlans[10].id }}
-Router(config-subif)# ip address {{ gw.vlan10 }} {{ netmask(cidr.vlan10) }}
+# r1
+r1# configure terminal
+r1(config)# interface {{ port.r1.sw1 }}.{{ vlans[10].id }}
+r1(config-subif)# encapsulation dot1Q {{ vlans[10].id }}
+r1(config-subif)# ip address {{ gw.vlan10 }} {{ netmask(cidr.vlan10) }}
+r1(config-subif)# interface {{ port.r1.sw1 }}.{{ vlans[20].id }}
+r1(config-subif)# encapsulation dot1Q {{ vlans[20].id }}
+r1(config-subif)# ip address {{ gw.vlan20 }} {{ netmask(cidr.vlan20) }}
+r1(config-subif)# end
 ```
+
+VLAN 마다 세 줄입니다.
+
+| 줄 | 하는 일 |
+|---|---|
+| `interface {{ port.r1.sw1 }}.{{ vlans[10].id }}` | `{{ port.r1.sw1 }}` 를 나눈 서브인터페이스로 들어갑니다. 프롬프트가 `(config-subif)` 로 바뀝니다 |
+| `encapsulation dot1Q {{ vlans[10].id }}` | 태그 {{ vlans[10].id }} 이 붙은 프레임을 받습니다 |
+| `ip address …` | 이 VLAN 의 게이트웨이 주소를 줍니다 |
+
+점 뒤의 숫자는 이름일 뿐입니다. 받을 VLAN 은 `encapsulation dot1Q` 의 숫자가 정합니다. 헷갈리지 않게 둘을 같은 숫자로 맞춥니다.
 
 **확인**
 
-```bash
-# r1 - linux
-ip -br addr show
-ip route show
+```
+# r1
+r1# show ip interface brief
 ```
 
 ```
-{{ cidr.vlan10 }} dev eth1.{{ vlans[10].id }} proto kernel scope link src {{ gw.vlan10 }}
-{{ cidr.vlan20 }} dev eth1.{{ vlans[20].id }} proto kernel scope link src {{ gw.vlan20 }}
+Interface              IP-Address      OK? Method Status                Protocol
+{{ port.r1.sw1 }}                   unassigned      YES unset  up                    up
+{{ port.r1.sw1 }}.{{ vlans[10].id }}                {{ '%-15s' % gw.vlan10 }} YES manual up                    up
+{{ port.r1.sw1 }}.{{ vlans[20].id }}                {{ '%-15s' % gw.vlan20 }} YES manual up                    up
+```
+
+```
+# r1
+r1# show ip route
+```
+
+```
+C>* {{ cidr.vlan10 }} is directly connected, {{ port.r1.sw1 }}.{{ vlans[10].id }}
+C>* {{ cidr.vlan20 }} is directly connected, {{ port.r1.sw1 }}.{{ vlans[20].id }}
 ```
 
 주소를 주면 그 대역이 라우팅 테이블에 자동으로 들어갑니다. 직접 연결된 대역에는 경로를 따로 넣지 않습니다.
 
-이런 경로를 **connected** route 라고 하고, Cisco 의 `show ip route` 에는 `C` 로 나옵니다.
+이런 경로를 **connected** route 라고 합니다. 줄 맨 앞의 `C` 가 그 표시입니다.
 
-```bash
-# r1 - linux — 양쪽 PC 가 보이는지
-ping -c 2 {{ ip.pc1 }}
-ping -c 2 {{ ip.pc2 }}
+```
+# r1 — 양쪽 PC 가 보이는지
+r1# ping {{ ip.pc1 }}
+r1# ping {{ ip.pc2 }}
 ```
 
 둘 다 응답합니다. `r1` 은 받은 패킷을 다른 대역으로 넘기도록(IP forwarding) 이미 켜져 있습니다. 이제 `r1` 은 두 PC 와 통신할 수 있습니다. PC 끼리는 아직 안 됩니다. 기본 경로가 없기 때문입니다.
@@ -764,7 +775,7 @@ cases:
 |---|---|---|---|
 | 포트별 VLAN | `show vlan brief` | `sw1` | PC 포트가 각자의 VLAN 에 있습니다 |
 | 트렁크 | `show interfaces trunk` | `sw1` | `{{ port.sw1.r1 }}` 가 `trunking` |
-| 서브인터페이스와 주소 | `ip -br addr show` | `r1` | `eth1.{{ vlans[10].id }}` 에 `{{ gw.vlan10 }}` · `eth1.{{ vlans[20].id }}` 에 `{{ gw.vlan20 }}` |
+| 서브인터페이스와 주소 | `show ip interface brief` | `r1` | `eth1.{{ vlans[10].id }}` 에 `{{ gw.vlan10 }}` · `eth1.{{ vlans[20].id }}` 에 `{{ gw.vlan20 }}` |
 | PC 주소 | `ip -br addr show eth1` | `pc1` `pc2` | `{{ ipc.pc1 }}` · `{{ ipc.pc2 }}` |
 | 기본 경로 | `ip route show default` | `pc1` `pc2` | 각자의 게이트웨이 |
 
@@ -877,9 +888,9 @@ cases:
 sudo tcpdump -i eth1 -e -n icmp
 ```
 
-```bash
-# r1 - linux
-sudo tcpdump -i eth1 -e -n vlan and icmp
+```
+# r1
+r1# tcpdump -i eth1 -e -n vlan and icmp
 ```
 
 ```bash
@@ -969,12 +980,12 @@ ping: local error: message too long, mtu=1500
 | 화면 | 빠졌을 가능성이 큰 것 | 확인할 명령 | 돌아갈 곳 |
 |---|---|---|---|
 | 3.6 을 했는데 `Destination Host Unreachable` | access port 의 VLAN, 트렁크, 서브인터페이스 | sw1 에서 `show vlan brief` · `show interfaces trunk` | 3.2 · 3.4 |
-| 게이트웨이(`{{ gw.vlan10 }}`)에 ping 이 안 됩니다 | 트렁크와 서브인터페이스 중 한쪽 | r1 에서 `ip -br addr show` | 3.4 · 3.5 |
+| 게이트웨이(`{{ gw.vlan10 }}`)에 ping 이 안 됩니다 | 트렁크와 서브인터페이스 중 한쪽 | r1 에서 `show ip interface brief` | 3.4 · 3.5 |
 | `Network is unreachable` | 기본 경로 | 그 PC 에서 `ip route show` | 3.6 |
 | 오류 문구 없이 `100% packet loss` | 상대 쪽 기본 경로 (돌아오는 경로) | **pc2** 에서 `ip route show` | 3.6 |
 | `Nexthop has invalid gateway` | 게이트웨이가 내 대역 밖. 주소나 마스크 오타 | `ip -br addr show eth1` | 3.3 |
 | `RTNETLINK answers: File exists` | 이미 넣은 설정입니다 | — | 그대로 다음으로 |
-| `Cannot find device "eth1.10"` | r1 의 `ip link add` 줄을 건너뜀 | r1 에서 `ip -br addr show` | 3.5 |
+| `% 먼저 encapsulation dot1Q 로 …` | r1 에서 `encapsulation dot1Q` 줄을 건너뜀 | r1 에서 `show ip interface brief` | 3.5 |
 
 `pc1` 이 모두 맞아도 `pc2` 에 기본 경로가 없으면 응답이 돌아오지 못합니다. 네 번째 줄이 그 경우입니다.
 
@@ -1005,7 +1016,7 @@ rows:
 | 이 목적지로 어떻게 가는가 | `ip route get <IP>` | 예상한 인터페이스 · 게이트웨이 |
 | 같은 대역인가 | `ip neigh show` | 다른 대역이면 게이트웨이만 보입니다 |
 | 포트 VLAN 이 맞는가 | `show vlan brief` · `show interfaces trunk` (sw1) | PC 포트는 VLAN 하나, 트렁크는 여러 개 |
-| 게이트웨이 주소가 있는가 | `ip -br addr show` (r1) | `eth1.10` / `eth1.20` 에 주소가 있습니다 |
+| 게이트웨이 주소가 있는가 | `show ip interface brief` (r1) | `eth1.10` / `eth1.20` 에 주소가 있습니다 |
 
 ---
 
@@ -1026,9 +1037,9 @@ rows:
 - 사용자 PC 가 안 될 때는 `ip -br addr` → `ip route show default` → `ping <게이트웨이>` 순서로 칩니다.
 - 일부 장비와만 통신이 안 되면 마스크가 틀렸는지 봅니다.
 - 주소에 규칙을 두면 장애 때 빨리 찾습니다. 이 랩은 VLAN {{ vlans[10].id }} 의 대역이 `{{ cidr.vlan10 }}` 처럼 세 번째 숫자와 VLAN 번호가 같습니다.
-- 실장비 명령 대응:
+- PC 의 명령과 라우터의 명령은 이렇게 짝입니다.
 
-  | 이 랩 | Cisco IOS |
+  | PC (리눅스) | 라우터 (Cisco) |
   |---|---|
   | `ip -br addr show` | `show ip interface brief` |
   | `ip route show` | `show ip route` |
