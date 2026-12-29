@@ -741,6 +741,91 @@ r1# show vrrp
 
 두 VLAN 모두 `Master` 면 됩니다. priority 가 더 큰 `r1` 이 MASTER 를 다시 가져온 것이 preempt 입니다 (2.6).
 
+### 4.3 `r1` 을 꺼 보기
+
+이번에는 라우터가 실제로 꺼졌을 때 PC 의 통신이 이어지는지 봅니다. `pc1` · `r1` · `r5` 터미널을 나란히 엽니다.
+
+```labdiagram
+kind: topo
+stage: m5
+title: r1 이 꺼진 동안
+down: [r1]
+flows:
+  - { path: [pc1, sw1, r5, r2, r4, sw2, web], tone: ok }
+```
+
+**① `pc1` 에서 ping 을 켜 둡니다.** `-O` 를 붙이면 응답이 없을 때도 한 줄씩 나옵니다.
+
+```bash
+# pc1 — 4.3 이 끝날 때까지 켜 둡니다
+ping -O {{ ip.web }}
+```
+
+**② `r1` 을 다시 켭니다.**
+
+```
+# r1
+r1# reload
+```
+
+```
+System configuration has been modified. Save? [yes/no]: yes
+Building configuration...
+[OK]
+Proceed with reload? [confirm]
+```
+
+첫 질문에는 `yes` 를 치고, 둘째 질문에는 Enter 만 누릅니다. `r1` 의 터미널은 연결이 끊깁니다.
+
+**③ 곧바로 `r5` 를 봅니다.** `r1` 은 30초 안에 다시 켜지므로 서둘러 칩니다.
+
+```
+# r5
+r5# show vrrp
+```
+
+```
+ Status (v4)                             Master
+ Status (v4)                             Master
+```
+
+아직 `Backup` 이면 몇 초 뒤에 다시 칩니다. `r5` 가 두 VLAN 의 MASTER 를 모두 맡았습니다. `pc1` 의 ping 은 한두 번 빠지는 정도입니다.
+`r1` 이 꺼지면서 priority 0 인 광고를 보내 그만둔다고 알렸기 때문입니다. `r5` 는 기다리지 않고 바로 이어받습니다.
+
+전원이 갑자기 나가면 이 광고를 보내지 못합니다. 그때는 `r5` 가 Master Down Interval 만큼 기다린 뒤 이어받습니다 (2.5).
+
+**④ `r1` 이 돌아오는 것을 봅니다.** `pc1` 의 ping 을 계속 지켜봅니다.
+
+```
+From {{ vrrp.vlan10.routers.r1.ipv4 }} icmp_seq=29 Destination Net Unreachable
+no answer yet for icmp_seq=29
+```
+
+`r1` 이 켜지고 나면 이런 줄이 몇 초에서 10초쯤 나오다가 응답이 다시 옵니다. `r1` 이 직접 "보낼 경로가 없다" 고 알려 준 것입니다. `r1` 의 터미널에서 Enter 를 눌러 다시 접속합니다.
+
+```
+# r1
+r1# show vrrp
+r1# show ip ospf neighbor
+```
+
+`r1` 이 다시 `Master` 이고 neighbor 두 대가 `Full` 이면 처음 상태로 돌아온 것입니다. `pc1` 의 ping 은 `Ctrl` + `C` 로 끝냅니다.
+
+#### 돌아올 때 더 오래 끊기는 이유
+
+```labdiagram
+kind: flow
+title: r1 이 켜진 뒤의 순서
+rows:
+  - [ { title: "① VRRP 가 켜집니다", lines: ["preempt 로 MASTER 를 가져옵니다"] } ]
+  - [ { title: "② OSPF 는 아직입니다", lines: ["web 으로 가는 경로가 없어", "받은 패킷을 버립니다"], tone: warn } ]
+  - [ { title: "③ 경로를 배웁니다", lines: ["통신이 다시 됩니다"], tone: ok } ]
+```
+
+VRRP 는 첫 홉만 맡으므로 `r1` 에 경로가 있는지 확인하지 않습니다 (2.7).
+
+> 실무 — Cisco 장비는 `vrrp {{ vrrp.vlan10.vrid }} preempt delay minimum 60` 처럼 시간을 주어, 경로를 다 배운 뒤에 MASTER 를 가져오게 합니다. 이 랩의 라우터에는 없는 명령입니다.
+
 ---
 
 ## 5. 더 살펴보기 — 전환 횟수 보기
@@ -757,7 +842,7 @@ r5# show vrrp
 | `Advertisements Rx` | 상대의 광고를 받은 횟수 | BACKUP 에서 1초마다 늘어납니다 |
 | `State transitions` | 상태가 바뀐 횟수 | 늘지 않습니다 |
 
-4.2 에서 MASTER 를 바꾼 VLAN {{ vlans[10].id }} 의 `State transitions` 가 VLAN {{ vlans[20].id }} 보다 큽니다.
+MASTER 를 한 번 더 바꾼 (4.2) VLAN {{ vlans[10].id }} 의 `State transitions` 가 VLAN {{ vlans[20].id }} 보다 큽니다.
 
 > 실무 — 아무 작업도 안 했는데 `State transitions` 가 계속 늘면 링크가 오르내리고 있는지 봅니다.
 
