@@ -262,8 +262,13 @@ def _anchor(n, side, i, total):
     return x0 + (x1 - x0) * f, y1
 
 
-def layout(stage="m11"):
-    """단계 -> 그림 한 장의 기하 정보. 그리는 쪽은 이 값만 보면 된다."""
+def layout(stage="m11", captions=None):
+    """단계 -> 그림 한 장의 기하 정보. 그리는 쪽은 이 값만 보면 된다.
+
+    captions: 장비 -> 아래에 적을 줄. 모듈이 시작하는 상태의 주소가 단계의 완성된
+    주소와 다를 때 쓴다. 적은 장비는 링크 끝의 끝자리 주소도 함께 뺀다.
+    """
+    captions = captions or {}
     nodes = [n for n in L.TOPO["nodes"] if L.stage_le(n["stage"], stage)]
     links = L.links_at(1, stage)
     if not nodes:
@@ -342,7 +347,8 @@ def layout(stage="m11"):
                      "cx": nx + CELL_W / 2, "cy": ny + GLYPH_H / 2,
                      "gx": nx + (CELL_W - gw) / 2, "gy": ny + (GLYPH_H - gh) / 2,
                      "gw": gw, "gh": gh,
-                     "caption": _addr_lines(n["name"], ctx, on_link)}
+                     "caption": (list(captions[n["name"]]) if n["name"] in captions
+                                 else _addr_lines(n["name"], ctx, on_link))}
                 placed.append(d)
                 by_name[n["name"]] = d
 
@@ -422,7 +428,8 @@ def layout(stage="m11"):
             if leaf is not None:
                 # VLAN 이름만 얹는다. 대역은 그 단말이 이미 자기 주소로 말한다
                 # (`10.10.10.11/24` -> 대역이 `10.10.10.0/24` 임을 함께 알려 준다).
-                leaf["caption"] = lines[:1] + leaf["caption"]
+                if leaf["name"] not in captions:
+                    leaf["caption"] = lines[:1] + leaf["caption"]
                 lines = []
 
         if p["cross"]:
@@ -478,7 +485,7 @@ def layout(stage="m11"):
             tx, ty, anc = _if_spot(pts, i == 0)
             # `eth2 .1` — 대역은 링크 위에 있으므로 끝자리만 적으면 주소가 정해진다.
             # 이름만 적혀 있으면 "10.10.64.1 이 누구 것인가" 를 그림이 답하지 못한다.
-            oc = _end_octet(nm, nf, ctx)
+            oc = None if nm in captions else _end_octet(nm, nf, ctx)
             label = f"{nf} .{oc}" if oc else nf
             ends_out.append({"node": nm, "if": label, "fan": fan[nm],
                              "at": pts[0 if i == 0 else -1],

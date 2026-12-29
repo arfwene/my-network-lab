@@ -200,7 +200,7 @@ cases:
     result: "포트마다 다른 broadcast domain 입니다"
 ```
 
-스위치를 열 대 이어도 broadcast domain 은 하나입니다. 나누려면 VLAN 이나 라우터가 필요합니다 (「IP 주소」).
+스위치를 열 대 이어도 broadcast domain 은 하나입니다. 나누려면 VLAN 이나 라우터가 필요합니다 (「VLAN 과 트렁크」).
 
 **Collision domain** 은 동시에 보내면 신호가 충돌하는 범위입니다.
 
@@ -360,19 +360,24 @@ ip neigh show dev eth1
 
 ### 3.3 스위치의 MAC 주소 테이블 보기
 
-방금 ping 이 지나갈 때 sw1 은 두 PC 의 MAC 을 배웠습니다. Cisco 의 `show mac address-table` 에 해당하는 명령으로 봅니다.
+방금 ping 이 지나갈 때 sw1 은 두 PC 의 MAC 을 배웠습니다. `sw1` 터미널을 열면 Cisco 스위치와 같은 형식의 명령창이 나옵니다.
+`enable` 을 쳐서 프롬프트를 `sw1#` 로 바꾸고 테이블을 봅니다.
 
-```bash
+```
 # sw1
-bridge fdb show br br0 | grep -v permanent
+sw1> enable
+sw1# show mac address-table
 ```
 
 ```
-{{ mac.pc1 }} dev eth1 master br0
-{{ mac.pc2 }} dev eth2 master br0
+Vlan    Mac Address       Type        Ports
+----    -----------       --------    -----
+   1    {{ dotted.pc1 }}    DYNAMIC     eth1
+   1    {{ dotted.pc2 }}    DYNAMIC     eth2
 ```
 
-`dev` 뒤가 sw1 의 포트입니다. 그림으로 옮기면 이렇습니다.
+`Ports` 가 그 MAC 이 있는 포트입니다. Cisco 는 MAC 을 네 자리씩 점으로 끊어 적습니다.
+`{{ dotted.pc1 }}` 은 `pc1` 에서 본 `{{ mac.pc1 }}` 과 같은 주소입니다. 그림으로 옮기면 이렇습니다.
 
 ```labdiagram
 kind: mini
@@ -386,7 +391,7 @@ marks: { pc1: "…{{ mac.pc1[9:] }}", pc2: "…{{ mac.pc2[9:] }}" }
 
 아무것도 안 나오면 pc1 에서 `ping -c 1 {{ ip.pc2 }}` 을 한 번 치고 다시 보세요. 통신이 있어야 배웁니다.
 
-> 주의 — 랩을 막 켠 직후에는 `52:54:00` 으로 시작하지 않는 항목이 섞여 있을 수 있습니다.
+> 주의 — 랩을 막 켠 직후에는 `5254.00` 으로 시작하지 않는 항목이 섞여 있을 수 있습니다.
 > 랩을 돌리는 서버가 보낸 프레임이며 300초가 지나면 사라집니다.
 
 ### 3.4 Flooding 보기
@@ -471,7 +476,7 @@ ip neigh show dev eth1
 | 링크 | `ip addr` | `show ip interface brief` | up |
 | 오류 개수 | — | `show interfaces` | 늘지 않습니다 |
 | 상대의 MAC | `ip neigh` | `show ip arp` | 상대가 보입니다 |
-| MAC 주소 테이블 | `bridge fdb show` | `show mac address-table` | 상대 MAC 이 맞는 포트에 |
+| MAC 주소 테이블 | `show mac address-table` | `show mac address-table` | 상대 MAC 이 맞는 포트에 |
 | 루프 방지 | — | `show spanning-tree` | root bridge 가 하나 |
 
 ---
@@ -497,4 +502,4 @@ ip neigh show dev eth1
 
 둘 다 몇 번이든 다시 할 수 있습니다.
 
-다음 「IP 주소」에서는 두 PC 를 부서별로 나누고, 그 사이를 라우터로 잇습니다.
+다음 「VLAN 과 트렁크」에서는 이 스위치 한 대를 부서별로 나누고, 케이블 하나로 여러 부서의 프레임을 보냅니다.

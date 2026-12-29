@@ -422,7 +422,7 @@ async def index(request: Request, m: str | None = None):
     ctx["module"] = module
     db.mark_tab_seen(user["username"], module["id"], "README")
     ctx.update(_pages_ctx(module, lab_id, user))
-    ctx["topology_svg"] = topology_svg.render(module["stage"])
+    ctx["topology_svg"] = topology_svg.render(module["stage"], captions=docs.captions(module, lab_id or 1))
     ctx["kind"] = "README"
     ctx.update(_assess_ctx(user, lab_id, module))
     ctx.update(_tab_ctx(user, module))
@@ -947,25 +947,9 @@ async def terminal(request: Request):
     })
 
 
-@app.get("/labmap", response_class=HTMLResponse)
-async def labmap(request: Request):
-    """랩 지도. 교재가 상시 참조하라고 하는 문서다."""
-    user, redir = require(request)
-    if redir:
-        return redir
-    # 설계 파일에서 그 자리에 만든다 — 관리자가 미리 돌려 둘 것이 없다.
-    md = docs.lab_map(my_lab(user) or 1)
-    return tpl.TemplateResponse(request, "labmap.html", {
-        **nav_ctx(user, "labmap"),
-        "request": request, "user": user, "site_name": L.SITE["site"]["name"],
-        "health": pve.last(), "pve": pve.public(),
-        "doc_html": Markup(docs.to_html(md)),
-    })
-
-
 @app.get("/appendix", response_class=HTMLResponse)
 async def appendix(request: Request, doc: str = ""):
-    """치트시트 · 플로우차트 · 용어집 · 벤더 CLI 매핑.
+    """치트시트 · 장비와 주소 · 플로우차트 · 용어집 · 벤더 CLI 매핑.
 
     모듈과 달리 **게이팅이 없다.** 부록은 곁에 두고 보는 것이다.
     """
@@ -1012,7 +996,7 @@ def _setup_buttons(auto):
 #    · 막힌 단계  — 아래 _setup_buttons 가 사유와 함께 그때만 끼워 넣는다
 SETUP_BUTTONS = [
     {"action": "setup-docs", "label": "문서 생성",
-     "what": "교재·부록·랩 지도를 dist/ 에 파일로 뽑습니다. "
+     "what": "교재·부록을 dist/ 에 파일로 뽑습니다. "
              "웹 화면은 이것 없이도 나옵니다 — 인쇄·배포용입니다.",
      "need": ""},
 ]

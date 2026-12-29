@@ -17,19 +17,20 @@
   SVG 를 짜면 여섯 벌이 되고, .drawio 까지 하면 열두 벌이 된다.
   배치는 여섯, 그리는 것은 둘 — 이 경계를 지킨다.
 """
+import math
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import yaml
 from topolayout import _tw            # 글자 폭 추정. 규칙을 두 벌 두지 않는다.
-import devices                        # 장비 모양 · 색. 랩 지도와 같은 것을 본다.
+import devices                        # 장비 모양 · 색. 전체 구성도와 같은 것을 본다.
 
 PAD = 18                              # 캔버스 바깥 여백
 FS = 13                               # 기본 글자 크기
 FS_SM = 11.5                          # 곁들이는 글자
-FS_NAME = 12.5                        # 장비 이름. 랩 지도(.n-name)와 같은 크기
-FS_IF = 10                            # 포트 이름. 랩 지도(.if)와 같은 크기
+FS_NAME = 12.5                        # 장비 이름. 전체 구성도(.n-name)와 같은 크기
+FS_IF = 10                            # 포트 이름. 전체 구성도(.if)와 같은 크기
 LH = 18                               # 줄 간격
 
 
@@ -276,8 +277,8 @@ def _branch(spec, S):
 def _mini(spec, S):
     """작은 토폴로지 스케치. 열마다 장비를 세우고 이웃 열끼리 잇는다.
 
-    장비 그림은 랩 지도와 같은 프리셋(tools/devices.py)에서 온다 — 교재의 r1 과
-    지도의 r1 이 다른 그림이면 교육생은 다른 장비로 읽는다. 이름이 이 랩의 작명
+    장비 그림은 전체 구성도와 같은 프리셋(tools/devices.py)에서 온다 — 교재의 r1 과
+    전체 구성도의 r1 이 다른 그림이면 교육생은 다른 장비로 읽는다. 이름이 이 랩의 작명
     규칙에 걸리지 않으면(예: "서버망 DHCP") 장비가 아니라 개념 상자로 본다.
     `shapes: {이름: 역할}` 로 직접 지정할 수도 있다.
     """
@@ -355,7 +356,7 @@ def _mini(spec, S):
         for g, lks in gaps.items():
             gap_l = PAD + g * (CELL + GAP) + CELL
             #  한 장비에서 둘이 나가면 같은 높이로 겹친다. 상대의 높이 순으로
-            #  층을 나눠 내보내면 선도 이름표도 갈라진다 (랩 지도와 같은 방식).
+            #  층을 나눠 내보내면 선도 이름표도 갈라진다 (전체 구성도와 같은 방식).
             slot, cnt = {}, {}
             for n in {x for lk in lks for x in (lk["a"], lk["b"])}:
                 mine = sorted((lk for lk in lks if n in (lk["a"], lk["b"])),
@@ -588,6 +589,252 @@ def _wrap(s, width, size=FS_SM):
     return out + [cur] if cur else out
 
 
+def vlan_tone(v):
+    """VLAN 마다 정해진 색. 어느 그림에서나 VLAN 10 은 같은 색이어야 한다."""
+    return {10: "va", 20: "vb"}.get(v, "vn")
+
+
+def _frame(S, cx, y, tag, lo, hi):
+    """선 위를 지나가는 프레임 하나. 태그가 있으면 가운데에 VLAN 칸이 끼어든다."""
+    cells = [("MAC", "")] + ([(f"VLAN {tag}", vlan_tone(tag))] if isinstance(tag, int) else []) + [("데이터", "soft")]
+    ws = [_tw(t, FS_IF + .5) + 12 for t, _ in cells]
+    x = min(max(cx - sum(ws) / 2, lo), hi - sum(ws))
+    for (t, tone), w in zip(cells, ws):
+        S.box(x, y, w, 20, tone=tone, rx=0)
+        S.text(x + w / 2, y + 14, t, cls="t b" if tone[:1] == "v" else "t", anchor="middle", size=FS_IF + .5)
+        x += w
+
+
+def _ports(spec, S):
+    """스위치의 포트를 VLAN 색으로 칠한다. 경우를 위아래로 놓고 견준다.
+
+    cases:
+      - title: 나눈 뒤
+        switches:
+          - name: sw1
+            ports:
+              - { name: eth1, vlan: 10, to: pc1 }
+              - { name: eth3, trunk: [10, 20], cable: a }     cable 이 같은 포트끼리 케이블로 잇는다
+        result: ...      tone: ok | warn
+    """
+    PW, GAP, SW_GAP = 56, 8, 26
+    shapes = spec.get("shapes") or {}
+    full = max(sum(len(s["ports"]) * (PW + GAP) + GAP for s in c["switches"]) + SW_GAP * (len(c["switches"]) - 1)
+               for c in spec["cases"]) + 24
+    full = max(full, 300)
+    y = PAD
+    for c in spec["cases"]:
+        tone = c.get("tone", "")
+        heads = _wrap(c["title"], full - 24, FS) if c.get("title") else []
+        tails = _wrap(c["result"], full - 24) if c.get("result") else []
+        ports = [p for s in c["switches"] for p in s["ports"]]
+        cables = list(dict.fromkeys(p["cable"] for p in ports if p.get("cable")))
+        below = max([66 if any(p.get("to") for p in ports) else 0, 18 + 16 * len(cables) if cables else 0])
+        top = y + 12 + 18 * len(heads)
+        h = 12 + 18 * len(heads) + 74 + below + (LH * len(tails) + 6 if tails else 0) + 8
+        S.box(PAD, y, full, h, tone=tone, rx=8)
+        for i, t in enumerate(heads):
+            S.text(PAD + 12, y + 22 + 18 * i, t, cls="t b")
+        used = sum(len(s["ports"]) * (PW + GAP) + GAP for s in c["switches"]) + SW_GAP * (len(c["switches"]) - 1)
+        x, ends = PAD + (full - used) / 2, {}
+        for s in c["switches"]:
+            w = len(s["ports"]) * (PW + GAP) + GAP
+            S.box(x, top + 4, w, 66, tone="node", rx=8)
+            S.text(x + 10, top + 21, s["name"], cls="t b", size=FS_NAME)
+            for i, p in enumerate(s["ports"]):
+                px, py, vs = x + GAP + i * (PW + GAP), top + 28, _lines(p.get("trunk"))
+                for j, v in enumerate(vs or [p.get("vlan")]):
+                    n = len(vs) or 1
+                    S.box(px + PW * j / n, py, PW / n, 36, tone=vlan_tone(v), rx=0)
+                S.text(px + PW / 2, py + 14, p["name"], cls="t if", anchor="middle", size=FS_IF)
+                S.text(px + PW / 2, py + 29, "trunk" if vs else f"VLAN {p['vlan']}", cls="t b", anchor="middle", size=FS_IF + .5)
+                cx, cy = px + PW / 2, py + 36
+                if p.get("cable"):
+                    ends.setdefault(p["cable"], []).append((cx, cy))
+                if p.get("to"):
+                    role = devices.role_of(p["to"], shapes.get(p["to"]))
+                    shape = devices.ROLE[role]["shape"]
+                    gw, gh = devices.GLYPH_SM[shape]
+                    S.line([(cx, cy), (cx, cy + 14)])
+                    S.glyph(cx - gw / 2, cy + 14 + (34 - gh) / 2, gw, gh, shape, role)
+                    S.text(cx, cy + 62, p["to"], cls="t b", anchor="middle", size=FS_NAME)
+            x += w + SW_GAP
+        for i, k in enumerate(cables):
+            (ax, ay), (bx, by) = ends[k]
+            d = ay + 14 + 16 * (len(cables) - 1 - i)
+            S.line([(ax, ay), (ax, d), (bx, d), (bx, by)])
+        for i, t in enumerate(tails):
+            S.text(PAD + 12, y + h - 12 - LH * (len(tails) - 1 - i), t, cls="t note " + tone, size=FS_SM)
+        y += h + 10
+    return S
+
+
+FLOW_NO = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+
+
+def _shift(pts, d):
+    """꺾은선을 진행 방향의 오른쪽으로 d 만큼 옮긴다. 가는 길과 오는 길이 겹치지 않는다."""
+    segs = []
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        n = math.hypot(bx - ax, by - ay) or 1
+        ox, oy = -(by - ay) / n * d, (bx - ax) / n * d
+        segs.append(((ax + ox, ay + oy), (bx + ox, by + oy)))
+    out = [segs[0][0]]
+    for (a, b), (c, e) in zip(segs, segs[1:]):     # 꺾이는 자리는 두 선이 만나는 점으로
+        x1, y1, x2, y2, x3, y3, x4, y4 = *a, *b, *c, *e
+        den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+        if abs(den) < 1e-6:
+            out.append(b)
+        else:
+            p, q = x1 * y2 - y1 * x2, x3 * y4 - y3 * x4
+            out.append(((p * (x3 - x4) - (x1 - x2) * q) / den, (p * (y3 - y4) - (y1 - y2) * q) / den))
+    return out + [segs[-1][1]]
+
+
+def _topo(spec, S):
+    """랩 구성도 위에 트래픽이 지나가는 길을 겹쳐 그린다. 배치는 화면의 구성도와 같다.
+
+    stage: m2                                    어느 단계의 구성도인가
+    flows:
+      - path: [pc1, sw1, r1]                     지나가는 장비를 차례로
+        labels: ["태그 없음", "VLAN 10"]           링크마다 번호 옆에 적을 말 (없어도 된다)
+        tone: va                                 va · vb (VLAN 색) · ok · warn · 비우면 기본색
+        stop: true                               마지막 장비에 들어가지 못한다 (✕)
+    notes: ["pc1 이 보냅니다", ...]                번호 순서대로 아래에 적는 설명.
+                                                 여러 칸을 묶을 때는 "①~④ 말" 로 적는다
+    down: [r1]          cut: [[r2, r4]]          멈춘 장비 · 끊긴 링크에 ✕ 를 그린다
+    captions: { pc2: ["VLAN 20", "10.10.10.12/24"] }   장비 아래 글자를 이 그림에서만 바꾼다
+    지나가지 않는 장비와 링크는 흐리게 둔다.
+    """
+    import topolayout as T
+    d = T.layout(spec["stage"], spec.get("captions"))
+    flows = spec.get("flows") or []
+    on = {n for f in flows for n in f["path"]}
+    used = {frozenset(p) for f in flows for p in zip(f["path"], f["path"][1:])}
+    hops_ = {p for f in flows for p in zip(f["path"], f["path"][1:])}
+    both = {frozenset(p) for p in hops_ if p[::-1] in hops_}
+    taken = []
+
+    def put(x, y, s, cls, anchor="start", size=FS_IF):
+        w = _tw(s, size)
+        x0 = x - (w if anchor == "end" else w / 2 if anchor == "middle" else 0)
+        taken.append((x0, y - size, x0 + w, y + 3))
+        S.text(x, y, s, cls=cls + " halo", anchor=anchor, size=size)
+
+    for z in d["zones"]:
+        S.box(z["x"], z["y"], z["w"], z["h"], tone="zone", rx=10)
+        put(z["x"] + 14, z["title_y"] - (13 if z["stacked"] else 0), z["label"], "t m", size=12)
+    for n in d["nodes"]:
+        dim = "" if n["name"] in on or not flows else " dim"
+        S.glyph(n["gx"], n["gy"], n["gw"], n["gh"], n["shape"], n["role"])["dim"] = bool(dim)
+        taken.append((n["gx"], n["gy"], n["gx"] + n["gw"], n["gy"] + n["gh"]))
+        put(n["cx"], n["y"] + T.GLYPH_H + 13, n["name"], "t b" + dim, "middle", FS_NAME)
+        for i, c in enumerate(n["caption"]):
+            put(n["cx"], n["y"] + T.GLYPH_H + 28 + i * 12, c, "t m" + dim, "middle", 10.5)
+    links, ifs = {}, []
+    for lk in d["links"]:
+        k = frozenset((lk["a"], lk["b"]))
+        dim = "" if k in used or not flows else " dim"
+        S.line(lk["points"], cls="l" + dim)
+        #  points 의 앞쪽 끝이 어느 장비인지는 ends 의 첫 항목이 말한다.
+        links[k] = (lk["ends"][0]["node"], lk["points"])
+        flat = abs(lk["points"][0][1] - lk["points"][-1][1]) < 1
+        ifs += [(e, dim, flat and k in used) for e in lk["ends"]]
+    #  흐름이 지나가는 링크는 포트 이름을 조금 내려 선과 번호가 놓일 자리를 비운다.
+    #  내린 자리에 다른 글자가 있으면 그대로 둔다.
+    def area(e, dy=0):
+        w = _tw(e["if"], FS_IF)
+        x0 = e["tx"] - (w if e["anchor"] == "end" else 0)
+        return x0, e["ty"] + dy - FS_IF, x0 + w, e["ty"] + dy + 3
+    fixed = taken + [area(e) for e, _, _ in ifs]
+    for e, dim, low in ifs:
+        r = area(e, 16)
+        hit = any(r[0] < o[2] and o[0] < r[2] and r[1] < o[3] and o[1] < r[3] for o in fixed if o != area(e))
+        put(e["tx"], e["ty"] + (16 if low and not hit else 0), e["if"], "t if" + dim, e["anchor"])
+    at = {n["name"]: (n["cx"], n["cy"]) for n in d["nodes"]}
+    for n in _lines(spec.get("down")):
+        S.text(at[n][0], at[n][1] + 11, "✕", cls="t b warn", anchor="middle", size=32)
+    for a, b in spec.get("cut") or []:
+        pts = links[frozenset((a, b))][1]
+        x, y = (pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2
+        taken.append((x - 10, y - 10, x + 10, y + 10))
+        S.text(x, y + 7, "✕", cls="t b warn", anchor="middle", size=22)
+
+    no, seen = 0, {}
+    for f in flows:
+        tone, hops = f.get("tone", ""), list(zip(f["path"], f["path"][1:]))
+        for i, (a, b) in enumerate(hops):
+            k = frozenset((a, b))
+            if k not in links:
+                raise ValueError(f"{a} 와 {b} 는 이 단계의 구성도에서 직접 이어져 있지 않다")
+            first, pts = links[k]
+            pts = list(pts if first == a else reversed(pts))
+            lane = seen[(a, b)] = seen.get((a, b), -1) + 1
+            pts = _shift(pts, 5 + 6 * lane)
+            stop = f.get("stop") and i == len(hops) - 1
+            (px, py), (qx, qy) = pts[-2], pts[-1]
+            n = math.hypot(qx - px, qy - py) or 1
+            ux, uy = (qx - px) / n, (qy - py) / n
+            back = 14 if stop else 8
+            tip = (qx - ux * back, qy - uy * back)
+            S.line(pts[:-1] + [tip], cls=f"l flow {tone}".strip(), arrow="flow")
+            if stop:
+                S.text(tip[0] + ux * 7, tip[1] + uy * 7 + 5, "✕", cls="t b warn", anchor="middle", size=15)
+            else:
+                S.line([(qx, qy), (tip[0] - uy * 5, tip[1] + ux * 5), (tip[0] + uy * 5, tip[1] - ux * 5), (qx, qy)],
+                       cls=f"fh {tone}".strip())
+            label = FLOW_NO[no] + (f" {f['labels'][i]}" if f.get("labels") and f["labels"][i] else "")
+            no += 1
+            #  번호만 있으면 자기 선 위에 얹고, 말이 붙으면 그 선이 있는 쪽 바깥에 둔다.
+            #  반대쪽에 두면 마주 오는 흐름의 번호로 읽힌다.
+            w, h = _tw(label, 11) + 10, 17
+            (ax, ay), (bx, by) = max(zip(pts, pts[1:]), key=lambda s: math.dist(*s))
+            L_ = math.dist((ax, ay), (bx, by)) or 1
+            nx, ny = -(by - ay) / L_, (bx - ax) / L_
+            half = h / 2 if abs(ny) > abs(nx) else w / 2
+            on_line = [(0, t) for t in (.5, .4, .6, .3, .7)] if len(label) == 1 else []
+            side = [(half + away, t) for away in (4, 10, 16, 22, 30, 38, 48, 58, 70) for t in (.5, .4, .6, .3, .7)]
+            best = None
+            other = [(-o - 10, t) for o, t in side]
+            if frozenset((a, b)) in both:
+                spots = on_line + side + other
+            else:                                  # 한 방향뿐이면 가까운 쪽 아무 데나
+                spots = on_line + [x for p in zip(side, other) for x in p]
+            for off, t in spots:
+                cx, cy = ax + (bx - ax) * t + nx * off, ay + (by - ay) * t + ny * off
+                r = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+                if not any(r[0] < o[2] + 1 and o[0] < r[2] + 1 and r[1] < o[3] + 1 and o[1] < r[3] + 1 for o in taken):
+                    best = (cx, cy, r)
+                    break
+            if not best:
+                raise ValueError(f"번호표 {label} 를 놓을 자리가 없다. labels 를 줄인다")
+            cx, cy, r = best
+            taken.append(r)
+            S.box(r[0], r[1], w, h, tone=f"tag {tone}".strip(), rx=8)
+            S.text(cx, cy + 4, label, cls="t b", anchor="middle", size=11)
+    y = d["h"] + 6
+    for i, note in enumerate(_lines(spec.get("notes"))):
+        no_, body = note.split(" ", 1) if note[0] in FLOW_NO else (FLOW_NO[i], note)
+        left = T.PAD + max(22, _tw(no_, FS) + 8)
+        for j, t in enumerate(_wrap(body, max(d["w"] - T.PAD - left, 280))):
+            if j == 0:
+                S.text(T.PAD, y, no_, cls="t b", size=FS)
+            S.text(left, y, t, cls="t", size=FS)
+            y += LH + 2
+    #  배치 도구의 바깥 여백은 걷어 낸다. 그림이 휴대폰 폭에 들어오게 하려는 것이다.
+    for o in S.boxes + S.glyphs + S.texts:
+        o["x"] -= T.PAD
+    for l in S.lines:
+        l["pts"] = [(x - T.PAD, y) for x, y in l["pts"]]
+    if spec.get("title"):                          # 어떤 상태의 구성도인지 그림 위에 적는다
+        for o in S.boxes + S.glyphs + S.texts:
+            o["y"] += 26
+        for l in S.lines:
+            l["pts"] = [(x, y + 26) for x, y in l["pts"]]
+        S.text(0, 18, spec["title"], cls="t b", size=FS_NAME)
+    return S
+
+
 def _path(spec, S):
     """패킷이 어디까지 갔다가 무엇이 돌아오는지. 경우를 위아래로 나란히 놓고 견준다.
 
@@ -597,6 +844,8 @@ def _path(spec, S):
         hops:
           - { from: pc1, to: web, label: SYN }
           - { from: pc1, stop: edge, label: SYN }     edge 에서 버려진다 (✕)
+          - { from: sw1, to: r1, frame: 10 }          VLAN 10 태그가 붙은 프레임을 그린다
+          - { from: pc1, to: sw1, frame: none }       태그가 없는 프레임
         result: 연결됩니다      tone: ok | warn
     """
     nodes = spec["nodes"]
@@ -631,7 +880,7 @@ def _path(spec, S):
         heads = _wrap(c["title"], full - 24, FS) if c.get("title") else []
         tails = _wrap(c["result"], full - 24) if c.get("result") else []
         hops = _lines(c.get("hops"))
-        h = 10 + 18 * len(heads) + 32 * len(hops) + (6 + LH * len(tails) if tails else 0) + 8
+        h = 10 + 18 * len(heads) + sum(44 if "frame" in p else 32 for p in hops) + (6 + LH * len(tails) if tails else 0) + 8
         S.box(PAD, y, full, h, tone=tone, rx=8)
         cy = y + 8
         for t in heads:
@@ -639,7 +888,7 @@ def _path(spec, S):
             S.text(PAD + 12, cy, t, cls="t b")
             cy += 2
         for hp in hops:
-            cy += 32
+            cy += 44 if "frame" in hp else 32
             a = xs[hp["from"]]
             b = xs[hp.get("to", hp.get("stop"))]
             d = 1 if b >= a else -1
@@ -649,7 +898,10 @@ def _path(spec, S):
             S.box(a - 3, cy - 9, 6, 6, tone="dot", rx=3, shape="dot")
             if stop:
                 S.text(b, cy - 1, "✕", cls="t b warn", anchor="middle", size=15)
-            S.text((a + b) / 2, cy - 13, hp.get("label", ""), cls="t seg", anchor="middle", size=FS_SM)
+            if "frame" in hp:
+                _frame(S, (a + b) / 2, cy - 33, hp["frame"], PAD + 6, PAD + full - 6)
+            else:
+                S.text((a + b) / 2, cy - 13, hp.get("label", ""), cls="t seg", anchor="middle", size=FS_SM)
         cy += 6
         for t in tails:
             cy += LH
@@ -702,7 +954,7 @@ def _stacks(spec, S):
     return S
 
 
-KINDS = {"path": _path, "stacks": _stacks, "nest": _nest, "zones": _zones, "fields": _fields, "seq": _seq, "steps": _steps,
+KINDS = {"path": _path, "ports": _ports, "topo": _topo, "stacks": _stacks, "nest": _nest, "zones": _zones, "fields": _fields, "seq": _seq, "steps": _steps,
          "branch": _branch, "mini": _mini, "spans": _spans, "checks": _checks,
          "flow": _flow}
 

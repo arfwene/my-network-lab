@@ -41,7 +41,15 @@
 {{ topology }}
 ```
 
-**[이 모듈 적용]** 을 누르면 설정이 끝난 상태로 준비됩니다. 이번에 달라지는 것은 보는 층입니다.
+**[이 모듈 적용]** 을 누르면 설정이 끝난 상태로 준비됩니다. 이번에 달라지는 것은 보는 층입니다. 지나가는 길은 그대로입니다.
+
+```labdiagram
+kind: topo
+stage: m7
+title: pc1 이 web 에 접속할 때 지나가는 길
+flows:
+  - { path: [pc1, sw1, r1, r2, r4, sw2, web], tone: ok }
+```
 
 ```labdiagram
 kind: path

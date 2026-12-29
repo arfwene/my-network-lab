@@ -534,14 +534,13 @@ From {{ gw.vlan10 }} icmp_seq=1 Destination Net Unreachable
 ```
 
 ```labdiagram
-kind: path
+kind: topo
+stage: m3
 title: 3.1 시작 상태
-nodes: [pc1, r1, r2, r4, web]
-cases:
-  - hops:
-      - { from: pc1, stop: r1, label: 요청 }
-      - { from: r1, to: pc1, label: 오류 }
-    result: "r1 에 Site-B 경로가 없습니다. pc1 은 직접 연결된 대역이라 오류를 보낼 수 있습니다"
+flows:
+  - { path: [pc1, sw1, r1] }
+  - { path: [r1, sw1, pc1], tone: warn, labels: ["오류", ""] }
+notes: ["pc1 이 web 으로 보냅니다", "r1 까지 갑니다", "r1 에 Site-B 경로가 없어 버리고 오류를 보냅니다", "pc1 은 직접 연결된 대역이라 오류가 돌아옵니다"]
 ```
 
 ### 3.2 1단계 — `r1` 에 Site-B 경로를 넣습니다 (할 일 ①)
@@ -583,14 +582,12 @@ PING {{ ip.web }} ({{ ip.web }}) 56(84) bytes of data.
 여전히 안 되지만 이번에는 패킷이 `r2` 까지 가서 3.1 에서 보이던 오류가 없어졌습니다.
 
 ```labdiagram
-kind: path
+kind: topo
+stage: m3
 title: 3.2 를 마친 상태
-nodes: [pc1, r1, r2, r4, web]
-cases:
-  - hops:
-      - { from: pc1, stop: r2, label: 요청 }
-    result: "r2 에는 Site-B 경로도 Site-A 경로도 없습니다. 요청을 버리고, 오류도 pc1 로 보내지 못합니다"
-    tone: warn
+flows:
+  - { path: [pc1, sw1, r1, r2], tone: warn, stop: true }
+notes: ["pc1 이 보냅니다", "sw1 이 r1 로 보냅니다", "r1 이 r2 로 넘깁니다. r2 에는 Site-B 경로도 Site-A 경로도 없어 요청을 버리고, 오류도 보내지 못합니다"]
 ```
 
 `r2` 의 테이블을 보면 직접 연결된 대역뿐입니다.
@@ -647,16 +644,13 @@ IP {{ gw.vlan40 }} > {{ ip.web }}: ICMP net {{ ip.pc1 }} unreachable, length 92
 세 줄을 그림으로 옮기면 이렇습니다. 마지막 줄의 `{{ gw.vlan40 }}` 주소는 `r4` 의 것입니다.
 
 ```labdiagram
-kind: path
+kind: topo
+stage: m3
 title: 3.3 을 마친 상태
-nodes: [pc1, r1, r2, r4, web]
-cases:
-  - hops:
-      - { from: pc1, to: web, label: "① 요청" }
-      - { from: web, stop: r4, label: "② 응답" }
-      - { from: r4, to: web, label: "③ 오류", tone: warn }
-    result: "r4 에 Site-A 경로가 없어 응답을 버립니다"
-    tone: warn
+flows:
+  - { path: [pc1, sw1, r1, r2, r4, sw2, web], tone: ok }
+  - { path: [web, sw2, r4], tone: warn, stop: true, labels: ["응답", ""] }
+notes: ["①~⑥ 요청이 web 까지 갔습니다", "⑦ web 이 응답을 보냅니다", "⑧ r4 에 Site-A 경로가 없어 응답을 버리고, web 으로 오류를 보냅니다"]
 ```
 
 ICMP 오류는 버려진 패킷을 보낸 쪽으로 갑니다. 버려진 것은 `web` 이 보낸 응답이므로 오류도 `web` 이 받습니다.
@@ -708,15 +702,13 @@ ping -c 3 {{ ip.web }}
 응답이 옵니다. `ttl=61` 은 64 에서 라우터 세 대를 지나며 3 줄어든 값입니다.
 
 ```labdiagram
-kind: path
+kind: topo
+stage: m3
 title: 3.4 를 마친 상태
-nodes: [pc1, r1, r2, r4, web]
-cases:
-  - hops:
-      - { from: pc1, to: web, label: 요청 }
-      - { from: web, to: pc1, label: 응답 }
-    result: "가는 경로와 돌아오는 경로가 모두 있습니다"
-    tone: ok
+flows:
+  - { path: [pc1, sw1, r1, r2, r4, sw2, web], tone: ok }
+  - { path: [web, sw2, r4, r2, r1, sw1, pc1] }
+notes: ["①~⑥ 요청이 갑니다", "⑦~⑫ 응답이 같은 길로 돌아옵니다"]
 ```
 
 ### 3.5 넣은 경로를 모아서 확인하기

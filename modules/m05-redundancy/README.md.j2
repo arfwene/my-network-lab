@@ -51,21 +51,24 @@
 `r1` 이 꺼졌을 때를 비교하면 이렇습니다.
 
 ```labdiagram
-kind: path
-nodes: [pc1, r1, r5, web]
-cases:
-  - title: "지금 — 게이트웨이가 r1 뿐입니다"
-    hops:
-      - { from: pc1, stop: r1, label: "" }
-    result: "패킷이 Site-A 를 나가지 못합니다"
-    tone: warn
-  - title: "「VRRP」를 마치면 — r5 가 이어받습니다"
-    hops:
-      - { from: pc1, to: r5, label: "게이트웨이 주소는 그대로" }
-      - { from: r5, to: web, label: "" }
-    result: "PC 의 설정은 바꾸지 않습니다"
-    tone: ok
+kind: topo
+stage: m5
+title: 지금 — r1 이 멈추면 나갈 길이 없습니다
+down: [r1]
+flows:
+  - { path: [pc1, sw1, r1], tone: warn }
 ```
+
+```labdiagram
+kind: topo
+stage: m5
+title: 「VRRP」를 마치면 — r5 가 이어받습니다
+down: [r1]
+flows:
+  - { path: [pc1, sw1, r5, r2, r4, sw2, web], tone: ok }
+```
+
+PC 의 설정은 바꾸지 않습니다. 게이트웨이 주소도 그대로입니다.
 
 | 순서 | 할 일 | 장비 | 이유 |
 |---|---|---|---|
@@ -688,16 +691,19 @@ sudo tcpdump -ni eth1 -e -c 3 'proto 112'
 `r5` 의 priority 를 `r1` 보다 크게 만들어 MASTER 를 넘겨받게 합니다.
 
 ```labdiagram
-kind: path
-nodes: [pc1, r1, r5]
-cases:
-  - title: "바꾸기 전 — r1 {{ vrrp.vlan10.routers.r1.priority }} · r5 {{ vrrp.vlan10.routers.r5.priority }}"
-    hops:
-      - { from: pc1, to: r1, label: "가상 MAC 으로" }
-  - title: "바꾼 뒤 — r1 {{ vrrp.vlan10.routers.r1.priority }} · r5 200"
-    hops:
-      - { from: pc1, to: r5, label: "가상 MAC 으로 (그대로)" }
-    tone: ok
+kind: topo
+stage: m5
+title: "바꾸기 전 — r1 {{ vrrp.vlan10.routers.r1.priority }} · r5 {{ vrrp.vlan10.routers.r5.priority }}"
+flows:
+  - { path: [pc1, sw1, r1, r2] }
+```
+
+```labdiagram
+kind: topo
+stage: m5
+title: "바꾼 뒤 — r1 {{ vrrp.vlan10.routers.r1.priority }} · r5 200"
+flows:
+  - { path: [pc1, sw1, r5, r2], tone: ok }
 ```
 
 **① 바꾸기 전** — `pc1` 이 아는 게이트웨이의 MAC 을 봐 둡니다.

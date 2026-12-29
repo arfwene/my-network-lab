@@ -137,7 +137,6 @@ def build_steps(action, lab_id, stage, module=None, vms=None):
         # dist/ 산출물. 콘솔 화면은 이것 없이도 돌지만, 관리자가 손에 쥐는 문서다.
         return [(L.ROOT, [PY, "tools/render-modules.py",  "--lab", str(lab_id or 1)]),
                 (L.ROOT, [PY, "tools/render-appendix.py", "--lab", str(lab_id or 1)]),
-                (L.ROOT, [PY, "tools/render-labmap.py"]),
                 (L.ROOT, [PY, "tools/render-host-guard.py"]),
                 (L.ROOT, [PY, "tools/render-opsvm.py"])]
     if action == "setup-mgmt":

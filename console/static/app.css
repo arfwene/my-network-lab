@@ -222,7 +222,7 @@ svg.topo .n-cap{text-anchor:middle;fill:var(--muted);font-size:10.5px;
   font-family:ui-monospace,SFMono-Regular,monospace}
 
 /* 장비 그림 — 본체는 역할색, 안쪽 장식은 테두리색.
-   랩 지도(svg.topo)와 교재 구성도(svg.dia)가 같은 프리셋에서 나오므로 규칙도 하나다. */
+   전체 구성도(svg.topo)와 교재 구성도(svg.dia)가 같은 프리셋에서 나오므로 규칙도 하나다. */
 svg.topo .node>g>*,svg.dia .node>g>*{fill:var(--f);stroke:var(--n-line);
   stroke-width:1.2;stroke-linejoin:round}
 svg.topo .node>g>.sub,svg.dia .node>g>.sub{fill:var(--n-line);stroke:none}
@@ -249,6 +249,24 @@ svg.dia .dbox.ok{fill:color-mix(in srgb,var(--ok) 8%,var(--panel));
 svg.dia .dbox.warn{fill:color-mix(in srgb,var(--warn-line) 10%,var(--panel));
   stroke:color-mix(in srgb,var(--warn-line) 45%,var(--line))}
 svg.dia .dbox.soft{fill:var(--sunken);stroke-dasharray:4 3}
+/* VLAN 색 — 어느 그림에서나 VLAN 10 은 파랑, 20 은 자주, 그 밖은 회색이다. 번호도 늘 함께 적는다. */
+svg.dia .dbox.va{fill:color-mix(in srgb,#2f7de0 24%,var(--panel));stroke:#2f7de0}
+svg.dia .dbox.vb{fill:color-mix(in srgb,#c0459f 24%,var(--panel));stroke:#c0459f}
+svg.dia .dbox.vn{fill:color-mix(in srgb,var(--muted) 20%,var(--panel));stroke:var(--muted)}
+/* 구성도 위의 트래픽 흐름. 지나가지 않는 장비는 흐리게 두고, 선은 가는 방향으로 움직인다. */
+svg.dia .dbox.zone{fill:var(--zone);stroke:var(--zone-line);stroke-dasharray:5 4}
+svg.dia .dim{opacity:.38}
+svg.dia .t.halo{paint-order:stroke;stroke:var(--code-bg);stroke-width:3px;stroke-linejoin:round}
+svg.dia .l.flow,svg.dia .fh,svg.dia .dbox.tag{--c:var(--accent)}
+svg.dia .l.flow.va,svg.dia .fh.va,svg.dia .dbox.tag.va{--c:#2f7de0}
+svg.dia .l.flow.vb,svg.dia .fh.vb,svg.dia .dbox.tag.vb{--c:#c0459f}
+svg.dia .l.flow.ok,svg.dia .fh.ok,svg.dia .dbox.tag.ok{--c:var(--ok)}
+svg.dia .l.flow.warn,svg.dia .fh.warn,svg.dia .dbox.tag.warn{--c:var(--warn-line)}
+svg.dia .l.flow{stroke:var(--c);stroke-width:2.6;stroke-dasharray:8 5}
+svg.dia .fh{fill:var(--c);stroke:none}
+svg.dia .dbox.tag{fill:color-mix(in srgb,var(--c) 16%,var(--panel));stroke:var(--c);stroke-width:1.2}
+@keyframes flow{to{stroke-dashoffset:-26}}
+@media (prefers-reduced-motion:no-preference){svg.dia .l.flow{animation:flow 1.2s linear infinite}}
 /* 플로우차트 — 갈래가 다시 만나는 점. 선과 같은 색이라야 이어져 보인다. */
 svg.dia .dbox.dot{fill:var(--topo-link);stroke:none}
 svg.dia .l{fill:none;stroke:var(--topo-link);stroke-width:1.5;
@@ -265,7 +283,7 @@ svg.dia .t.note.ok{fill:var(--ok)} svg.dia .t.note.warn{fill:var(--warn)}
 svg.dia .t.m.warn,svg.dia .t.b.warn{fill:var(--warn)}
 /* 대역·포트처럼 숫자로 읽는 글자는 고정폭으로.
    선 위에 앉는 자리가 있으므로 토폴로지와 같이 배경색 테두리로 선을 지운다. */
-/* 포트 이름 — 랩 지도의 .if 와 같은 크기·색 */
+/* 포트 이름 — 전체 구성도의 .if 와 같은 크기·색 */
 svg.dia .t.if{fill:var(--faint);font-family:ui-monospace,SFMono-Regular,monospace}
 svg.dia .t.seg{fill:var(--body);font-family:ui-monospace,SFMono-Regular,monospace;
   paint-order:stroke;stroke:var(--code-bg);stroke-width:3.5px;stroke-linejoin:round}
@@ -789,10 +807,6 @@ ol.quiz .q::before{content:counter(q) ".";position:absolute;left:0;top:28px;font
 /* 제목 위 여백은 절이 바뀔 때만 넓게 둔다. 맨 처음 제목은 바로 붙인다. */
 .doc>h2:first-child{margin-top:8px;border-top:0;padding-top:0}
 
-/* 랩 지도 — 오른쪽 칸이 없다. 그림은 칸 너비에 맞추고, 누르면 원본 크기로 본다. */
-@media (min-width:901px){.layout.wide{grid-template-columns:248px minmax(0,1fr)}}
-.layout.wide .topo-wrap svg.topo{width:100%;height:auto;max-width:100%}
-.layout.wide .toc{margin-top:20px}
 .mod .t{word-break:keep-all;overflow-wrap:break-word}
 .modules .legend{display:block;word-break:keep-all}
 
@@ -1030,7 +1044,7 @@ a.track:hover,a.course:hover,.resume:hover{border-color:var(--muted);box-shadow:
   .content{padding:0 16px}
   .content>.module-head{padding-top:20px}
   .module-head h2{font-size:24px;line-height:32px}
-  .layout:not(.study)>.side,.layout.wide>.modules{display:none}
+  .layout:not(.study)>.side{display:none}
   .study>.content{min-height:100%;display:flex;flex-direction:column}
   .study>.content>*{width:100%;flex:none}
   .content.deep .module-head{display:none}

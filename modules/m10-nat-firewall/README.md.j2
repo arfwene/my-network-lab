@@ -58,23 +58,25 @@ ISP 는 회선용 주소 `{{ public.transit.cidr }}` 와 별도로, 서버 공�
 ### 1.2 할 일
 
 ```labdiagram
-kind: path
-nodes: [사내, edge, inet]
-cases:
-  - title: "지금 — 나가지 못합니다"
-    hops:
-      - { from: 사내, stop: 사내, label: "" }
-    result: "사내 라우터에 바깥으로 가는 경로가 없습니다"
-    tone: warn
-  - title: "마친 뒤 — 사내에서 인터넷으로"
-    hops:
-      - { from: 사내, to: inet, label: "모두 허용" }
-    tone: ok
-  - title: "마친 뒤 — 인터넷에서 사내로"
-    hops:
-      - { from: inet, to: 사내, label: "웹 · FTP 서버만 허용", tone: ok }
-      - { from: inet, stop: edge, label: "나머지" }
+kind: topo
+stage: m10
+title: 마친 뒤 — 사내에서 인터넷으로
+flows:
+  - { path: [pc1, sw1, r1, r2, r4, edge, inet], tone: ok }
+notes: ["①~④ 사내 라우터를 지나 방화벽으로 갑니다", "⑤ edge 가 규칙을 확인합니다", "⑥ 출발지를 공인 주소로 바꿔 인터넷으로 보냅니다"]
 ```
+
+```labdiagram
+kind: topo
+stage: m10
+title: 마친 뒤 — 인터넷에서 사내로
+flows:
+  - { path: [inet, edge, r4, sw2, web], tone: ok }
+  - { path: [inet, edge], tone: warn, stop: true, labels: ["나머지"] }
+notes: ["① 공인 주소로 접속합니다", "② edge 가 목적지를 web 의 사설 주소로 바꿔 보냅니다", "⑤ 웹과 FTP 서버가 아닌 곳으로 가는 접속은 막습니다"]
+```
+
+지금은 사내 라우터에 바깥으로 가는 경로가 없어서 `r1` 에서 막힙니다.
 
 | 순서 | 할 일 | 달라지는 것 |
 |---|---|---|
@@ -593,14 +595,13 @@ curl -sS -m 5 http://{{ public.external_site.inet_loopback }}/
 그런데 `curl` 은 여전히 `Connection timed out` 입니다. 위쪽 줄의 `Source` 를 보세요. 사설 주소 `{{ ip.pc1 }}` 그대로 인터넷에 나갔습니다.
 
 ```labdiagram
-kind: path
-nodes: [pc1, edge, inet]
-cases:
-  - hops:
-      - { from: pc1, to: inet, label: "출발지 {{ ip.pc1 }}" }
-      - { from: inet, stop: inet, label: "" }
-    result: "inet 에는 사설 주소로 돌아가는 경로가 없습니다"
-    tone: warn
+kind: topo
+stage: m10
+title: 출발지가 사설 주소일 때
+flows:
+  - { path: [pc1, sw1, r1, r2, r4, edge, inet] }
+  - { path: [inet, edge], tone: warn, stop: true }
+notes: ["①~⑥ 출발지 {{ ip.pc1 }} 그대로 inet 까지 갑니다", "⑦ inet 에는 사설 주소로 돌아가는 경로가 없습니다"]
 ```
 
 사설 IP 가 인터넷에서 통하지 않는다는 것이 이 뜻입니다. 출발지를 공인 주소로 바꿔야 응답이 돌아옵니다.

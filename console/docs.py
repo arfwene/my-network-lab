@@ -1,11 +1,10 @@
 """모듈 교재를 랩별로 렌더링하고 HTML 로 바꾼다. 다이어그램은 인라인 SVG 로 치환한다."""
-import importlib.util
 import re
 import struct
 import sys
 import yaml
 from pathlib import Path
-from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from jinja2 import Environment, FileSystemLoader, StrictUndefined, Template
 import markdown as md
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -13,13 +12,6 @@ import labdesign as L
 import mdtoc  # noqa: E402  (tools/)
 import topology_svg  # noqa: E402  (console 패키지 내부)
 import diagramsvg  # noqa: E402  (tools/)
-
-# tools/render-labmap.py 는 하이픈이 있어 import 문으로 부를 수 없다.
-# CLI(make docs)와 웹 콘솔이 **같은 코드**로 지도를 만들게 하려고 그대로 불러온다.
-_spec = importlib.util.spec_from_file_location(
-    "render_labmap", L.ROOT / "tools/render-labmap.py")
-_labmap = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_labmap)
 
 SRC = L.ROOT / "modules"
 MERMAID_FENCE = re.compile(r"```mermaid\n(.*?)```", re.S)
@@ -75,18 +67,6 @@ def render_appendix(doc_id, lab_id):
     return env.get_template(src.name).render(**L.doc_context(lab_id, "m11"), meta=d)
 
 
-def lab_map(lab_id=1, stage="m11"):
-    """랩 지도 — 교육생이 상시 참조하는 문서.
-
-    **파일을 읽지 않고 그 자리에서 만든다.** 전에는 `make gen` 이 만들어 둔
-    dist/lab-map.md 를 읽었는데, 두 가지가 잘못돼 있었다.
-      · 관리자가 make 를 돌리기 전에는 교재가 "지도를 보라" 고 하는데 볼 곳이 없었다
-      · 그 파일은 늘 lab1 기준이라 lab3 교육생에게 lab1 주소를 보여 줬다
-    설계(design/*.yml)에서 바로 만들면 둘 다 생기지 않는다.
-    """
-    return _labmap.render(stage, lab_id)
-
-
 def render_markdown(module, lab_id, kind="README"):
     d = SRC / module["dir"]
     src = d / f"{kind}.md.j2"
@@ -105,6 +85,13 @@ def diagram_specs(module, lab_id):
     """그 모듈 교재에 든 구성도 스펙을 나온 순서대로. 내려받기가 n 번째를 찾는다."""
     md = render_markdown(module, lab_id) or ""
     return DIAGRAM_FENCE.findall(md)
+
+
+def captions(module, lab_id=1):
+    """구성도의 장비 아래에 적을 글자. 모듈이 시작하는 주소가 단계의 완성된 주소와 다를 때 meta.yml 에 적는다."""
+    ctx = L.doc_context(lab_id, module["stage"])
+    return {n: [Template(s).render(**ctx) for s in v]
+            for n, v in (module.get("captions") or {}).items()}
 
 
 def to_html(text, module=None):

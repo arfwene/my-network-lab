@@ -1,0 +1,841 @@
+<!-- 자동 생성. 원본: modules/m12-vlan/README.md.j2  ·  생성: make modules -->
+<!-- 문장 규칙: docs/STYLE.md -->
+{% set A = vlans[10].id %}{% set B = vlans[20].id %}{% set N = vlans[999].id %}
+{% set p1 = port.sw1.pc1 %}{% set p2 = port.sw1.pc2 %}{% set p3 = port.sw1.r1 %}{% set r = port.r1.sw1 %}
+{% set pc2 = ip_at('pc2', 'm1') %}
+{% set P1 = 'pc1: ["' ~ ipc.pc1 ~ '"]' %}{% set P2 = 'pc2: ["' ~ ip_at('pc2', 'm1', true) ~ '"]' %}
+{% set cap = 'captions: { ' ~ P1 ~ ', ' ~ P2 ~ ', r1: [] }' %}
+{% set capv = 'captions: { pc1: ["VLAN ' ~ vlans[10].id ~ '", "' ~ ipc.pc1 ~ '"], pc2: ["VLAN ' ~ vlans[20].id ~ '", "' ~ ip_at('pc2', 'm1', true) ~ '"], r1: [] }' %}
+
+# VLAN 과 트렁크 — 스위치 한 대를 여러 네트워크로
+
+> **소요 시간** {{ meta.duration }} · **랩 단계** `{{ stage }}` · **역량** {{ meta.competencies | join(', ') }}
+
+스위치 한 대를 VLAN 으로 나누고, 케이블 하나로 여러 VLAN 을 보냅니다.
+프레임에 태그가 붙고 떨어지는 모습을 그림으로 먼저 보고, 실습에서 실제 패킷으로 확인합니다.
+
+## 학습 목표
+
+{% for o in meta.objectives %}
+{{ loop.index }}. {{ o }}
+{% endfor %}
+
+## 사전 지식 체크 (「스위칭 기초」 복습)
+
+먼저 떠올려 보고 답을 펴서 맞춰 보세요.
+
+- 스위치는 broadcast 프레임을 어느 포트로 내보내는가?
+- pc1 이 pc2 의 MAC 주소를 모르면 무엇을 먼저 보내는가?
+
+<details><summary>답 보기</summary>
+
+- 들어온 포트를 뺀 모든 포트로 내보냅니다.
+- ARP Request 를 broadcast 로 보냅니다.
+
+</details>
+
+---
+
+## 1. 이 모듈에서 만들 것
+
+### 1.1 구성도와 포트
+
+이 모듈에서 쓰는 장비입니다. 선 양 끝의 `eth1` 같은 글자가 포트 이름입니다. 명령에 포트를 적을 때마다 이 그림에서 찾아보세요.
+
+```labdiagram
+kind: topo
+stage: m2
+{{ cap }}
+```
+
+마친 뒤 `sw1` 의 포트는 이렇게 됩니다.
+
+```labdiagram
+kind: ports
+title: 이 모듈을 마친 sw1
+cases:
+  - switches:
+      - name: sw1
+        ports:
+          - { name: {{ p1 }}, vlan: {{ A }}, to: pc1 }
+          - { name: {{ p2 }}, vlan: {{ B }}, to: pc2 }
+          - { name: {{ p3 }}, trunk: [{{ A }}, {{ B }}], to: r1 }
+```
+
+색은 VLAN 을 나타냅니다. 이 모듈의 그림에서 VLAN {{ A }} 은 언제나 파란색, VLAN {{ B }} 은 자주색입니다.
+
+### 1.2 할 일
+
+| # | 할 일 | 명령을 치는 곳 |
+|---|---|---|
+| ① | VLAN 을 만들고 PC 포트를 access port 로 나눕니다 | `sw1` |
+| ② | 라우터 쪽 포트를 trunk port 로 만듭니다 | `sw1` |
+| ③ | 트렁크를 지나는 프레임의 태그를 봅니다 | `r1` |
+| ④ | allowed VLAN 과 native VLAN 을 바꿔 봅니다 | `sw1` |
+
+VLAN 끼리 통신하게 만드는 일은 다음 「IP 주소」에서 합니다. 여기서는 스위치만 다룹니다.
+
+---
+
+## 2. 개념
+
+### 2.1 VLAN — 스위치 한 대를 나눠 쓰기
+
+영업부와 개발부가 스위치 한 대를 같이 쓰면 broadcast 도 서로에게 갑니다. 스위치를 VLAN 으로 나누면 가지 않습니다.
+
+```labdiagram
+kind: path
+title: VLAN 을 나누기 전과 후
+nodes: [pc1, sw1, pc2]
+cases:
+  - title: "나누기 전 — 모두 VLAN 1"
+    hops:
+      - { from: pc1, to: sw1, label: broadcast }
+      - { from: sw1, to: pc2, label: broadcast }
+    result: "pc2 도 받습니다"
+  - title: "나눈 뒤 — VLAN {{ A }} 과 VLAN {{ B }}"
+    hops:
+      - { from: pc1, to: sw1, label: broadcast }
+      - { from: sw1, stop: pc2, label: "VLAN 이 다름" }
+    result: "sw1 이 VLAN {{ B }} 포트로는 내보내지 않습니다"
+    tone: warn
+```
+
+**VLAN**(Virtual LAN)은 스위치의 포트를 번호로 묶어 따로 쓰는 기능입니다. 같은 번호의 포트끼리만 프레임을 주고받습니다.
+그래서 스위치 한 대가 여러 대처럼 동작합니다.
+
+```labdiagram
+kind: ports
+title: VLAN 으로 나눈 스위치는 두 대처럼 동작합니다
+shapes: { 영업1: host, 영업2: host, 개발1: host, 개발2: host }
+cases:
+  - title: "실제 — 스위치 한 대"
+    switches:
+      - name: 스위치
+        ports:
+          - { name: port1, vlan: 10, to: 영업1 }
+          - { name: port2, vlan: 10, to: 영업2 }
+          - { name: port3, vlan: 20, to: 개발1 }
+          - { name: port4, vlan: 20, to: 개발2 }
+  - title: "동작 — 스위치 두 대와 같습니다"
+    switches:
+      - name: 영업부용
+        ports:
+          - { name: port1, vlan: 10, to: 영업1 }
+          - { name: port2, vlan: 10, to: 영업2 }
+      - name: 개발부용
+        ports:
+          - { name: port3, vlan: 20, to: 개발1 }
+          - { name: port4, vlan: 20, to: 개발2 }
+    result: "두 스위치를 잇는 케이블이 없는 것과 같습니다"
+```
+
+VLAN 하나가 broadcast domain 하나입니다. 보통 VLAN 마다 IP 대역도 하나씩 줍니다.
+처음 산 스위치는 모든 포트가 VLAN 1 에 있어서, 설정하지 않으면 전부 통신이 됩니다.
+
+### 2.2 Access port — PC 를 연결하는 포트
+
+**Access port** 는 VLAN 하나에만 속한 포트입니다. PC, 서버, 프린터처럼 VLAN 을 모르는 장비를 연결합니다.
+
+```labdiagram
+kind: path
+title: access port 로 오가는 프레임
+nodes: [영업1, 스위치, 영업2]
+shapes: { 영업1: host, 영업2: host }
+cases:
+  - title: "VLAN 10 포트에서 VLAN 10 포트로"
+    hops:
+      - { from: 영업1, to: 스위치, frame: none }
+      - { from: 스위치, to: 영업2, frame: none }
+    result: "PC 와 스위치 사이의 프레임에는 VLAN 표시가 없습니다"
+    tone: ok
+```
+
+PC 는 보통 때와 똑같은 프레임을 보냅니다. 어느 VLAN 인지는 스위치가 **들어온 포트**를 보고 정합니다.
+
+```labdiagram
+kind: flow
+title: access port 로 프레임이 들어왔을 때
+rows:
+  - [ { shape: start, title: "port1 로 프레임이 들어옴" } ]
+  - [ { title: "port1 은 VLAN 10", lines: ["이 프레임은 VLAN 10 으로 기억"] } ]
+  - [ { shape: decision, title: "나갈 포트도 VLAN 10 인가" } ]
+  - [ { label: 예, title: "내보냅니다", tone: ok },
+      { label: 아니오, title: "내보내지 않습니다", tone: warn } ]
+```
+
+### 2.3 스위치가 두 대라면 — 트렁크가 필요한 이유
+
+2층에도 스위치를 두고 영업부와 개발부 자리를 만들었습니다. 두 스위치를 access port 로 이으면 VLAN 마다 케이블이 하나씩 필요합니다.
+
+```labdiagram
+kind: ports
+title: 두 스위치를 잇는 두 가지 방법
+cases:
+  - title: "access port 로 연결 — VLAN 마다 케이블 하나"
+    switches:
+      - name: 1층
+        ports:
+          - { name: port1, vlan: 10, cable: a }
+          - { name: port2, vlan: 20, cable: b }
+      - name: 2층
+        ports:
+          - { name: port1, vlan: 10, cable: a }
+          - { name: port2, vlan: 20, cable: b }
+    result: "VLAN 이 열 개면 케이블도 열 개입니다"
+    tone: warn
+  - title: "trunk port 로 연결 — 케이블 하나"
+    switches:
+      - name: 1층
+        ports:
+          - { name: port1, trunk: [10, 20], cable: a }
+      - name: 2층
+        ports:
+          - { name: port1, trunk: [10, 20], cable: a }
+    result: "케이블 하나로 여러 VLAN 의 프레임이 지나갑니다"
+    tone: ok
+```
+
+**Trunk port**(트렁크)는 여러 VLAN 의 프레임을 함께 보내는 포트입니다. 스위치끼리 잇거나, 스위치에 라우터나 방화벽을 연결할 때 씁니다.
+
+그런데 케이블 하나로 섞여 오면 받는 쪽은 어느 VLAN 의 프레임인지 알 수 없습니다. 프레임에 번호를 적어 보내야 합니다.
+
+### 2.4 태그 — 프레임에 적는 VLAN 번호
+
+트렁크로 내보낼 때 스위치가 프레임 가운데에 4바이트를 끼워 넣습니다. 이것이 **태그**(tag)이고, 표준 이름은 **802.1Q** 입니다.
+
+```labdiagram
+kind: fields
+title: 태그가 없는 프레임
+cells:
+  - { label: 목적지 MAC, sub: 6바이트 }
+  - { label: 출발지 MAC, sub: 6바이트 }
+  - { label: 타입, sub: 2바이트 }
+  - { label: 데이터, sub: IP 패킷, tone: soft }
+```
+
+```labdiagram
+kind: fields
+title: VLAN 10 태그가 붙은 프레임
+cells:
+  - { label: 목적지 MAC, sub: 6바이트 }
+  - { label: 출발지 MAC, sub: 6바이트 }
+  - { label: 태그, sub: 4바이트, tone: va }
+  - { label: 타입, sub: 2바이트 }
+  - { label: 데이터, sub: IP 패킷, tone: soft }
+callout: { at: 2, text: "새로 끼어든 부분" }
+```
+
+원래 있던 내용은 그대로입니다. 태그 4바이트를 펼치면 이렇습니다.
+
+```labdiagram
+kind: fields
+title: 태그 4바이트의 내용
+cells:
+  - { label: "0x8100", sub: 16비트 }
+  - { label: 우선순위, sub: 3비트 }
+  - { label: DEI, sub: 1비트 }
+  - { label: VLAN 번호, sub: 12비트, tone: va }
+```
+
+| 칸 | 하는 일 |
+|---|---|
+| `0x8100` | 태그가 붙은 프레임이라는 표시입니다. 캡처 화면에 그대로 나옵니다 |
+| 우선순위 | 음성 통화처럼 먼저 보낼 프레임을 구분합니다 (QoS) |
+| DEI | 붐빌 때 먼저 버려도 되는 프레임인지 표시합니다 |
+| VLAN 번호 | 12비트라서 1 ~ 4094 를 쓸 수 있습니다 |
+
+### 2.5 태그가 붙고 떨어지는 자리
+
+영업1 이 다른 층의 영업3 에게 보낸 프레임을 따라가 봅니다.
+
+```labdiagram
+kind: path
+title: 태그는 트렁크 구간에만 있습니다
+nodes: [영업1, 1층, 2층, 영업3]
+shapes: { 영업1: host, 영업3: host, 1층: switch, 2층: switch }
+cases:
+  - title: "① 영업1 → 1층 스위치 (access)"
+    hops: [ { from: 영업1, to: 1층, frame: none } ]
+    result: "태그가 없습니다. 1층이 VLAN 10 으로 기억합니다"
+  - title: "② 1층 → 2층 (trunk)"
+    hops: [ { from: 1층, to: 2층, frame: 10 } ]
+    result: "1층이 태그를 붙여 보냅니다"
+    tone: ok
+  - title: "③ 2층 스위치 → 영업3 (access)"
+    hops: [ { from: 2층, to: 영업3, frame: none } ]
+    result: "2층이 태그를 읽고, 떼어 낸 뒤 보냅니다"
+```
+
+보낸 PC 도 받은 PC 도 태그를 보지 못합니다. 같은 케이블로 개발부의 프레임이 가면 번호만 다릅니다.
+
+```labdiagram
+kind: path
+title: 케이블 하나를 함께 쓰는 두 VLAN
+nodes: [1층, 2층]
+shapes: { 1층: switch, 2층: switch }
+cases:
+  - hops:
+      - { from: 1층, to: 2층, frame: 10 }
+      - { from: 1층, to: 2층, frame: 20 }
+      - { from: 2층, to: 1층, frame: 10 }
+    result: "받는 쪽은 번호를 보고 그 VLAN 의 포트로만 보냅니다"
+```
+
+포트 종류에 따라 스위치가 하는 일을 정리하면 이렇습니다.
+
+| | access port | trunk port |
+|---|---|---|
+| 연결하는 장비 | PC · 서버 · 프린터 | 스위치 · 라우터 · 방화벽 |
+| 속한 VLAN | 하나 | 여러 개 |
+| 프레임이 들어올 때 | 포트의 VLAN 으로 정합니다 | 태그의 번호로 정합니다 |
+| 프레임을 내보낼 때 | 태그 없이 | 태그를 붙여서 |
+
+### 2.6 Allowed VLAN — 트렁크에 보낼 VLAN 고르기
+
+트렁크는 기본으로 모든 VLAN 을 보냅니다. 필요한 VLAN 만 적어 두면 나머지는 지나가지 못합니다.
+
+```labdiagram
+kind: path
+title: allowed VLAN 이 10 만 있을 때
+nodes: [1층, 2층]
+shapes: { 1층: switch, 2층: switch }
+cases:
+  - title: "VLAN 10"
+    hops: [ { from: 1층, to: 2층, frame: 10 } ]
+    result: "목록에 있어 지나갑니다"
+    tone: ok
+  - title: "VLAN 20"
+    hops: [ { from: 1층, stop: 2층, frame: 20 } ]
+    result: "목록에 없어 보내지 않습니다"
+    tone: warn
+```
+
+한 VLAN 만 통신이 안 되고 나머지는 정상이면 이 목록부터 봅니다. VLAN 을 새로 만들고 트렁크에 추가하지 않은 경우가 많습니다.
+
+### 2.7 Native VLAN — 태그 없이 보내는 VLAN 하나
+
+트렁크에는 태그 없이 오가는 VLAN 을 하나 정해 둡니다. 이것이 **native VLAN** 입니다. 태그 없는 프레임이 트렁크로 들어오면 이 VLAN 으로 봅니다.
+
+```labdiagram
+kind: path
+title: 양 끝의 native VLAN 이 다르면
+nodes: [영업1, 1층, 2층, 개발3]
+shapes: { 영업1: host, 개발3: host, 1층: switch, 2층: switch }
+cases:
+  - title: "① 1층의 native VLAN 은 10"
+    hops: [ { from: 1층, to: 2층, frame: none } ]
+    result: "VLAN 10 의 프레임을 태그 없이 보냅니다"
+  - title: "② 2층의 native VLAN 은 20"
+    hops: [ { from: 2층, to: 개발3, frame: none } ]
+    result: "태그가 없어 VLAN 20 으로 봅니다. 영업부의 프레임이 개발부로 갑니다"
+    tone: warn
+```
+
+그래서 양 끝을 같게 맞추고, 아무도 쓰지 않는 번호로 정해 둡니다. 이 랩은 {{ N }} 을 씁니다. Cisco 의 기본값은 1 입니다.
+
+### 2.8 트렁크의 반대쪽 — 라우터와 방화벽
+
+트렁크의 반대쪽도 태그를 읽을 수 있어야 합니다. 장비마다 이름은 달라도 정하는 것은 같습니다. **어느 포트에서, 몇 번 태그를 받을지**입니다.
+
+```labdiagram
+kind: path
+title: 태그 번호마다 받는 곳이 따로 있습니다
+nodes: [스위치, 방화벽]
+shapes: { 방화벽: edge }
+cases:
+  - title: "영업부 VLAN"
+    hops: [ { from: 스위치, to: 방화벽, frame: 10 } ]
+    result: "VLAN 10 인터페이스가 받습니다. 영업부의 규칙을 적용합니다"
+  - title: "개발부 VLAN"
+    hops: [ { from: 스위치, to: 방화벽, frame: 20 } ]
+    result: "VLAN 20 인터페이스가 받습니다. 개발부의 규칙을 적용합니다"
+```
+
+| 장비 | 만드는 것 | 설정 |
+|---|---|---|
+| 스위치 | trunk port | `switchport mode trunk` |
+| Cisco 라우터 | 서브인터페이스 | `interface Gi0/0.10` + `encapsulation dot1Q 10` |
+| 방화벽 (OPNsense) | VLAN 인터페이스 | Parent(물리 포트)와 VLAN tag(번호)를 고릅니다 |
+
+방화벽에서 VLAN 을 나누면 부서 사이의 통신도 방화벽 규칙으로 허용하거나 막을 수 있습니다.
+라우터 쪽 설정은 다음 「IP 주소」에서 직접 합니다.
+
+---
+
+## 3. 직접 만든다
+
+**[이 모듈 적용]** 을 누르고 `pc1` `pc2` `sw1` `r1` 터미널을 엽니다. 분할 화면을 쓰면 편합니다.
+
+### 3.1 스위치 명령창 익히기
+
+`sw1` 의 명령창은 Cisco IOS 와 같은 형식입니다. 프롬프트의 끝을 보면 지금 어느 모드인지 알 수 있습니다.
+
+```labdiagram
+kind: flow
+title: 모드를 옮기는 명령
+rows:
+  - [ { title: "sw1>", lines: ["조회만 합니다"] } ]
+  - [ { label: enable, title: "sw1#", lines: ["모든 조회와 저장"] } ]
+  - [ { label: configure terminal, title: "sw1(config)#", lines: ["스위치 전체 설정"] } ]
+  - [ { label: "interface {{ p1 }}", title: "sw1(config-if)#", lines: ["포트 하나의 설정"], tone: ok } ]
+```
+
+`exit` 는 한 단계 위로, `end` 는 한 번에 `sw1#` 로 돌아갑니다.
+명령이 생각나지 않으면 `?` 를 칩니다. 그 자리에 올 수 있는 말이 나옵니다. `Tab` 은 치던 말을 끝까지 채웁니다.
+
+`enable` 로 들어가 포트와 VLAN 을 봅니다.
+
+```
+# sw1
+sw1> enable
+sw1# show interfaces status
+sw1# show vlan brief
+```
+
+```
+Port      Name               Status       Vlan       Duplex  Speed Type
+{{ p1 }}      pc1                connected    1            auto   auto Ethernet
+{{ p2 }}      pc2                connected    1            auto   auto Ethernet
+{{ p3 }}      r1                 connected    1            auto   auto Ethernet
+
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+1    default                          active    {{ p1 }}, {{ p2 }}, {{ p3 }}
+```
+
+세 포트가 모두 VLAN 1 에 있습니다. 그래서 두 PC 는 통신이 됩니다. `pc1` 에서 확인합니다.
+
+```bash
+# pc1
+ping -c 2 {{ pc2 }}
+```
+
+`0% packet loss` 가 나옵니다.
+
+### 3.2 VLAN 을 만들고 PC 포트를 나눕니다 (할 일 ①)
+
+먼저 VLAN 두 개를 만들고 이름을 붙입니다.
+
+```
+# sw1
+sw1# configure terminal
+sw1(config)# vlan {{ A }}
+sw1(config-vlan)# name {{ vlans[10].name }}
+sw1(config-vlan)# vlan {{ B }}
+sw1(config-vlan)# name {{ vlans[20].name }}
+sw1(config-vlan)# exit
+```
+
+VLAN 을 만들기만 해서는 아무것도 바뀌지 않습니다. 포트를 넣어야 합니다.
+
+```
+# sw1
+sw1(config)# interface {{ p1 }}
+sw1(config-if)# switchport mode access
+sw1(config-if)# switchport access vlan {{ A }}
+sw1(config-if)# interface {{ p2 }}
+sw1(config-if)# switchport mode access
+sw1(config-if)# switchport access vlan {{ B }}
+sw1(config-if)# end
+```
+
+`switchport mode access` 는 포트를 access port 로 정하고, `switchport access vlan` 은 그 포트를 넣을 VLAN 을 정합니다.
+
+**확인**
+
+```
+# sw1
+sw1# show vlan brief
+```
+
+```
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+1    default                          active    {{ p3 }}
+{{ A }}   {{ "%-32s"|format(vlans[10].name) }} active    {{ p1 }}
+{{ B }}   {{ "%-32s"|format(vlans[20].name) }} active    {{ p2 }}
+```
+
+`pc1` 에서 저장된 MAC 주소를 지우고 ping 을 다시 보냅니다.
+
+```bash
+# pc1
+sudo ip neigh flush dev eth1
+ping -c 2 {{ pc2 }}
+```
+
+```
+From {{ ip.pc1 }} icmp_seq=1 Destination Host Unreachable
+```
+
+케이블도 IP 주소도 그대로인데 통신이 끊겼습니다.
+
+```labdiagram
+kind: topo
+title: 3.2 를 마친 상태
+stage: m2
+{{ capv }}
+flows:
+  - { path: [pc1, sw1], tone: va, labels: [ARP Request] }
+  - { path: [sw1, pc2], stop: true, tone: warn }
+notes: ["pc1 이 ARP Request 를 broadcast 로 보냅니다", "{{ p2 }} 는 VLAN {{ B }} 이라 내보내지 않습니다"]
+```
+
+### 3.3 같은 VLAN 으로 옮기면 다시 통신됩니다
+
+`pc2` 의 포트를 VLAN {{ A }} 으로 바꿔 봅니다. PC 는 만지지 않습니다.
+
+```
+# sw1
+sw1# configure terminal
+sw1(config)# interface {{ p2 }}
+sw1(config-if)# switchport access vlan {{ A }}
+sw1(config-if)# end
+```
+
+```bash
+# pc1
+ping -c 2 {{ pc2 }}
+```
+
+```labdiagram
+kind: topo
+title: 두 PC 가 모두 VLAN {{ A }} 일 때
+stage: m2
+captions: { pc1: ["VLAN {{ A }}", "{{ ipc.pc1 }}"], pc2: ["VLAN {{ A }}", "{{ ip_at('pc2', 'm1', true) }}"], r1: [] }
+flows:
+  - { path: [pc1, sw1, pc2], tone: va }
+  - { path: [pc2, sw1, pc1], tone: ok }
+notes: ["pc1 의 요청이 들어옵니다", "같은 VLAN 의 포트로 나갑니다", "pc2 가 응답합니다", "같은 길로 돌아옵니다"]
+```
+
+다시 `0% packet loss` 입니다. 실무에서 자리를 옮긴 직원의 PC 가 안 될 때 스위치 포트의 VLAN 부터 보는 이유입니다.
+스위치가 배운 MAC 주소에도 VLAN 번호가 함께 적힙니다.
+
+```
+# sw1
+sw1# show mac address-table
+```
+
+```
+Vlan    Mac Address       Type        Ports
+----    -----------       --------    -----
+  {{ A }}    {{ dotted.pc1 }}    DYNAMIC     {{ p1 }}
+  {{ A }}    {{ dotted.pc2 }}    DYNAMIC     {{ p2 }}
+```
+
+`pc2` 의 포트를 VLAN {{ B }} 으로 되돌립니다.
+
+```
+# sw1
+sw1# configure terminal
+sw1(config)# interface {{ p2 }}
+sw1(config-if)# switchport access vlan {{ B }}
+sw1(config-if)# end
+```
+
+### 3.4 라우터 쪽 포트를 트렁크로 만듭니다 (할 일 ②)
+
+`{{ p3 }}` 로 두 VLAN 을 모두 보냅니다. native VLAN 으로 쓸 {{ N }} 도 만듭니다.
+
+```
+# sw1
+sw1# configure terminal
+sw1(config)# vlan {{ N }}
+sw1(config-vlan)# name {{ vlans[999].name }}
+sw1(config-vlan)# interface {{ p3 }}
+sw1(config-if)# switchport mode trunk
+sw1(config-if)# switchport trunk native vlan {{ N }}
+sw1(config-if)# switchport trunk allowed vlan {{ A }},{{ B }},{{ N }}
+sw1(config-if)# end
+```
+
+**확인**
+
+```
+# sw1
+sw1# show interfaces trunk
+```
+
+```
+Port        Mode             Encapsulation  Status        Native vlan
+{{ p3 }}        on               802.1q         trunking      {{ N }}
+
+Port        Vlans allowed on trunk
+{{ p3 }}        {{ A }},{{ B }},{{ N }}
+
+Port        Vlans allowed and active in management domain
+{{ p3 }}        {{ A }},{{ B }},{{ N }}
+```
+
+가운데 표는 허용한 VLAN, 마지막 표는 그중 실제로 만들어져 있는 VLAN 입니다. 둘이 다르면 `vlan` 명령으로 만들지 않은 번호가 있습니다.
+
+`show vlan brief` 를 다시 치면 `{{ p3 }}` 이 보이지 않습니다. 그 표에는 access port 만 나옵니다.
+
+### 3.5 태그를 눈으로 봅니다 (할 일 ③)
+
+트렁크의 반대쪽인 `r1` 에서 캡처합니다. `-e` 는 MAC 주소와 태그까지 보여 달라는 옵션입니다.
+
+```bash
+# r1 - linux
+sudo tcpdump -i {{ r }} -e -nn arp
+```
+
+켜 둔 채로 두 PC 에서 ping 을 보냅니다. 응답은 오지 않아도 됩니다. broadcast 인 ARP Request 가 트렁크로 나가는 것을 보려고 합니다.
+
+```bash
+# pc1
+sudo ip neigh flush dev eth1
+ping -c 1 {{ pc2 }}
+```
+
+```bash
+# pc2
+sudo ip neigh flush dev eth1
+ping -c 1 {{ ip.pc1 }}
+```
+
+`r1` 에 이렇게 보입니다. 응답이 없으면 PC 가 몇 번 다시 물어보므로 같은 줄이 여러 번 나옵니다.
+
+```
+{{ mac.pc1 }} > ff:ff:ff:ff:ff:ff, ethertype 802.1Q (0x8100), length 46: vlan {{ A }}, p 0,
+    ethertype ARP (0x0806), Request who-has {{ pc2 }} tell {{ ip.pc1 }}, ...
+{{ mac.pc2 }} > ff:ff:ff:ff:ff:ff, ethertype 802.1Q (0x8100), length 46: vlan {{ B }}, p 0,
+    ethertype ARP (0x0806), Request who-has {{ ip.pc1 }} tell {{ pc2 }}, ...
+```
+
+2.4 에서 본 칸이 그대로 있습니다. `0x8100` 이 태그라는 표시, `vlan {{ A }}` 이 번호, `p 0` 이 우선순위입니다.
+
+```labdiagram
+kind: spans
+title: 캡처 한 줄에서 태그 찾기
+parts:
+  - { text: "802.1Q (0x8100)", under: "태그 표시" }
+  - { text: " … " }
+  - { text: "vlan {{ A }}", under: "번호" }
+  - { text: ", " }
+  - { text: "p 0", under: "우선순위" }
+```
+
+#### PC 쪽에는 태그가 없습니다
+
+`r1` 의 캡처는 켜 두고, `pc1` 에서도 같은 프레임을 봅니다. 뒤의 `ping` 이 끝나면 캡처도 저절로 끝납니다.
+
+```bash
+# pc1
+sudo ip neigh flush dev eth1
+sudo timeout 4 tcpdump -i eth1 -e -nn arp & sleep 1; ping -c 1 {{ pc2 }}; wait
+```
+
+```
+{{ mac.pc1 }} > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 42: Request who-has {{ pc2 }} tell {{ ip.pc1 }}, ...
+```
+
+`802.1Q` 와 `vlan` 이 없습니다. `sw1` 이 트렁크로 내보내면서 붙였습니다.
+
+```labdiagram
+kind: topo
+title: 같은 프레임을 두 곳에서 본 결과
+stage: m2
+{{ capv }}
+flows:
+  - { path: [pc1, sw1, r1], tone: va, labels: ["태그 없음", "VLAN {{ A }}"] }
+  - { path: [pc2, sw1, r1], tone: vb, labels: ["태그 없음", "VLAN {{ B }}"] }
+notes: ["pc1 의 eth1 에서 캡처한 자리입니다. 태그가 없습니다", "r1 의 {{ r }} 에서 캡처한 자리입니다. vlan {{ A }} 이 보입니다", "pc2 가 보낸 프레임에도 태그가 없습니다", "같은 케이블이지만 vlan {{ B }} 으로 보입니다"]
+```
+
+### 3.6 allowed VLAN 에서 하나를 뺍니다 (할 일 ④)
+
+`r1` 의 캡처를 켜 둔 채로, 트렁크 목록에서 VLAN {{ B }} 을 뺍니다.
+
+```
+# sw1
+sw1# configure terminal
+sw1(config)# interface {{ p3 }}
+sw1(config-if)# switchport trunk allowed vlan remove {{ B }}
+sw1(config-if)# end
+sw1# show interfaces trunk
+```
+
+3.5 처럼 두 PC 에서 ping 을 다시 보냅니다.
+
+```bash
+# pc1
+sudo ip neigh flush dev eth1
+ping -c 1 {{ pc2 }}
+```
+
+```bash
+# pc2
+sudo ip neigh flush dev eth1
+ping -c 1 {{ ip.pc1 }}
+```
+
+`r1` 에는 `vlan {{ A }}` 만 새로 나옵니다. VLAN {{ B }} 의 프레임은 트렁크로 나가지 않았습니다.
+
+```labdiagram
+kind: topo
+title: 목록에서 VLAN {{ B }} 을 뺀 상태
+stage: m2
+{{ capv }}
+flows:
+  - { path: [pc1, sw1, r1], tone: va, labels: ["", "VLAN {{ A }}"] }
+  - { path: [pc2, sw1], tone: vb }
+  - { path: [sw1, r1], stop: true, tone: warn, labels: ["VLAN {{ B }}"] }
+```
+
+목록에 다시 넣습니다.
+
+```
+# sw1
+sw1# configure terminal
+sw1(config)# interface {{ p3 }}
+sw1(config-if)# switchport trunk allowed vlan add {{ B }}
+sw1(config-if)# end
+```
+
+> 주의 — VLAN 을 추가할 때 `add` 를 빠뜨리고 `switchport trunk allowed vlan 30` 이라고 치면 목록이 30 하나로 바뀝니다. 다른 VLAN 의 통신이 모두 끊깁니다.
+
+### 3.7 native VLAN 을 바꿔 봅니다
+
+native VLAN 을 {{ A }} 으로 바꾸면 VLAN {{ A }} 의 프레임이 태그 없이 나갑니다.
+
+```
+# sw1
+sw1# configure terminal
+sw1(config)# interface {{ p3 }}
+sw1(config-if)# switchport trunk native vlan {{ A }}
+sw1(config-if)# end
+```
+
+```bash
+# pc1
+sudo ip neigh flush dev eth1
+ping -c 1 {{ pc2 }}
+```
+
+`r1` 의 캡처를 봅니다.
+
+```
+{{ mac.pc1 }} > ff:ff:ff:ff:ff:ff, ethertype ARP (0x0806), length 42: Request who-has {{ pc2 }} tell {{ ip.pc1 }}, ...
+```
+
+```labdiagram
+kind: path
+title: native VLAN 에 따라 달라지는 VLAN {{ A }} 의 프레임
+nodes: [sw1, r1]
+cases:
+  - title: "native VLAN 이 {{ N }} 일 때"
+    hops: [ { from: sw1, to: r1, frame: {{ A }} } ]
+  - title: "native VLAN 이 {{ A }} 일 때"
+    hops: [ { from: sw1, to: r1, frame: none } ]
+    result: "r1 은 이 프레임이 VLAN {{ A }} 인지 알 수 없습니다"
+    tone: warn
+```
+
+{{ N }} 으로 되돌리고, `r1` 의 캡처는 `Ctrl` + `C` 로 끝냅니다.
+
+```
+# sw1
+sw1# configure terminal
+sw1(config)# interface {{ p3 }}
+sw1(config-if)# switchport trunk native vlan {{ N }}
+sw1(config-if)# end
+```
+
+---
+
+## 4. 확인합니다
+
+만든 설정을 처음부터 끝까지 한 번 봅니다.
+
+```
+# sw1
+sw1# show running-config
+```
+
+```
+interface {{ p1 }}
+ description pc1
+ switchport access vlan {{ A }}
+ switchport mode access
+!
+interface {{ p2 }}
+ description pc2
+ switchport access vlan {{ B }}
+ switchport mode access
+!
+interface {{ p3 }}
+ description r1
+ switchport trunk native vlan {{ N }}
+ switchport trunk allowed vlan {{ A }},{{ B }},{{ N }}
+ switchport mode trunk
+```
+
+지금 설정은 메모리에만 있어서 스위치를 다시 켜면 사라집니다. 실무에서는 작업이 끝나면 꼭 저장합니다.
+
+```
+# sw1
+sw1# copy running-config startup-config
+```
+
+`[OK]` 가 나오면 웹 콘솔의 [검증] 을 누릅니다.
+
+---
+
+## 5. 따라 하다 막히면
+
+| 화면 | 이유 | 할 일 |
+|---|---|---|
+| `% Invalid input detected at '^' marker.` | `^` 가 가리키는 자리가 틀렸거나 모드가 다릅니다 | 프롬프트를 보고 모드부터 맞춥니다 |
+| `% Incomplete command.` | 뒤에 더 적을 말이 있습니다 | 한 칸 띄고 `?` |
+| `% Ambiguous command` | 줄여 쓴 말이 둘 이상과 맞습니다 | 몇 글자 더 칩니다 |
+| `Access VLAN does not exist. Creating vlan` | 없는 VLAN 이라 새로 만들었습니다 | 번호를 잘못 쳤는지 봅니다 |
+| `r1` 의 캡처에 아무것도 안 나옵니다 | 트렁크가 아니거나 PC 가 ARP 를 보내지 않았습니다 | `show interfaces trunk`, 그다음 `ip neigh flush` 뒤 ping |
+| `show interfaces trunk` 에 아무것도 안 나옵니다 | 트렁크로 만든 포트가 없습니다 | 3.4 를 다시 합니다 |
+
+어디서 달라졌는지 모르겠으면 [이 모듈 적용] 을 누르고 3.1 부터 다시 하면 됩니다.
+
+---
+
+## 6. 정리
+
+```labdiagram
+kind: flow
+title: 이 포트는 access 인가 trunk 인가
+rows:
+  - [ { shape: decision, title: "반대쪽 장비가 태그를 읽는가" } ]
+  - [ { label: 아니오, title: "access port", lines: ["PC · 서버 · 프린터", "VLAN 하나"] },
+      { label: 예, title: "trunk port", lines: ["스위치 · 라우터 · 방화벽", "VLAN 여러 개"], tone: ok } ]
+```
+
+| 확인할 것 | 명령 | 정상이라면 |
+|---|---|---|
+| PC 포트의 VLAN | `show vlan brief` | 포트가 맞는 VLAN 줄에 있습니다 |
+| 트렁크로 동작하는가 | `show interfaces trunk` | 포트가 보이고 `trunking` 입니다 |
+| 트렁크로 보내는 VLAN | `show interfaces trunk` 의 가운데 표 | 필요한 VLAN 이 모두 있습니다 |
+| 어느 VLAN 에서 배운 MAC 인가 | `show mac address-table` | PC 의 MAC 이 맞는 VLAN 과 포트에 |
+
+---
+
+## 7. 흔한 오해
+
+| 오해 | 사실 |
+|---|---|
+| PC 에도 VLAN 번호를 설정해야 합니다 | access port 에 연결하면 PC 는 VLAN 을 몰라도 됩니다 |
+| 태그는 프레임이 도착할 때까지 붙어 있습니다 | 트렁크 구간에만 있습니다. access port 로 나갈 때 뗍니다 |
+| VLAN 이 달라도 IP 대역이 같으면 통신됩니다 | 되지 않습니다. 3.2 에서 확인했습니다 |
+| 트렁크는 속도를 높이는 설정입니다 | 여러 VLAN 을 함께 보내는 설정입니다. 케이블 여러 개를 묶어 속도를 높이는 것은 EtherChannel 입니다 |
+| VLAN 을 만들면 바로 나뉩니다 | 포트를 넣어야 나뉩니다 |
+
+---
+
+## 다음 — 퀴즈와 검증
+
+1. **퀴즈** — 화면 위의 [퀴즈] 를 눌러 개념을 확인합니다. 틀린 문항에는 다시 읽을 교재 위치가 함께 나옵니다.
+2. **검증** — [검증] 을 누르면 `sw1` 의 VLAN 과 트렁크를 콘솔이 확인합니다.
+
+둘 다 몇 번이든 다시 할 수 있습니다.
+
+다음 「IP 주소」에서는 두 VLAN 에 서로 다른 IP 대역을 주고, 트렁크로 연결한 라우터로 두 부서를 통신하게 만듭니다.

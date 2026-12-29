@@ -20,23 +20,29 @@ TONE = {"":     ("#ffffff", "#b3b3b3"),
         "warn": ("#fff4e0", "#d6b656"),
         "node": ("#f2f2f2", "#999999"),
         "soft": ("#fafafa", "#cccccc"),
+        "va":   ("#d5e6ff", "#2f6fd0"),      # VLAN 10
+        "vb":   ("#f6dcf0", "#a83a8e"),      # VLAN 20
+        "vn":   ("#e6e6e6", "#8c8c8c"),      # 그 밖의 VLAN
+        "zone": ("#fbfbfb", "#c8c8c8"),
         "dot":  ("#666666", "#666666")}
+
+LINE = {"warn": "#d79b00", "va": "#2f6fd0", "vb": "#a83a8e", "ok": "#1a7f37", "flow": "#0070f3"}
 
 
 def drawio(spec, title="구성도"):
     sc = D.build(spec)
-    cells, n = [], [1]
+    cells, tags, n = [], [], [1]
 
     def nid():
         n[0] += 1
         return f"c{n[0]}"
 
     for b in sc.boxes:
-        fill, stroke = TONE.get(b["tone"], TONE[""])
+        fill, stroke = TONE.get(b["tone"].replace("tag", "").strip(), TONE[""])
         # 플로우차트의 마름모·합류점. draw.io 에도 같은 모양으로 나가야
         # 열어 본 사람이 화면에서 본 그림과 같은 것으로 읽는다.
         shape = {"diamond": "shape=rhombus;", "dot": "ellipse;"}.get(b.get("shape"), "")
-        cells.append(
+        (tags if b["tone"].startswith("tag") else cells).append(
             f'<mxCell id="{nid()}" value="" style="{shape}'
             f'rounded={1 if b["rx"] and not shape else 0};'
             f'arcSize={min(50, int(b["rx"] * 6))};whiteSpace=wrap;html=1;'
@@ -56,11 +62,13 @@ def drawio(spec, title="구성도"):
             f'width="{g["w"]*S:.0f}" height="{g["h"]*S:.0f}" as="geometry"/></mxCell>')
 
     for l in sc.lines:
+        if l["cls"].startswith("fh"):        # 화면용 화살촉. draw.io 는 선이 화살촉을 갖는다
+            continue
         pts = l["pts"]
         way = "".join(f'<mxPoint x="{x*S:.0f}" y="{y*S:.0f}"/>' for x, y in pts[1:-1])
         dash = ";dashed=1" if "dash" in l["cls"] else ""
-        color = "#d79b00" if "warn" in l["cls"] else "#666666"
-        end = "classic" if l["arrow"] == "end" else "none"
+        color = next((c for k, c in LINE.items() if k in l["cls"].split()), "#666666")
+        end = "classic" if l["arrow"] else "none"
         cells.append(
             f'<mxCell id="{nid()}" value="" style="edgeStyle=orthogonalEdgeStyle;'
             f'rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow={end};'
@@ -71,6 +79,7 @@ def drawio(spec, title="구성도"):
             f'{f"<Array as=\"points\">{way}</Array>" if way else ""}'
             f'</mxGeometry></mxCell>')
 
+    cells += tags                        # 흐름의 번호표는 선 위에 얹는다
     for t in sc.texts:
         align = {"start": "left", "middle": "center", "end": "right"}[t["anchor"]]
         bold = 1 if " b" in f' {t["cls"]} ' or t["cls"].endswith("b") else 0

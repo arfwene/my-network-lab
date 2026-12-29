@@ -1,6 +1,6 @@
 <!-- 자동 생성. 원본: docs/appendix/flowchart.md.j2  ·  생성: make appendix -->
 
-# 부록 ② 트러블슈팅 플로우차트
+# 부록 ③ 트러블슈팅 플로우차트
 
 신고를 받은 뒤 원인을 찾아가는 순서입니다. 0번에서 시작해 `[A]` ~ `[F]` 로 넘어갑니다.
 제목 끝의 `→ M?` 는 그 내용을 다룬 모듈입니다.
@@ -39,7 +39,7 @@ rows:
 
 ---
 
-## [A] 링크가 UP 이 아니다  → 「스위칭 기초」
+## [A] 링크가 UP 이 아니다  → 「스위칭 기초」 · 「VLAN 과 트렁크」
 
 ```labdiagram
 kind: flow
@@ -47,8 +47,8 @@ title: "링크 점검 순서"
 rows:
   - [ { title: "① UP 이 붙어 있는가", lines: ["ip addr", "없으면 → 내가 꺼 둔 것입니다"] } ]
   - [ { title: "② NO-CARRIER 가 없는가", lines: ["ip addr", "있으면 → 케이블 · 상대 포트 · 상대 장비"] } ]
-  - [ { title: "③ 포트가 브리지에 들어 있는가", lines: ["bridge link show", "없으면 → 브리지에 넣습니다"] } ]
-  - [ { title: "④ VLAN 이 양쪽에서 같은가", lines: ["bridge vlan show dev <트렁크>", "다르면 → 그 VLAN 만 안 됩니다"] } ]
+  - [ { title: "③ 스위치 포트가 켜져 있는가", lines: ["show interfaces status", "disabled 면 → no shutdown"] } ]
+  - [ { title: "④ VLAN 이 맞는가", lines: ["show vlan brief", "show interfaces trunk", "다르면 → 그 VLAN 만 안 됩니다"] } ]
 ```
 
 ①②는 링크 자체를 보고, ③④는 스위치가 프레임을 맞는 곳으로 보내는지 봅니다. 고치는 명령은 이렇습니다.
@@ -56,8 +56,8 @@ rows:
 | 문제 | 이 랩 | Cisco IOS |
 |---|---|---|
 | ① 인터페이스가 꺼져 있다 | `sudo ip link set <if> up` | `no shutdown` |
-| ③ 포트가 브리지에 없다 | `sudo ip link set <if> master br0` | 해당 없음 |
-| ④ VLAN 이나 native VLAN 이 다르다 | `bridge vlan show` 를 양쪽에서 비교합니다 | `show interfaces trunk` 를 양쪽에서 비교합니다 |
+| ③ 스위치 포트가 꺼져 있다 | 스위치에서 `no shutdown` | `no shutdown` |
+| ④ VLAN 이나 native VLAN 이 다르다 | `show interfaces trunk` 를 양쪽에서 비교합니다 | `show interfaces trunk` 를 양쪽에서 비교합니다 |
 
 ---
 

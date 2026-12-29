@@ -1,0 +1,955 @@
+#!/usr/bin/python3
+"""Cisco IOS 형식의 스위치 명령창.
+
+프레임을 옮기는 일은 리눅스 브리지(br0)가 한다. 이 프로그램은 IOS 명령을 받아
+running-config 를 고치고, 그 내용대로 브리지의 VLAN 과 포트를 맞춘다.
+
+  switch-cli                       명령창을 연다 (접속하면 자동으로 열린다)
+  switch-cli -c 'show vlan brief'  한 줄만 실행한다
+  switch-cli --boot                startup-config 로 브리지를 만든다 (lab-switch.service)
+
+설정은 두 파일이고 형식이 같다.
+  /run/lab-switch/running-config   지금 설정. 재부팅하면 사라진다
+  /etc/lab-switch/startup-config   켜질 때 읽는 설정. `write memory` 가 여기 저장한다
+"""
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import termios
+import time
+import tty
+import unicodedata
+
+BR = "br0"
+RUN = os.environ.get("LAB_SWITCH_RUN", "/run/lab-switch")
+ETC = os.environ.get("LAB_SWITCH_ETC", "/etc/lab-switch")
+RUNNING, STARTUP = f"{RUN}/running-config", f"{ETC}/startup-config"
+AGING = 300
+ALL = frozenset(range(1, 4095))
+
+
+class CliError(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ 값 읽기
+def vlan_list(text):
+    out = set()
+    for part in text.split(","):
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
+        if not m:
+            return None
+        a, b = int(m[1]), int(m[2] or m[1])
+        if not 1 <= a <= b <= 4094:
+            return None
+        out |= set(range(a, b + 1))
+    return out
+
+
+def vlan_text(vs):
+    out, vs = [], sorted(vs)
+    i = 0
+    while i < len(vs):
+        j = i
+        while j + 1 < len(vs) and vs[j + 1] == vs[j] + 1:
+            j += 1
+        out.append(str(vs[i]) if i == j else f"{vs[i]}{',' if j == i + 1 else '-'}{vs[j]}")
+        i = j + 1
+    return ",".join(out) or "none"
+
+
+def port_name(text):
+    """eth1. Cisco 식 이름(Gi0/1)으로 적어도 같은 번호의 포트로 읽는다."""
+    m = re.fullmatch(r"(?:e|eth|ethernet|fa|fastethernet|gi|gigabitethernet)(?:\d+/)*(\d+)", text.lower())
+    return f"eth{int(m[1])}" if m else None
+
+
+def port_range(text):
+    out = []
+    for part in re.sub(r"\s*([-,])\s*", r"\1", text.strip()).split(","):
+        first, _, last = part.partition("-")
+        a = port_name(first)
+        b = port_name(last if not last.isdigit() else "eth" + last) if last else a
+        if not a or not b or int(a[3:]) > int(b[3:]):
+            return None
+        out += [f"eth{n}" for n in range(int(a[3:]), int(b[3:]) + 1)]
+    return out
+
+
+def dotted(mac):
+    h = mac.replace(":", "")
+    return f"{h[:4]}.{h[4:8]}.{h[8:]}"
+
+
+def colon(text):
+    h = re.sub(r"[.:-]", "", text.lower())
+    return ":".join(h[i:i + 2] for i in range(0, 12, 2)) if re.fullmatch(r"[0-9a-f]{12}", h) else None
+
+
+# ------------------------------------------------------------------ 커널
+def sh(*argv, check=True):
+    r = subprocess.run(argv, capture_output=True, text=True)
+    if check and r.returncode:
+        raise CliError(f"% {' '.join(argv)}: {r.stderr.strip() or r.returncode}")
+    return r.stdout
+
+
+def js(*argv):
+    return json.loads(sh(*argv) or "[]")
+
+
+def ports():
+    """이 장비의 스위치 포트. 관리망(mgmt0)은 스위치 포트가 아니다."""
+    return sorted((n for n in os.listdir("/sys/class/net") if re.fullmatch(r"eth\d+", n)), key=lambda n: int(n[3:]))
+
+
+def links():
+    return {d["ifname"]: d for d in js("ip", "-j", "-s", "link", "show")}
+
+
+def fdb():
+    out = []
+    for e in js("bridge", "-j", "fdb", "show", "br", BR):
+        if e.get("state") == "permanent" or "self" in e.get("flags", []) or e.get("master") not in (None, BR):
+            continue
+        if re.fullmatch(r"eth\d+", e.get("ifname", "")):
+            out.append((e.get("vlan", 1), e["mac"], e["ifname"]))
+    return sorted(set(out))
+
+
+# ------------------------------------------------------------------ 설정
+class Port:
+    def __init__(self):
+        self.desc, self.mode, self.access = "", None, 1
+        self.native, self.allowed, self.down = 1, ALL, False
+
+
+class Config:
+    def __init__(self):
+        self.host, self.vlans, self.ports, self.aging = "Switch", {1: "default"}, {}, AGING
+
+    def port(self, name):
+        return self.ports.setdefault(name, Port())
+
+    def vlan_name(self, v):
+        return self.vlans.get(v) or f"VLAN{v:04d}"
+
+    def text(self, only=None):
+        o = []
+        if not only:
+            o += [f"hostname {self.host}", "!"]
+            if self.aging != AGING:
+                o += [f"mac address-table aging-time {self.aging}", "!"]
+            for v in sorted(self.vlans):
+                if v != 1:
+                    o += [f"vlan {v}"] + ([f" name {self.vlans[v]}"] if self.vlans[v] else []) + ["!"]
+        for n in sorted(self.ports, key=lambda n: int(n[3:])):
+            if only and n != only:
+                continue
+            p = self.ports[n]
+            o.append(f"interface {n}")
+            if p.desc:
+                o.append(f" description {p.desc}")
+            if p.access != 1:
+                o.append(f" switchport access vlan {p.access}")
+            if p.native != 1:
+                o.append(f" switchport trunk native vlan {p.native}")
+            if p.allowed != ALL:
+                o.append(f" switchport trunk allowed vlan {vlan_text(p.allowed)}")
+            if p.mode:
+                o.append(f" switchport mode {p.mode}")
+            if p.down:
+                o.append(" shutdown")
+            o.append("!")
+        return "\n".join(o + ["end"]) + "\n"
+
+    def carried(self, p):
+        """이 포트에 있어야 할 VLAN. {번호: 태그 없이 오가는가}"""
+        if p.mode == "trunk":
+            return {v: v == p.native for v in p.allowed & self.vlans.keys()}
+        return {p.access: True} if p.access in self.vlans else {}
+
+    def apply(self):
+        """브리지를 이 설정과 같게 만든다. 이미 같은 것은 건드리지 않아 통신이 끊기지 않는다."""
+        have = {}
+        for d in js("bridge", "-j", "vlan", "show"):
+            for v in d.get("vlans", []):
+                f = v.get("flags", [])
+                for n in range(v["vlan"], v.get("vlanEnd", v["vlan"]) + 1):
+                    have.setdefault(d["ifname"], {})[n] = "PVID" in f and "Egress Untagged" in f
+        lk = links()
+        for n, p in self.ports.items():
+            if n not in lk:
+                continue
+            want, now = self.carried(p), have.get(n, {})
+            for v in now:
+                if want.get(v) != now[v]:
+                    sh("bridge", "vlan", "del", "dev", n, "vid", str(v))
+            for v, untagged in want.items():
+                if now.get(v) != untagged:
+                    sh("bridge", "vlan", "add", "dev", n, "vid", str(v), *(["pvid", "untagged"] if untagged else []))
+            up = "UP" in lk[n]["flags"]
+            if up == p.down:
+                sh("ip", "link", "set", n, "down" if p.down else "up")
+        sh("ip", "link", "set", BR, "type", "bridge", "ageing_time", str(self.aging * 100))
+
+
+def read_config(path):
+    """설정 파일을 명령창과 같은 문법으로 읽는다."""
+    cli = Cli(Config(), loading=True)
+    cli.mode = "config"
+    with open(path, encoding="utf-8") as f:
+        for i, line in enumerate(f, 1):
+            if line.strip() == "end":
+                break
+            try:
+                cli.run(line.rstrip("\n"))
+            except CliError as e:
+                raise CliError(f"{path} {i}번째 줄 `{line.strip()}`: {e}") from None
+    return cli.cfg
+
+
+def write_file(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(path + ".new", 0o644)
+    os.replace(path + ".new", path)
+
+
+def boot():
+    cfg = read_config(STARTUP)
+    # 이름을 바꾸는 중일 수 있어 포트가 나타나기를 기다린다. 없는 채로 끝내면
+    # 포트 없는 스위치가 정상인 것처럼 남는다.
+    end = time.time() + 30
+    while miss := [n for n in cfg.ports if not os.path.exists(f"/sys/class/net/{n}")]:
+        if time.time() > end:
+            raise CliError(f"스위치 포트를 찾지 못했다: {' '.join(miss)}\n"
+                           "  다시 시도하려면: systemctl restart lab-switch")
+        time.sleep(0.5)
+    sh("ip", "link", "del", BR, check=False)
+    sh("ip", "link", "add", "name", BR, "type", "bridge")
+    sh("ip", "link", "set", BR, "type", "bridge", "vlan_filtering", "1", "vlan_default_pvid", "0")
+    sh("ip", "link", "set", BR, "up")
+    for n in cfg.ports:
+        sh("ip", "link", "set", n, "master", BR)
+    cfg.apply()
+    got = set(os.listdir(f"/sys/class/net/{BR}/brif"))
+    if got != set(cfg.ports):
+        raise CliError(f"{BR} 에 포트가 {len(got)}/{len(cfg.ports)} 개만 꽂혔다")
+    write_file(RUNNING, cfg.text())
+
+
+# ------------------------------------------------------------------ 문법
+#  한 줄이 명령 하나다. <…> 는 값이고 나머지는 줄여 칠 수 있는 낱말이다.
+SHOW = """
+show interfaces
+show interfaces status
+show interfaces trunk
+show interfaces <IF>
+show interfaces <IF> status
+show interfaces <IF> switchport
+show ip interface brief
+show mac address-table
+show mac address-table dynamic
+show mac address-table interface <IF>
+show mac address-table vlan <VLAN>
+show mac address-table address <MAC>
+show mac address-table aging-time
+show spanning-tree
+show version
+show vlan
+show vlan brief
+show vlan id <VLAN>
+"""
+GRAMMAR = {
+    "user": SHOW + """
+enable
+exit
+logout
+quit
+lab-whereami
+linux
+terminal length <NUM>
+""",
+    "exec": SHOW + """
+clear mac address-table dynamic
+configure terminal
+copy running-config startup-config
+disable
+enable
+exit
+logout
+quit
+lab-whereami
+reload
+linux
+show running-config
+show running-config interface <IF>
+show startup-config
+terminal length <NUM>
+write
+write memory
+""",
+    "config": """
+configure terminal
+end
+exit
+hostname <WORD>
+interface <IF>
+interface range <RANGE>
+mac address-table aging-time <SECS>
+no mac address-table aging-time
+no vlan <VLANS>
+vlan <VLANS>
+""",
+    "if": """
+description <LINE>
+no description
+no shutdown
+no switchport access vlan
+no switchport mode
+no switchport trunk allowed vlan
+no switchport trunk native vlan
+shutdown
+switchport access vlan <VLAN>
+switchport mode access
+switchport mode trunk
+switchport trunk allowed vlan <VLANS>
+switchport trunk allowed vlan add <VLANS>
+switchport trunk allowed vlan all
+switchport trunk allowed vlan except <VLANS>
+switchport trunk allowed vlan none
+switchport trunk allowed vlan remove <VLANS>
+switchport trunk encapsulation dot1q
+switchport trunk native vlan <VLAN>
+""",
+    "vlan": """
+name <WORD>
+no name
+""",
+}
+GRAMMAR = {k: [l.split() for l in v.strip().splitlines() if l.strip()] for k, v in GRAMMAR.items()}
+
+HELP = {
+    "access": "access port 의 VLAN 을 정합니다", "add": "지금 목록에 더합니다", "address": "MAC 주소로 찾습니다",
+    "address-table": "MAC 주소 테이블", "aging-time": "쓰지 않는 MAC 주소를 지우는 시간", "all": "모든 VLAN",
+    "allowed": "trunk 로 보낼 VLAN", "brief": "한 줄씩 줄여서 봅니다", "clear": "배운 내용을 지웁니다",
+    "configure": "설정 모드로 들어갑니다", "copy": "설정을 저장합니다", "description": "포트에 설명을 적습니다",
+    "disable": "user 모드로 돌아갑니다", "dot1q": "802.1Q 태그", "dynamic": "스스로 배운 항목",
+    "enable": "privileged 모드로 들어갑니다", "encapsulation": "태그 방식", "end": "설정 모드를 끝냅니다",
+    "except": "적은 VLAN 을 뺀 나머지", "exit": "한 단계 나갑니다", "hostname": "장비 이름을 정합니다",
+    "linux": "리눅스 셸로 나갑니다", "id": "VLAN 번호로 찾습니다", "interface": "포트", "interfaces": "포트의 상태", "ip": "IP 정보",
+    "lab-whereami": "포트마다 어디에 연결되어 있는지 봅니다", "length": "한 화면의 줄 수", "logout": "접속을 끝냅니다",
+    "mac": "MAC 주소 테이블", "memory": "startup-config 에 저장합니다", "mode": "access 와 trunk 중에서 고릅니다",
+    "name": "VLAN 이름을 정합니다", "native": "태그 없이 오가는 VLAN", "no": "설정을 지우거나 반대로 합니다",
+    "none": "아무 VLAN 도 보내지 않습니다", "quit": "한 단계 나갑니다", "range": "포트 여러 개를 함께 설정합니다",
+    "reload": "저장된 설정으로 다시 시작합니다", "remove": "지금 목록에서 뺍니다", "running-config": "지금 설정",
+    "show": "상태와 설정을 봅니다", "shutdown": "포트를 끕니다",
+    "spanning-tree": "STP 상태", "startup-config": "저장된 설정", "status": "포트마다 한 줄씩 봅니다",
+    "switchport": "포트의 VLAN 설정", "terminal": "터미널", "trunk": "trunk 포트", "version": "장비 정보",
+    "vlan": "VLAN", "write": "설정을 저장합니다",
+}
+HELP_AT = {("mode", "access"): "PC 나 서버를 연결하는 포트", ("mode", "trunk"): "여러 VLAN 을 태그로 구분하는 포트",
+           ("no", "shutdown"): "포트를 켭니다"}
+
+
+def number(lo, hi):
+    return lambda t: int(t) if t.isdigit() and lo <= int(t) <= hi else None
+
+
+KIND = {
+    "<VLAN>": ("<1-4094>", "VLAN 번호", number(1, 4094)),
+    "<VLANS>": ("WORD", "VLAN 번호. 여러 개면 10,20 이나 10-20", vlan_list),
+    "<IF>": ("ethN", "포트 이름. 예: eth1", port_name),
+    "<RANGE>": ("ethN-N", "포트 범위. 예: eth1-2", port_range),
+    "<MAC>": ("H.H.H", "MAC 주소. 예: 5254.0011.0001", colon),
+    "<SECS>": ("<10-1000000>", "초", number(10, 1000000)),
+    "<NUM>": ("<0-512>", "줄 수", number(0, 512)),
+    "<WORD>": ("WORD", "이름", lambda t: t if re.fullmatch(r"[\w.-]{1,32}", t) else None),
+    "<LINE>": ("LINE", "설명", lambda t: t.strip()[:200] or None),
+}
+REST = ("<LINE>", "<RANGE>")            # 줄 끝까지를 값 하나로 받는다
+
+
+class Bad(CliError):
+    """어디까지 읽었는지 함께 들고 있는 문법 오류."""
+
+    def __init__(self, at, kind, line):
+        self.at, self.kind, self.line = at, kind, line
+        super().__init__({"ambiguous": f'% Ambiguous command:  "{line.strip()}"',
+                          "incomplete": "% Incomplete command."}.get(kind, "% Invalid input detected at '^' marker."))
+
+
+def walk(rows, line, partial=False):
+    """line 을 문법과 맞춘다. (남은 후보, 끝 낱말) 을 돌려준다.
+
+    partial 이면 마지막 낱말은 아직 치는 중으로 보고 맞추지 않는다.
+    """
+    toks = [(m.group(), m.start()) for m in re.finditer(r"\S+", line)]
+    last = ""
+    if partial and toks and not line[-1:].isspace():
+        last = toks.pop()[0]
+    live = [(r, 0, ()) for r in rows]
+    for t, at in toks:
+        nxt = [(r, i, a) for r, i, a in live if i < len(r)]
+        words = {r[i] for r, i, _ in nxt if r[i][0] != "<" and r[i].startswith(t.lower())}
+        if t.lower() in words:
+            words = {t.lower()}
+        if len(words) > 1:
+            raise Bad(at, "ambiguous", line)
+        if words:
+            live = [(r, i + 1, a) for r, i, a in nxt if r[i] in words]
+            continue
+        got = []
+        for r, i, a in nxt:
+            if r[i][0] == "<":
+                v = KIND[r[i]][2](line[at:].strip() if r[i] in REST else t)
+                if v is not None:
+                    got.append((r, i + 1, a + (v,)))
+                    if r[i] in REST:
+                        return got, ""
+        if not got:
+            raise Bad(at, "invalid", line)
+        live = got
+    return live, last
+
+
+def parse(rows, line):
+    live, _ = walk(rows, line)
+    done = [(r, a) for r, i, a in live if i == len(r)]
+    if not done:
+        raise Bad(len(line), "incomplete", line)
+    return " ".join(done[0][0]), done[0][1]
+
+
+# ------------------------------------------------------------------ 명령창
+class Cli:
+    def __init__(self, cfg=None, loading=False):
+        self.cfg, self.loading = cfg, loading
+        self.mode, self.sel, self.out, self.over = "user", [], sys.stdout, False
+
+    def say(self, text=""):
+        if not self.loading:
+            print(text, file=self.out)
+
+    @property
+    def prompt(self):
+        tail = {"user": ">", "exec": "#", "config": "(config)#", "vlan": "(config-vlan)#",
+                "if": "(config-if-range)#" if len(self.sel) > 1 else "(config-if)#"}[self.mode]
+        return self.cfg.host + tail
+
+    def grammars(self):
+        """지금 모드에서 받는 명령들. 하위 모드에서는 전역 설정 명령도 받는다."""
+        return [GRAMMAR[self.mode]] + ([GRAMMAR["config"]] if self.mode in ("if", "vlan") else [])
+
+    def options(self, line):
+        """`?` 와 Tab 이 보여 줄 것. (치던 낱말, {낱말: 설명})"""
+        rows = [r for g in self.grammars() for r in g]
+        m = re.match(r"\s*do\s+", line)
+        if m and self.mode not in ("user", "exec"):
+            rows, line = GRAMMAR["exec"], line[m.end():]
+        live, last = walk(rows, line, partial=True)
+        out, cr = {}, False
+        for r, i, _ in live:
+            if i == len(r):
+                cr = True
+            elif r[i][0] == "<":
+                k = KIND[r[i]]
+                if not last or k[2](last) is not None:
+                    out.setdefault(k[0], k[1])
+            elif r[i].startswith(last.lower()):
+                out[r[i]] = HELP_AT.get((r[i - 1] if i else "", r[i]), HELP.get(r[i], ""))
+        out = dict(sorted(out.items()))
+        if cr and not last:
+            out["<cr>"] = ""
+        return last, out
+
+    def run(self, line):
+        if not line.strip() or line.lstrip()[0] in "!#":
+            return
+        m = re.match(r"\s*do\s+", line)
+        if m and self.mode not in ("user", "exec") and not self.loading:
+            cmd, args = parse(GRAMMAR["exec"], " " * m.end() + line[m.end():])
+            if cmd.startswith(("configure", "disable", "enable", "exit", "logout", "quit")):
+                raise Bad(m.end(), "invalid", line)
+            return self.do_exec(cmd, args)
+        err = None
+        for i, g in enumerate(self.grammars()):
+            try:
+                cmd, args = parse(g, line)
+            except Bad as e:
+                if err is None or e.at > err.at:
+                    err = e
+                continue
+            if self.mode in ("user", "exec"):
+                return self.do_exec(cmd, args)
+            return self.do_config(cmd, args)
+        raise err
+
+    # -------------------------------------------------------------- 설정
+    def do_config(self, cmd, a):
+        if cmd in ("exit", "end"):
+            self.mode = "exec" if cmd == "end" or self.mode == "config" else "config"
+            return
+        if cmd == "configure terminal":
+            self.mode = "config"
+            return
+        if self.loading:
+            return self.edit(cmd, a)
+        if os.geteuid():
+            raise CliError("% 관리자 권한이 필요합니다: sudo switch-cli")
+        with open(f"{RUN}/lock", "w") as lk:         # 창을 둘 열어도 서로 덮어쓰지 않는다
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            self.cfg = read_config(RUNNING)
+            self.edit(cmd, a)
+            write_file(RUNNING, self.cfg.text())
+            self.cfg.apply()
+
+    def edit(self, cmd, a):
+        c = self.cfg
+        if cmd == "hostname <WORD>":
+            c.host = a[0]
+        elif cmd == "vlan <VLANS>":
+            for v in a[0]:
+                c.vlans.setdefault(v, "")
+            self.mode, self.sel = "vlan", sorted(a[0])
+        elif cmd == "no vlan <VLANS>":
+            if 1 in a[0]:
+                raise CliError("%Default VLAN 1 may not be deleted.")
+            for v in a[0]:
+                c.vlans.pop(v, None)
+        elif cmd == "mac address-table aging-time <SECS>":
+            c.aging = a[0]
+        elif cmd == "no mac address-table aging-time":
+            c.aging = AGING
+        elif cmd in ("interface <IF>", "interface range <RANGE>"):
+            names = a[0] if isinstance(a[0], list) else [a[0]]
+            if not self.loading and (bad := [n for n in names if n not in c.ports]):
+                raise CliError(f"% 이 스위치에 없는 포트입니다: {', '.join(bad)} (있는 포트: {', '.join(c.ports)})")
+            for n in names:
+                c.port(n)
+            self.mode, self.sel = "if", names
+        elif self.mode == "vlan":
+            if cmd == "name <WORD>" and len(self.sel) > 1:
+                raise CliError("% 이름은 VLAN 하나씩 정합니다")
+            for v in self.sel:
+                if v == 1:
+                    raise CliError("%Default VLAN 1 may not have its name changed.")
+                c.vlans[v] = a[0] if a else ""
+        else:
+            for n in self.sel:
+                self.edit_port(c.port(n), cmd, a)
+
+    def edit_port(self, p, cmd, a):
+        c = self.cfg
+        if cmd == "description <LINE>":
+            p.desc = a[0]
+        elif cmd == "no description":
+            p.desc = ""
+        elif cmd in ("shutdown", "no shutdown"):
+            p.down = cmd == "shutdown"
+        elif cmd in ("switchport mode access", "switchport mode trunk"):
+            p.mode = cmd.split()[-1]
+        elif cmd == "no switchport mode":
+            p.mode = None
+        elif cmd == "switchport access vlan <VLAN>":
+            if a[0] not in c.vlans:
+                self.say(f"% Access VLAN does not exist. Creating vlan {a[0]}")
+                c.vlans[a[0]] = ""
+            p.access = a[0]
+        elif cmd == "no switchport access vlan":
+            p.access = 1
+        elif cmd == "switchport trunk native vlan <VLAN>":
+            p.native = a[0]
+        elif cmd == "no switchport trunk native vlan":
+            p.native = 1
+        elif cmd.startswith(("switchport trunk allowed", "no switchport trunk allowed")):
+            how = cmd.split()[-2] if a else cmd.split()[-1]
+            p.allowed = frozenset({"add": lambda: p.allowed | a[0], "remove": lambda: p.allowed - a[0],
+                                   "except": lambda: ALL - a[0], "none": set,
+                                   "vlan": lambda: a[0] if a else ALL, "all": lambda: ALL}[how]())
+
+    # -------------------------------------------------------------- 조회와 실행
+    def do_exec(self, cmd, a):
+        if cmd in ("exit", "logout", "quit"):
+            self.over = True
+        elif cmd == "enable":
+            self.mode = "exec"
+        elif cmd == "disable":
+            self.mode = "user"
+        elif cmd == "configure terminal":
+            self.say("Enter configuration commands, one per line.  End with CNTL/Z.")
+            self.mode = "config"
+        elif cmd in ("write", "write memory", "copy running-config startup-config"):
+            self.root()
+            write_file(STARTUP, read_config(RUNNING).text())
+            self.say("Building configuration...\n[OK]")
+        elif cmd == "reload":
+            self.root()
+            if sys.stdin.isatty() and input("Proceed with reload? [confirm] ").strip().lower() not in ("", "y", "yes"):
+                return
+            boot()
+            self.cfg = read_config(RUNNING)
+            self.mode = "user"
+        elif cmd == "clear mac address-table dynamic":
+            self.root()
+            for v, mac, port in fdb():
+                sh("bridge", "fdb", "del", mac, "dev", port, "master", "vlan", str(v), check=False)
+        elif cmd == "linux":
+            u = os.environ.get("SUDO_USER")
+            print("리눅스 셸입니다. exit 를 치면 스위치 명령창으로 돌아갑니다.")
+            sys.stdout.flush()
+            subprocess.run(["runuser", "-l", u, "-c", "LAB_SHELL=1 exec bash -i"] if u and not os.geteuid()
+                           else ["bash", "-i"], env={**os.environ, "LAB_SHELL": "1"})
+        elif cmd == "lab-whereami":
+            sys.stdout.flush()
+            subprocess.run(["lab-whereami"])
+        elif cmd.startswith("show"):
+            self.cfg = read_config(RUNNING)
+            self.show(cmd, a)
+
+    def root(self):
+        if os.geteuid():
+            raise CliError("% 관리자 권한이 필요합니다: sudo switch-cli")
+
+    def known(self, n):
+        if n not in self.cfg.ports:
+            raise CliError(f"% 이 스위치에 없는 포트입니다: {n} (있는 포트: {', '.join(self.cfg.ports)})")
+        return n
+
+    def show(self, cmd, a):
+        c, say = self.cfg, self.say
+        names = sorted(c.ports, key=lambda n: int(n[3:]))
+        for x in a:
+            if isinstance(x, str) and x.startswith("eth"):
+                names = [self.known(x)]
+        if cmd.startswith("show running-config"):
+            t = c.text(names[0] if a else None)
+            say(f"Building configuration...\n\nCurrent configuration : {len(t.encode())} bytes\n!\n{t}")
+        elif cmd == "show startup-config":
+            with open(STARTUP, encoding="utf-8") as f:
+                say("\n".join(l for l in f.read().splitlines() if not l.startswith("! ")))
+        elif cmd in ("show vlan", "show vlan brief", "show vlan id <VLAN>"):
+            if a and a[0] not in c.vlans:
+                raise CliError(f"VLAN id {a[0]} not found in current VLAN database")
+            say("\nVLAN Name                             Status    Ports")
+            say("---- -------------------------------- --------- -------------------------------")
+            for v in sorted(c.vlans):
+                if a and v != a[0]:
+                    continue
+                ps = [n for n in names if (c.ports[n].mode != "trunk" and c.ports[n].access == v)
+                      or (a and v in c.carried(c.ports[n]))]
+                for i in range(0, max(len(ps), 1), 4):
+                    head = f"{v:<4} {c.vlan_name(v):<32} active   " if i == 0 else " " * 47
+                    say(f"{head} {', '.join(ps[i:i + 4])}".rstrip())
+            say()
+        elif cmd == "show mac address-table aging-time":
+            say(f"Global Aging Time:  {c.aging}")
+        elif cmd.startswith("show mac address-table"):
+            rows = [r for r in fdb() if not a or a[0] in r]
+            say("          Mac Address Table\n-------------------------------------------\n")
+            say("Vlan    Mac Address       Type        Ports\n----    -----------       --------    -----")
+            for v, mac, port in rows:
+                say(f"{v:>4}    {dotted(mac)}    DYNAMIC     {port}")
+            say(f"Total Mac Addresses for this criterion: {len(rows)}")
+        elif cmd == "show spanning-tree":
+            say("\nNo spanning tree instance exists.\n")
+        elif cmd == "show version":
+            up = float(open("/proc/uptime").read().split()[0])
+            say(f"{c.host} · Linux {os.uname().release} 의 브리지로 동작하는 랩 스위치\n"
+                f"명령은 Cisco IOS 형식입니다.\n"
+                f"uptime is {int(up // 3600)} hours, {int(up % 3600 // 60)} minutes\n{len(c.ports)} Ethernet interfaces")
+        else:
+            self.show_ports(cmd, names, links())
+
+    def show_ports(self, cmd, names, lk):
+        c, say = self.cfg, self.say
+
+        def state(n):
+            d = lk.get(n, {"flags": []})
+            return "disabled" if "UP" not in d["flags"] else "connected" if "LOWER_UP" in d["flags"] else "notconnect"
+
+        if cmd.endswith("status"):
+            say("\nPort      Name               Status       Vlan       Duplex  Speed Type")
+            for n in names:
+                p = c.ports[n]
+                say(f"{n:<9} {p.desc[:18]:<18} {state(n):<12} "
+                    f"{'trunk' if p.mode == 'trunk' else p.access:<10} {'auto':>6} {'auto':>6} Ethernet")
+            say()
+        elif cmd.endswith("trunk"):
+            ts = [n for n in names if c.ports[n].mode == "trunk" and state(n) == "connected"]
+            if not ts:
+                return
+            say("\nPort        Mode             Encapsulation  Status        Native vlan")
+            for n in ts:
+                say(f"{n:<11} {'on':<16} {'802.1q':<14} {'trunking':<13} {c.ports[n].native}")
+            say("\nPort        Vlans allowed on trunk")
+            for n in ts:
+                say(f"{n:<11} {vlan_text(c.ports[n].allowed)}")
+            say("\nPort        Vlans allowed and active in management domain")
+            for n in ts:
+                say(f"{n:<11} {vlan_text(c.carried(c.ports[n]))}")
+            say()
+        elif cmd.endswith("switchport"):
+            for n in names:
+                p, oper = c.ports[n], "trunk" if c.ports[n].mode == "trunk" else "static access"
+                lost = "" if p.access in c.vlans else "Inactive"
+                say(f"Name: {n}\nSwitchport: Enabled\n"
+                    f"Administrative Mode: {'dynamic auto' if not p.mode else oper}\n"
+                    f"Operational Mode: {oper if state(n) == 'connected' else 'down'}\n"
+                    f"Access Mode VLAN: {p.access} ({lost or c.vlan_name(p.access)})\n"
+                    f"Trunking Native Mode VLAN: {p.native} "
+                    f"({c.vlan_name(p.native) if p.native in c.vlans else 'Inactive'})\n"
+                    f"Trunking VLANs Enabled: {'ALL' if p.allowed == ALL else vlan_text(p.allowed)}\n")
+        elif cmd == "show ip interface brief":
+            say("Interface              IP-Address      OK? Method Status                Protocol")
+            for n in names:
+                s = state(n)
+                say(f"{n:<22} {'unassigned':<15} YES unset  "
+                    f"{'administratively down' if s == 'disabled' else 'up' if s == 'connected' else 'down':<21} "
+                    f"{'up' if s == 'connected' else 'down'}")
+        else:
+            for n in names:
+                d, s = lk.get(n), state(n)
+                if not d:
+                    continue
+                rx, tx = d["stats64"]["rx"], d["stats64"]["tx"]
+                say(f"{n} is {'administratively down' if s == 'disabled' else 'up' if s == 'connected' else 'down'}, "
+                    f"line protocol is {'up' if s == 'connected' else 'down'} ({s})\n"
+                    f"  Hardware is Ethernet, address is {dotted(d['address'])}")
+                if c.ports[n].desc:
+                    say(f"  Description: {c.ports[n].desc}")
+                say(f"  MTU {d['mtu']} bytes\n"
+                    f"     {rx['packets']} packets input, {rx['bytes']} bytes\n"
+                    f"     {rx['errors']} input errors, {rx['dropped']} dropped\n"
+                    f"     {tx['packets']} packets output, {tx['bytes']} bytes\n"
+                    f"     {tx['errors']} output errors, {tx['dropped']} dropped")
+
+    # -------------------------------------------------------------- 화면
+    def fail(self, e, line, shift):
+        if isinstance(e, Bad) and e.kind == "invalid":
+            self.say(" " * (shift + width(line[:e.at])) + "^")
+        self.say(str(e))
+
+    def execute(self, line, shift=0):
+        try:
+            self.run(line)
+            return True
+        except CliError as e:
+            self.fail(e, line, shift)
+        except FileNotFoundError as e:
+            self.say(f"% 스위치가 아직 준비되지 않았습니다 ({e.filename}). 웹 콘솔에서 [이 모듈 적용] 을 누르세요.")
+        return False
+
+    def loop(self):
+        try:
+            self.cfg = read_config(RUNNING)
+        except FileNotFoundError:
+            print("% 스위치가 아직 준비되지 않았습니다. 웹 콘솔에서 [이 모듈 적용] 을 누르세요.")
+            return 1
+        ed = Editor(self)
+        while not self.over:
+            line = ed.read()
+            if line is None:
+                break
+            try:
+                self.execute(line, len(self.prompt))
+            except KeyboardInterrupt:
+                print()
+            if ed.ctrl_z:
+                self.mode = "exec" if self.mode != "user" else "user"
+            sys.stdout.flush()
+        return 0
+
+
+def width(s):
+    return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 0 if unicodedata.combining(ch) else 1 for ch in s)
+
+
+class Editor:
+    """한 줄 입력기. `?` 를 치는 순간 도움말이 나와야 해서 readline 을 쓰지 않는다."""
+
+    def __init__(self, cli):
+        self.cli, self.past, self.ctrl_z, self.rest = cli, [], False, b""
+
+    def byte(self):
+        if not self.rest:
+            self.rest = os.read(0, 4096)
+            if not self.rest:
+                raise EOFError
+        b, self.rest = self.rest[:1], self.rest[1:]
+        return b
+
+    def key(self):
+        b = self.byte()
+        if b == b"\x1b":
+            seq = self.byte()
+            if seq in (b"[", b"O"):
+                while True:
+                    c = self.byte()
+                    seq += c
+                    if c.isalpha() or c == b"~":
+                        break
+            return "esc" + seq.decode("latin1")
+        n = 1 if b[0] < 0xC0 else 2 if b[0] < 0xE0 else 3 if b[0] < 0xF0 else 4
+        while len(b) < n:
+            b += self.byte()
+        return b.decode("utf-8", "replace")
+
+    def draw(self):
+        """입력이 화면보다 길면 커서가 보이는 만큼만 옆으로 밀어 그린다."""
+        room = max(shutil.get_terminal_size().columns - len(self.cli.prompt) - 1, 10)
+        a = 0
+        while width(self.buf[a:self.pos]) > room:
+            a += 1
+        b = len(self.buf)
+        while width(self.buf[a:b]) > room:
+            b -= 1
+        back = width(self.buf[self.pos:b])
+        self.put("\r\x1b[K" + self.cli.prompt + self.buf[a:b] + (f"\x1b[{back}D" if back else ""))
+
+    @staticmethod
+    def put(s):
+        sys.stdout.write(s)
+        sys.stdout.flush()
+
+    def help(self):
+        head = self.buf[:self.pos]
+        self.put("?\r\n")
+        try:
+            _, opts = self.cli.options(head)
+            if not opts:
+                raise Bad(len(head), "invalid", head)
+            w = max(map(len, opts)) + 2
+            self.put("".join(f"  {k:<{w}}{v}".rstrip() + "\r\n" for k, v in opts.items()))
+        except Bad as e:
+            mark = " " * (len(self.cli.prompt) + width(head[:e.at])) + "^\r\n" if e.kind == "invalid" else ""
+            self.put(mark + str(e) + "\r\n")
+        self.draw()
+
+    def complete(self):
+        try:
+            last, opts = self.cli.options(self.buf[:self.pos])
+        except Bad:
+            return
+        words = [k for k in opts if last and k.startswith(last.lower())]
+        if len(words) == 1:
+            self.buf = self.buf[:self.pos - len(last)] + words[0] + " " + self.buf[self.pos:].lstrip()
+            self.pos += len(words[0]) - len(last) + 1
+            self.draw()
+
+    def read(self):
+        self.ctrl_z = False
+        if not sys.stdin.isatty():
+            line = sys.stdin.readline()
+            if line:
+                print(self.cli.prompt + line.rstrip("\n"))
+            return line.rstrip("\n") if line else None
+        old = termios.tcgetattr(0)
+        tty.setraw(0, termios.TCSADRAIN)
+        try:
+            return self.edit()
+        except EOFError:
+            return None
+        finally:
+            termios.tcsetattr(0, termios.TCSADRAIN, old)
+
+    def edit(self):
+        self.buf, self.pos = "", 0
+        at, draft = len(self.past), ""
+        self.draw()
+        while True:
+            k = self.key()
+            if k in "\r\n":
+                self.pos = len(self.buf)
+                self.draw()
+                self.put("\r\n")
+                if self.buf.strip() and (not self.past or self.past[-1] != self.buf):
+                    self.past.append(self.buf)
+                return self.buf
+            if k == "?" and not re.match(r"\s*desc\w*\s", self.buf):
+                self.help()
+                continue
+            if k == "\t":
+                self.complete()
+                continue
+            if k == "\x1a":                                      # Ctrl-Z
+                self.put("^Z\r\n")
+                self.ctrl_z = True
+                return self.buf
+            if k == "\x03":                                      # Ctrl-C
+                self.put("^C\r\n")
+                return ""
+            if k == "\x04":                                      # Ctrl-D
+                if not self.buf:
+                    self.put("\r\n")
+                    return None
+                k = "esc[3~"
+            if k in ("\x7f", "\x08"):
+                if self.pos:
+                    self.buf = self.buf[:self.pos - 1] + self.buf[self.pos:]
+                    self.pos -= 1
+            elif k == "esc[3~":
+                self.buf = self.buf[:self.pos] + self.buf[self.pos + 1:]
+            elif k in ("esc[D", "escOD", "\x02"):
+                self.pos = max(self.pos - 1, 0)
+            elif k in ("esc[C", "escOC", "\x06"):
+                self.pos = min(self.pos + 1, len(self.buf))
+            elif k in ("esc[H", "escOH", "esc[1~", "\x01"):
+                self.pos = 0
+            elif k in ("esc[F", "escOF", "esc[4~", "\x05"):
+                self.pos = len(self.buf)
+            elif k in ("esc[A", "escOA", "\x10", "esc[B", "escOB", "\x0e"):
+                step = -1 if k in ("esc[A", "escOA", "\x10") else 1
+                if not 0 <= at + step <= len(self.past):
+                    continue
+                if at == len(self.past):
+                    draft = self.buf
+                at += step
+                self.buf = draft if at == len(self.past) else self.past[at]
+                self.pos = len(self.buf)
+            elif k in ("\x15", "\x18"):                          # Ctrl-U
+                self.buf, self.pos = self.buf[self.pos:], 0
+            elif k == "\x0b":                                    # Ctrl-K
+                self.buf = self.buf[:self.pos]
+            elif k == "\x17":                                    # Ctrl-W
+                a = re.sub(r"\S+\s*$", "", self.buf[:self.pos])
+                self.buf, self.pos = a + self.buf[self.pos:], len(a)
+            elif k == "\x0c":                                    # Ctrl-L
+                self.put("\x1b[2J\x1b[H")
+            elif len(k) == 1 and k.isprintable():
+                self.buf = self.buf[:self.pos] + k + self.buf[self.pos:]
+                self.pos += 1
+            else:
+                continue
+            self.draw()
+
+
+def main(argv):
+    if argv == ["--boot"]:
+        try:
+            boot()
+        except (CliError, OSError) as e:
+            print(e, file=sys.stderr)
+            return 1
+        return 0
+    cli = Cli()
+    if argv:
+        if argv[::2] != ["-c"] * (len(argv) // 2) or len(argv) % 2:
+            print(__doc__, file=sys.stderr)
+            return 2
+        cli.cfg, cli.mode = Config(), "exec"
+        return 0 if all([cli.execute(line) for line in argv[1::2]]) else 1
+    return cli.loop()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except BrokenPipeError:
+        os._exit(0)

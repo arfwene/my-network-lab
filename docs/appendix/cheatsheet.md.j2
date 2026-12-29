@@ -3,7 +3,7 @@
 # 부록 ① 한 장 치트시트
 
 명령이 생각나지 않을 때 찾아보는 문서입니다. 인쇄해서 옆에 두면 편합니다.
-주소는 지금 쓰는 랩의 실제 값입니다.
+주소는 지금 쓰는 랩의 실제 값이고, 전체 주소는 부록 「장비와 주소」에 있습니다.
 
 ---
 
@@ -153,10 +153,27 @@ cases:
 | `ip route add default via …` | default gateway 를 정합니다 |
 | `ip link set eth1 up` | 인터페이스를 켭니다 (`no shutdown`) |
 | `ip link add link eth1 name eth1.10 …` | VLAN 10 용 서브인터페이스를 만듭니다 (router-on-a-stick) |
-| `bridge fdb show br br0` | 스위치의 MAC 테이블을 봅니다 |
-| `bridge vlan add … pvid untagged` | access port 로 만들거나 native VLAN 을 정합니다 |
-| `bridge vlan add dev … vid 10` | trunk 에서 VLAN 10 을 허용합니다 |
-| `bridge vlan show` | 포트마다 어떤 VLAN 이 있는지 봅니다 |
+
+### 스위치 (`sw1` · `sw2`)
+
+```
+# sw1
+sw1> enable
+sw1# show vlan brief
+sw1# show interfaces trunk
+sw1# show interfaces status
+sw1# show mac address-table
+sw1# show running-config
+```
+
+| 명령 | 하는 일 |
+|---|---|
+| `vlan 10` | VLAN 을 만듭니다 |
+| `switchport mode access` + `switchport access vlan 10` | access port 로 만들고 VLAN 을 정합니다 |
+| `switchport mode trunk` | trunk port 로 만듭니다 |
+| `switchport trunk allowed vlan add 30` | 트렁크에 VLAN 을 추가합니다. `add` 를 빠뜨리면 목록이 바뀝니다 |
+| `switchport trunk native vlan 999` | 태그 없이 보낼 VLAN 을 정합니다 |
+| `copy running-config startup-config` | 설정을 저장합니다 |
 
 ## 7. 캡처 (「패킷 분석」)
 
@@ -182,27 +199,7 @@ rows:
 
 ---
 
-## 8. 이 랩의 주소
-
-| 구역 | 대역 | 게이트웨이 | 비고 |
-|---|---|---|---|
-| VLAN{{ vlans[10].id }} `{{ vlans[10].name }}` | `{{ cidr.vlan10 }}` | `{{ gw.vlan10 }}` | pc1 `{{ ip.pc1 }}` |
-| VLAN{{ vlans[20].id }} `{{ vlans[20].name }}` | `{{ cidr.vlan20 }}` | `{{ gw.vlan20 }}` | pc2 `{{ ip.pc2 }}` |
-| VLAN{{ vlans[40].id }} `{{ vlans[40].name }}` | `{{ cidr.vlan40 }}` | `{{ gw.vlan40 }}` | web `{{ ip.web }}` · ftp `{{ ip.ftp }}` · dns `{{ ip.dns }}` |
-| Site-A 전체 | `{{ zone['site-a'] }}` | — | route summarization 단위 |
-| Site-B 전체 | `{{ zone['site-b'] }}` | — | route summarization 단위 |
-| 주 경로 r1↔r2 | `{{ p2p['r1-r2'].cidr }}` | — | cost {{ p2p['r1-r2'].ospf_cost }} |
-| 백업 r1↔r3 | `{{ p2p['r1-r3'].cidr }}` | — | cost {{ p2p['r1-r3'].ospf_cost }} |
-| 백업 게이트웨이 r5↔r2 | `{{ p2p['r5-r2'].cidr }}` | — | cost {{ p2p['r5-r2'].ospf_cost }} |
-| 백업 게이트웨이 r5↔r3 | `{{ p2p['r5-r3'].cidr }}` | — | cost {{ p2p['r5-r3'].ospf_cost }} |
-| 공인 회선 | `{{ public.transit.cidr }}` | — | edge `{{ public.transit.addresses.edge }}` · inet `{{ public.transit.addresses.inet }}` |
-| 관리망 | `{{ mgmt_cidr }}` | — | 랩 설정과 상관없이 항상 통합니다 |
-
-> 주의 — 관리망 주소로 한 `ping` 은 확인이 되지 않습니다. 서비스망(`eth1` 이후)의 주소로 확인하세요.
-
----
-
-## 9. 자주 틀리는 것
+## 8. 자주 틀리는 것
 
 | 잘못 아는 것 | 실제 |
 |---|---|

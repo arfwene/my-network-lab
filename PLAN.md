@@ -465,7 +465,7 @@ M0 [퀴즈 ✔ + 검사 ✔] ──열림──> M1 [퀴즈 ? + 검사 ?] ──
 초보 교육생에게 이건 실제 장애물이므로 보완책을 커리큘럼에 내장한다.
 
 - `topology.yml` 하나에서 **Mermaid 다이어그램을 자동 생성**해 각 모듈 문서 맨 위에 삽입 (그 모듈 시점의 토폴로지만)
-- 교육생용 **"랩 지도" 1페이지** 상시 참조본 제공 (노드/IP/브리지/포트 전부 표기)
+- 부록 **「장비와 주소」** 를 상시 참조본으로 제공 (노드/IP/포트 전부 표기)
 - 브리지·인터페이스 **명명 규칙을 엄격히** 지켜 이름만 봐도 연결이 읽히게 함
 - 각 노드에 `lab-whereami` 헬퍼 스크립트 배치 → 자기 인터페이스가 어느 링크에 붙어 있는지 출력
 
@@ -474,7 +474,7 @@ M0 [퀴즈 ✔ + 검사 ✔] ──열림──> M1 [퀴즈 ? + 검사 ?] ──
 | 역할 | 노드 | 이미지 | 핵심 도구 · CLI |
 |---|---|---|---|
 | 라우터 | r1, r2, r3, r4 | Ubuntu 24.04 + **FRRouting** | `vtysh` (Cisco IOS 호환 명령), `ip route` |
-| 스위치 | sw1, sw2 | Ubuntu 24.04 + **Linux Bridge (VLAN filtering)** | `bridge fdb show`, `bridge vlan show` |
+| 스위치 | sw1, sw2 | Ubuntu 24.04 + **Linux Bridge (VLAN filtering)** + IOS 형식 명령창(`switch-cli`) | `show mac address-table`, `show vlan brief` |
 | PC | pc1, pc2 | Ubuntu 24.04 (desktop tools) | `ping`, `traceroute`, `ss`, `tcpdump`, `curl`, `dig` |
 | 서버 | web / ftp / dns | Ubuntu 24.04 + nginx / vsftpd / bind9 | 서비스별 |
 | 경계 | edge (M10) | **OPNsense** (웹 화면으로 설정) | NAT · 방화벽 |
@@ -483,7 +483,7 @@ M0 [퀴즈 ✔ + 검사 ✔] ──열림──> M1 [퀴즈 ? + 검사 ?] ──
 - Proxmox · AWS 양쪽에서 **동일 이미지 · 동일 설정**으로 동작 → 이식성 목표에 직결
 - 라이선스 리스크 없음
 - FRR `vtysh`는 `show ip route` / `show ip ospf neighbor` / `show running-config` 등 Cisco 명령을 그대로 사용 → 실장비 전환 학습 비용이 낮음
-- Linux Bridge는 MAC 학습·플러딩·VLAN 동작이 **명령어로 다 들여다보여서** 초보 교육에 오히려 유리 (`bridge fdb show`는 `show mac address-table`과 1:1 대응)
+- Linux Bridge 위에 IOS 형식 명령창을 올려, 교육생은 실장비와 같은 `show vlan brief` · `switchport` 명령을 친다
 - 리소스가 가벼워 10~12노드 동시 구동 가능
 
 **보완**: M11 완료 후 부록으로 **벤더 CLI 매핑표**(FRR ↔ Cisco IOS ↔ 회사 실장비)를 작성한다. 개념은 동일하고 명령어만 치환되므로 전환 부담이 작다.
@@ -633,7 +633,7 @@ dist/ · inventory/ · lab.auto.tfvars.json     생성물 [git 제외]
 
 웹 콘솔이 필요로 하는 것 대부분이 Step 2~3 에서 만들어졌다.
 
-- 모듈별 토폴로지 → `tools/render-labmap.py --stage mN` 이 이미 Mermaid 를 생성한다
+- 모듈별 토폴로지 → `tools/labdesign.py` 의 `mermaid()` 가 단계별로 생성한다
 - 단계별 실행 → `ansible-playbook ... -e lab_stage=mN` 이 이미 동작한다
 - 검증 → `playbooks/verify.yml` 이 단계별 판정을 한다
 - 초기화 → `playbooks/reset.yml`
@@ -860,7 +860,7 @@ VMID 900101~900113  →  이 구간을 다른 VM 이 쓰고 있다: 900105(billi
 | D15 | 블라스트 반경 | **VMID 900000 대역 이동 + 배포 전 충돌 검사 + 호스트 보호 규칙(수동 적용)** | Proxmox 전역 방화벽은 켜지 않는다. 상세: 7.10 |
 
 **추후 확인 필요**
-- D9. 회사 실장비 벤더 → **부록 ④에 빈 열로 남겨 두었다.** 장비가 정해지면 `docs/appendix/vendor-cli.md.j2` 의 `회사 실장비` 열을 채워 사내 문서로 쓴다
+- D9. 회사 실장비 벤더 → **부록 ⑥에 빈 열로 남겨 두었다.** 장비가 정해지면 `docs/appendix/vendor-cli.md.j2` 의 `회사 실장비` 열을 채워 사내 문서로 쓴다
 
 ---
 
@@ -872,8 +872,7 @@ my-network-lab/
 ├── PLAN.md
 ├── design/
 │   ├── topology.yml           # 노드/링크/브리지 정의 (Single Source of Truth)
-│   ├── ipam.yml               # IPv4 / IPv6 / VLAN 설계
-│   └── lab-map.md             # 교육생용 랩 지도 1페이지 (자동 생성)
+│   └── ipam.yml               # IPv4 / IPv6 / VLAN 설계
 ├── infra/
 │   ├── terraform/
 │   │   ├── modules/proxmox/   # Proxmox VM + 브리지 프로비저닝
@@ -909,7 +908,7 @@ my-network-lab/
 |---|---|---|
 | 0 | 마스터 플랜 (이 문서) | ✅ 완료 |
 | 1 | 도구·플랫폼 결정 (D1~D4) | ✅ 완료 |
-| 2 | **전체 토폴로지 + IPv4/IPv6/VLAN 설계서** (`design/topology.yml`, `design/ipam.yml`, `dist/lab-map.md` ← `tools/render-labmap.py`) | ✅ 완료 |
+| 2 | **전체 토폴로지 + IPv4/IPv6/VLAN 설계서** (`design/topology.yml`, `design/ipam.yml`) | ✅ 완료 |
 | 3 | Terraform(Proxmox) + Ansible 골격, 골든 템플릿, 랩 기동·초기화 절차 | ✅ 완료 |
 | 3.5 | **공개 배포 구조** — `config/site.yml` 분리, 주소 계산 엔진, `validate-site.py` | ✅ 완료 |
 | 4 | **M0 오리엔테이션 + M1 (L2/스위칭)** — 교재 포맷 확정 | ✅ 완료 |

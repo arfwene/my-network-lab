@@ -11,6 +11,7 @@
 주소 조합 로직이 여러 곳에 흩어지면 반드시 어긋난다 (PLAN 6.5 R1/R5).
 """
 import json
+import re
 import ipaddress
 import copy
 import yaml
@@ -772,10 +773,10 @@ def doc_context(lab_id=1, stage="m11"):
             for n, v in ifs.items()}
 
     def end(node, peer):
-        """링크 한쪽 끝의 표기 — `포트 .끝자리`. 랩 지도(topolayout)와 같은 규칙이다.
+        """링크 한쪽 끝의 표기 — `포트 .끝자리`. 전체 구성도(topolayout)와 같은 규칙이다.
 
         교재의 작은 구성도가 포트와 주소를 손으로 적으면 설계가 바뀔 때 어긋난다.
-        같은 함수에서 나오면 지도와 구성도가 같은 말을 한다.
+        같은 함수에서 나오면 전체 구성도와 작은 구성도가 같은 말을 한다.
         """
         for i in (ifs.get(node) or {}).values():
             if i.get("peer") != peer:
@@ -826,6 +827,8 @@ def doc_context(lab_id=1, stage="m11"):
         "nodes": nodes, "ifs": ifs, "port": port, "end": end, "ip_at": ip_at,
         "netmask": netmask,
         "ip": ip, "ipc": ipc, "mac": mac,
+        # 스위치 명령창은 MAC 을 Cisco 처럼 네 자리씩 적는다 (5254.0011.0001)
+        "dotted": {n: ".".join(re.findall("....", m.replace(":", ""))) for n, m in mac.items()},
         "cidr": {k: v["cidr"] for k, v in segs.items()},
         "gw": {k: v["gateway"] for k, v in segs.items()},
         "ip6": ip6, "ip6c": ip6c,

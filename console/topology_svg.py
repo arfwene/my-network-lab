@@ -23,13 +23,13 @@ import devices
 import labdesign as L
 
 #  모양 · 색은 장비 프리셋(tools/devices.py)이 정한다. 교재 안의 작은 구성도도
-#  같은 프리셋을 보므로, 랩 지도의 r1 과 교재의 r1 은 같은 그림이다.
+#  같은 프리셋을 보므로, 전체 구성도의 r1 과 교재의 r1 은 같은 그림이다.
 FILL = devices.FILL
 GLYPH_FN = devices.GLYPH_FN
 
 
-def render(stage="m11", highlight=None, show_labels=True, standalone=False):
-    d = T.layout(stage)
+def render(stage="m11", highlight=None, show_labels=True, standalone=False, captions=None):
+    d = T.layout(stage, captions)
     hl = set(highlight or ())
     # 원본 크기를 그대로 들고 나간다. 칸이 좁다고 줄이면 글자가 못 읽는 크기가
     # 되므로, 줄이는 대신 감싼 상자가 가로로 넘긴다 (눌러서 크게도 볼 수 있다).

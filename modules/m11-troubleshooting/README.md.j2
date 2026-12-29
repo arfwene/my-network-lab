@@ -223,15 +223,12 @@ cases:
 VRRP 같은 FHRP 로 묶인 두 라우터 중에서 트래픽은 MASTER 로만 갑니다.
 
 ```labdiagram
-kind: mini
+kind: topo
+stage: m11
 title: 트래픽은 MASTER 로만 갑니다
-cols: [pc1, [r1, r5], r2]
-links:
-  - { a: pc1, b: r1, arrow: true, tone: warn }
-  - { a: r1, b: r2, arrow: true, tone: warn }
-  - { a: pc1, b: r5 }
-  - { a: r5, b: r2 }
-marks: { r1: MASTER, r5: BACKUP }
+captions: { r1: [MASTER], r5: [BACKUP] }
+flows:
+  - { path: [pc1, sw1, r1, r2, r4, sw2, web], tone: ok }
 ```
 
 그래서 설정을 열기 전에 `show vrrp` 로 어느 쪽이 MASTER 인지 확인하고 그 장비부터 봅니다.

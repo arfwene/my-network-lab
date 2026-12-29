@@ -153,7 +153,7 @@ def check_docs(err):
                     if b[0] < -1 or b[2] > s.w + 1 or b[1] < -1 or b[3] > s.h + 1:
                         err(where, f"글자가 그림 밖으로 나갔다: «{name}»")
                 bx = [box(b["x"], b["y"], b["w"], b["h"])
-                      for b in s.boxes + s.glyphs]
+                      for b in s.boxes + s.glyphs if b.get("tone") != "zone"]   # 구역 테두리는 배경이다
                 for i in range(len(bx)):
                     for j in range(i + 1, len(bx)):
                         # 안에 통째로 든 것은 일부러 싼 것이다 (path 의 점, nest 의 안쪽 칸)

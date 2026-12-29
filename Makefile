@@ -65,7 +65,6 @@ gen: check
 
 docs: modules appendix diagrams
 	@mkdir -p dist
-	@$(PY) tools/render-labmap.py
 	@$(PY) tools/render-host-guard.py
 	@$(PY) tools/render-opsvm.py $(if $(VMID),--vmid $(VMID))
 

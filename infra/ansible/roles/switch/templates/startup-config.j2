@@ -1,0 +1,28 @@
+{# `! ` 로 시작하는 줄은 show startup-config 에 나오지 않는다. #}
+! 자동 생성 (Ansible / roles/switch). 단계: {{ lab_stage }}
+hostname {{ node }}
+!
+{% set vf = stage_override.switch_vlans | default(true) %}
+{% set ps = lab_interfaces | selectattr('active') | selectattr('bridge_id') | list %}
+{% if vf %}
+{% set used = (ps | map(attribute='vlan') | list + ps | map(attribute='native') | list) | flatten | select | unique | sort %}
+{%   for v in vlans if v.id in used %}
+vlan {{ v.id }}
+ name {{ v.name }}
+!
+{%   endfor %}
+{% endif %}
+{% for i in ps %}
+interface {{ i.name }}
+ description {{ i.peer }}
+{%   if vf and i.mode == 'access' %}
+ switchport access vlan {{ i.vlan }}
+ switchport mode access
+{%   elif vf and i.mode == 'trunk' %}
+ switchport trunk native vlan {{ i.native }}
+ switchport trunk allowed vlan {{ (i.vlan + [i.native]) | join(',') }}
+ switchport mode trunk
+{%   endif %}
+!
+{% endfor %}
+end

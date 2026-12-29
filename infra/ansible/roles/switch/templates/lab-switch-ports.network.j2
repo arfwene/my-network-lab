@@ -3,7 +3,7 @@
 #  이 스위치의 포트는 systemd-networkd 가 건드리지 않게 한다.
 #
 #  왜 필요한가
-#    포트를 브리지에 꽂는 것은 lab-switch-up.sh 다. 그런데 netplan 이 만든
+#    포트를 브리지에 꽂는 것은 switch-cli 다. 그런데 netplan 이 만든
 #    10-netplan-ethN.network 가 같은 포트를 소유하고 있으면, networkd 가
 #    링크를 다시 잡을 때마다 브리지에서 도로 떼어 간다.
 #

@@ -15,9 +15,9 @@ tracks:
     courses:
       - id: basics
         title: 네트워크 기초
-        summary: 랜선을 꽂는 것부터 다른 네트워크와 통신하기까지, 가장 먼저 배우는 내용입니다.
+        summary: 랜선을 꽂는 것부터 VLAN 을 나누고 다른 네트워크와 통신하기까지, 가장 먼저 배우는 내용입니다.
         art: host
-        modules: [m00, m01, m02, m03]
+        modules: [m00, m01, m12, m02, m03]
       - id: switching
         title: 스위칭
         summary: STP, EtherChannel, port security 로 끊기지 않는 스위치 구성을 만듭니다.

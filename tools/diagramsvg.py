@@ -25,7 +25,7 @@ def render(spec, title="", standalone=False):
     """standalone: 파일로 나가는 그림. 콘솔 CSS 가 없으므로 색 규칙을 심는다."""
     s = D.build(spec)
     mid = 'dh' + hashlib.md5(repr((s.lines, s.texts)).encode()).hexdigest()[:8]
-    out = [f'<svg viewBox="0 0 {s.w} {s.h}" width="{s.w}" height="{s.h}" class="dia{" fit" if s.w <= 420 else ""}" '
+    out = [f'<svg viewBox="0 0 {s.w} {s.h}" width="{s.w}" height="{s.h}" class="dia{" fit" if s.w <= 450 else ""}" '
            f'xmlns="http://www.w3.org/2000/svg" role="img" '
            f'aria-label="{escape(title or s.title or "구성도")}">',
            # 화살촉 이름은 그림마다 다르다. 같은 이름을 쓰면 브라우저가 첫 그림의 것을
@@ -36,7 +36,7 @@ def render(spec, title="", standalone=False):
     if standalone:
         out.append(devices.style_tag())
 
-    for b in s.boxes:
+    def box(b):
         cls = ("dbox " + b["tone"]).strip()
         x, y, w, h = b["x"], b["y"], b["w"], b["h"]
         # 플로우차트는 **모양이 종류를 말한다** — 마름모는 갈리는 자리,
@@ -51,14 +51,21 @@ def render(spec, title="", standalone=False):
         else:
             out.append(f'<rect class="{cls}" x="{x:.1f}" y="{y:.1f}" '
                        f'width="{w:.1f}" height="{h:.1f}" rx="{b["rx"]}"/>')
+
+    for b in s.boxes:
+        if not b["tone"].startswith("tag"):
+            box(b)
     # 장비는 토폴로지와 같은 그림 · 같은 색으로 그린다.
     for g in s.glyphs:
-        out.append(f'<g class="node" style="--f:{devices.FILL[g["role"]]}">'
+        out.append(f'<g class="node{" dim" if g.get("dim") else ""}" style="--f:{devices.FILL[g["role"]]}">'
                    f'<g transform="translate({g["x"]:.1f},{g["y"]:.1f})">'
                    f'{devices.body(g["shape"], g["w"], g["h"])}</g></g>')
     for l in s.lines:
         arrow = f' marker-end="url(#{mid})"' if l["arrow"] == "end" else ""
         out.append(f'<path class="{l["cls"]}" d="{_path(l["pts"])}"{arrow}/>')
+    for b in s.boxes:                    # 흐름의 번호표는 선 위에 얹는다
+        if b["tone"].startswith("tag"):
+            box(b)
     for t in s.texts:
         out.append(f'<text class="{t["cls"]}" x="{t["x"]:.1f}" y="{t["y"]:.1f}" '
                    f'text-anchor="{t["anchor"]}" font-size="{t["size"]}">'

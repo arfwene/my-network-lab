@@ -254,7 +254,9 @@
       if (pre.parentElement.classList.contains('cmdbox')) return;
       const lines = code.textContent.replace(/\n$/, '').split('\n');
       const m = lines[0].match(WHERE);
-      const vty = m && /^vtysh/.test(m[2] || '');
+      // 스위치는 접속하면 바로 명령창이라 `# sw1` 다음 줄이 프롬프트로 시작한다.
+      const ios = m && !m[2] && PROMPT.test(lines[1] || '');
+      const vty = ios || (m && /^vtysh/.test(m[2] || ''));
       if (!code.classList.contains('language-bash') && !vty) return;
       const box = document.createElement('div');
       box.className = 'cmdbox';
@@ -264,7 +266,7 @@
       if (m) {
         const b = document.createElement('b');
         b.textContent = m[1];
-        const more = (m[2] || '').replace(/^vtysh/, '라우터 명령창(vtysh)').replace(/^linux/, '리눅스 셸');
+        const more = (ios ? '스위치 명령창' : m[2] || '').replace(/^vtysh/, '라우터 명령창(vtysh)').replace(/^linux/, '리눅스 셸');
         who.append(b, more ? ` · ${more}` : '');
         lines.shift();
         code.textContent = lines.join('\n');

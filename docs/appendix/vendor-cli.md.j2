@@ -2,7 +2,7 @@
 {% set wc = netmask(zone['site-b']).split('.') %}
 {% set wildcard = (255 - wc[0]|int) ~ '.' ~ (255 - wc[1]|int) ~ '.' ~ (255 - wc[2]|int) ~ '.' ~ (255 - wc[3]|int) %}
 
-# 부록 ④ 벤더 CLI 매핑 — Cisco IOS ↔ FRR · Linux
+# 부록 ⑥ 벤더 CLI 매핑 — Cisco IOS ↔ FRR · Linux
 
 Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적었습니다.
 개념은 같고 명령만 다릅니다. CCNA 를 준비하거나 실장비를 만질 때 찾아보세요.
@@ -14,12 +14,12 @@ Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적
 | Cisco | 이 랩 |
 |---|---|
 | 라우터의 IOS CLI | `r1` ~ `r5` 의 `vtysh` (FRR) |
-| Catalyst 스위치의 IOS CLI | `sw1` · `sw2` 의 `bridge` (Linux) |
+| Catalyst 스위치의 IOS CLI | `sw1` · `sw2` 의 명령창 (IOS 형식) |
 | ACL · NAT · 방화벽 | `edge` 의 OPNsense 웹 화면 |
 | SPAN (포트 미러링)과 분석기 | `tcpdump` |
 
 `vtysh` 는 IOS 와 명령 형식이 비슷합니다. `configure terminal` · `interface` · `show ip route` 를 그대로 씁니다.
-스위치와 방화벽은 명령이 많이 다르므로 3번과 7번 표를 보세요.
+스위치의 명령은 IOS 와 같고, 포트 이름만 `Gi0/1` 대신 `eth1` 입니다. 방화벽은 7번 표를 보세요.
 
 ---
 
@@ -66,17 +66,26 @@ Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적
 
 ## 3. VLAN 과 스위치
 
-| 하는 일 | Cisco IOS | Linux bridge |
-|---|---|---|
-| MAC 테이블 | `show mac address-table` | `bridge fdb show br br0` |
-| VLAN 만들기 | `vlan 10` | 포트에 VLAN 을 넣으면 됩니다 |
-| access port | `switchport mode access` + `switchport access vlan 10` | `bridge vlan add vid 10 dev eth1 pvid untagged` |
-| trunk | `switchport mode trunk` + `switchport trunk allowed vlan 10,20` | `bridge vlan add vid 10 dev eth3` (VLAN 마다) |
-| native VLAN | `switchport trunk native vlan 999` | `bridge vlan add vid 999 dev eth3 pvid untagged` |
-| VLAN 확인 | `show vlan brief` · `show interfaces trunk` | `bridge vlan show` |
-| router-on-a-stick | `interface Gi0/0.10` + `encapsulation dot1q 10` | `ip link add link eth1 name eth1.10 type vlan id 10` |
+`sw1` 과 `sw2` 에서도 이 명령을 그대로 칩니다.
 
-> 주의 — trunk 양쪽의 native VLAN 이 다르면 링크는 UP 인데 그 VLAN 만 통신이 안 됩니다. 벤더가 달라도 증상은 같습니다 (「IP 주소」 2.5).
+| 하는 일 | Cisco IOS |
+|---|---|
+| MAC 테이블 | `show mac address-table` |
+| VLAN 만들기 | `vlan 10` + `name SALES` |
+| access port | `switchport mode access` + `switchport access vlan 10` |
+| trunk | `switchport mode trunk` + `switchport trunk allowed vlan 10,20` |
+| native VLAN | `switchport trunk native vlan 999` |
+| VLAN 확인 | `show vlan brief` · `show interfaces trunk` |
+
+트렁크의 반대쪽은 장비마다 다릅니다.
+
+| 장비 | VLAN 10 을 받는 설정 |
+|---|---|
+| Cisco 라우터 | `interface Gi0/0.10` + `encapsulation dot1q 10` |
+| 이 랩의 라우터 (리눅스 + FRR) | `ip link add link eth1 name eth1.10 type vlan id 10` |
+| OPNsense 방화벽 | VLAN 인터페이스에서 Parent 와 VLAN tag 를 고릅니다 |
+
+> 주의 — trunk 양쪽의 native VLAN 이 다르면 링크는 UP 인데 그 VLAN 만 통신이 안 됩니다. 벤더가 달라도 증상은 같습니다 (「VLAN 과 트렁크」 2.7).
 
 ## 4. 라우팅
 

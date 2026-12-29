@@ -459,7 +459,17 @@ NAT(사설 주소를 공인 주소로 바꾸는 기능)가 있어도 Active 는 
 
 ### 2.8 `curl` 한 번에 일어나는 일
 
-이름으로 웹 페이지를 받아 오면 지금까지 배운 것이 모두 일어납니다.
+이름으로 웹 페이지를 받아 오면 지금까지 배운 것이 모두 일어납니다. 구성도로 보면 `pc1` 은 `dns` 에 먼저 다녀온 뒤 `web` 으로 갑니다.
+
+```labdiagram
+kind: topo
+stage: m9
+title: "curl 한 번에 두 서버와 통신합니다"
+flows:
+  - { path: [pc1, sw1, r1, r2, r4, sw2, dns], tone: va }
+  - { path: [r4, sw2, web], tone: vb }
+notes: ["①~⑥ 먼저 dns 에 web 의 주소를 물어봅니다", "⑦⑧ 받은 주소로 web 에 접속합니다. r4 까지는 ①~④ 와 같은 길입니다"]
+```
 
 ```bash
 # pc1

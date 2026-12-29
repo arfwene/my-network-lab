@@ -13,7 +13,7 @@
 {{ loop.index }}. {{ o }}
 {% endfor %}
 
-## 사전 지식 체크 (「스위칭 기초」 복습)
+## 사전 지식 체크 (「스위칭 기초」 · 「VLAN 과 트렁크」 복습)
 
 <details><summary>ARP Request 는 왜 브로드캐스트이고, 어디까지 가나요?</summary>
 
@@ -23,7 +23,13 @@
 
 <details><summary>스위치를 10대 연결하면 브로드캐스트 도메인은 몇 개인가요?</summary>
 
-하나입니다. 스위치를 늘려도 나뉘지 않습니다. 나누는 방법을 이번 모듈에서 배웁니다.
+하나입니다. 스위치를 늘려도 나뉘지 않습니다. VLAN 이나 라우터로 나눕니다.
+
+</details>
+
+<details><summary>access port 와 trunk port 는 무엇이 다른가요?</summary>
+
+access port 는 VLAN 하나에 속하고 태그 없이 주고받습니다. trunk port 는 여러 VLAN 을 태그로 구분해 보냅니다.
 
 </details>
 
@@ -72,7 +78,7 @@ marks:
 
 | # | 할 일 | 어디서 | 쓸 값 |
 |---|---|---|---|
-| ① | VLAN 을 켜고 PC 포트를 나눕니다 | `sw1` | `{{ port.sw1.pc1 }}` → VLAN {{ vlans[10].id }} · `{{ port.sw1.pc2 }}` → VLAN {{ vlans[20].id }} |
+| ① | PC 포트를 VLAN 으로 나눕니다 | `sw1` | `{{ port.sw1.pc1 }}` → VLAN {{ vlans[10].id }} · `{{ port.sw1.pc2 }}` → VLAN {{ vlans[20].id }} |
 | ② | `pc2` 의 주소를 바꿉니다 | `pc2` | `{{ ip_at('pc2', 'm1', true) }}` → `{{ ipc.pc2 }}` |
 | ③ | 라우터로 가는 포트를 트렁크로 만듭니다 | `sw1` | `{{ port.sw1.r1 }}` · native VLAN {{ vlans[999].id }} |
 | ④ | VLAN 마다 게이트웨이 주소를 줍니다 | `r1` | `{{ gw.vlan10 }}` · `{{ gw.vlan20 }}` |
@@ -252,77 +258,29 @@ cases:
 
 </details>
 
-### 2.5 브로드캐스트 도메인을 나누는 두 가지 방법
+### 2.5 나눈 VLAN 을 라우터로 잇기
 
-브로드캐스트가 닿는 범위를 브로드캐스트 도메인이라고 합니다. 나누는 방법은 VLAN 과 라우터입니다.
-**VLAN** 은 스위치 한 대를 여러 대처럼 나눠 쓰는 기능입니다. 장비를 더 살 필요가 없습니다.
-
-```labdiagram
-kind: path
-title: VLAN 을 나누기 전과 후의 브로드캐스트
-nodes: [pc1, sw1, pc2]
-cases:
-  - title: "VLAN 이 하나일 때"
-    hops:
-      - { from: pc1, to: sw1, label: 브로드캐스트 }
-      - { from: sw1, to: pc2, label: 브로드캐스트 }
-    result: "pc2 까지 갑니다"
-  - title: "VLAN 을 나눈 뒤"
-    hops:
-      - { from: pc1, stop: sw1, label: 브로드캐스트 }
-    result: "sw1 이 다른 VLAN 의 포트로는 내보내지 않습니다"
-    tone: warn
-```
-
-나눈 VLAN 끼리 통신하려면 라우터를 거쳐야 합니다. 그래서 실무에서는 둘을 함께 씁니다.
-
-#### 트렁크 — 케이블 하나에 여러 VLAN
-
-VLAN 마다 라우터까지 케이블을 따로 꽂지 않고 하나로 함께 보냅니다. 이때 어느 VLAN 의 프레임인지 표시하는 번호가 **태그**입니다.
+「VLAN 과 트렁크」에서 VLAN 을 나누면 서로 통신하지 못하는 것을 봤습니다. 다시 통신하게 하려면 라우터를 거쳐야 합니다.
+부서마다 대역이 다르고, 라우터가 두 대역 사이에서 패킷을 넘깁니다.
 
 ```labdiagram
-kind: path
-title: 태그가 붙는 구간
-nodes: [PC, sw1, r1]
-shapes: { PC: host }
-cases:
-  - title: "pc1 이 보낸 프레임"
-    hops:
-      - { from: PC, to: sw1, label: 태그 없음 }
-      - { from: sw1, to: r1, label: "VLAN {{ vlans[10].id }} 태그", tone: ok }
-  - title: "pc2 가 보낸 프레임"
-    hops:
-      - { from: PC, to: sw1, label: 태그 없음 }
-      - { from: sw1, to: r1, label: "VLAN {{ vlans[20].id }} 태그", tone: ok }
+kind: topo
+title: VLAN {{ vlans[10].id }} 의 pc1 이 VLAN {{ vlans[20].id }} 의 pc2 로 보낼 때
+stage: m2
+flows:
+  - { path: [pc1, sw1, r1], tone: va, labels: ["태그 없음", "VLAN {{ vlans[10].id }}"] }
+  - { path: [r1, sw1, pc2], tone: vb, labels: ["VLAN {{ vlans[20].id }}", "태그 없음"] }
+notes: ["pc1 이 게이트웨이로 보냅니다", "sw1 이 VLAN {{ vlans[10].id }} 태그를 붙여 r1 로 보냅니다", "r1 이 VLAN {{ vlans[20].id }} 태그로 바꿔 돌려보냅니다", "sw1 이 태그를 떼고 pc2 로 보냅니다"]
 ```
 
-이렇게 라우터 한 대를 트렁크 하나로 붙여 VLAN 사이를 잇는 구성을 **router-on-a-stick** 이라고 합니다. 3장에서 만듭니다.
+같은 케이블로 들어갔다가 나옵니다. 라우터 한 대를 트렁크 하나로 연결해 VLAN 사이를 잇는 이 구성을 **router-on-a-stick** 이라고 합니다. 3장에서 만듭니다.
 라우터 대신 L3 스위치를 쓰기도 합니다. 이때는 VLAN 마다 SVI(`interface vlan 10`)를 만들어 게이트웨이 주소를 줍니다.
 
-#### 포트의 종류
-
-| 종류 | 하는 일 | 이 랩 |
+| 구간 | 포트 | 설정 |
 |---|---|---|
-| access port | PC 를 꽂습니다. VLAN 하나에만 속하고 태그가 없습니다 | `sw1` 의 `{{ port.sw1.pc1 }}`(VLAN {{ vlans[10].id }}) · `{{ port.sw1.pc2 }}`(VLAN {{ vlans[20].id }}) |
-| trunk port (트렁크) | 스위치나 라우터를 꽂습니다. 여러 VLAN 을 태그로 구분합니다 | `sw1` 의 `{{ port.sw1.r1 }}` ↔ `r1` 의 `{{ port.r1.sw1 }}` |
-| native VLAN | 트렁크에서 태그 없이 오가는 VLAN 하나 | {{ vlans[999].id }} (쓰지 않는 번호) |
-
-태그 없이 트렁크로 들어온 프레임은 native VLAN 으로 들어갑니다. 아무도 안 쓰는 {{ vlans[999].id }} 로 두면
-태그가 빠진 프레임이 업무용 VLAN 에 섞이지 않습니다. 트렁크 양 끝의 native VLAN 은 같아야 합니다. Cisco 의 기본값은 VLAN 1 입니다.
-
-태그는 **802.1Q** 표준을 따르고, 프레임 가운데에 4바이트로 들어갑니다. VLAN 은 4094개까지 만들 수 있습니다.
-
-```labdiagram
-kind: fields
-title: 802.1Q 태그가 들어간 프레임
-cells:
-  - { label: Dst MAC }
-  - { label: Src MAC }
-  - { label: "802.1Q", sub: 4바이트, tone: warn }
-  - { label: Type }
-  - { label: Data }
-callout: { at: 2, text: "VLAN 번호 (12비트)" }
-```
+| PC ↔ 스위치 | `sw1` 의 `{{ port.sw1.pc1 }}` · `{{ port.sw1.pc2 }}` | access port |
+| 스위치 ↔ 라우터 | `sw1` 의 `{{ port.sw1.r1 }}` | trunk port |
+| 스위치 ↔ 라우터 | `r1` 의 `{{ port.r1.sw1 }}` | VLAN 마다 서브인터페이스 |
 
 ### 2.6 게이트웨이 — 다른 대역으로 나가는 주소
 
@@ -499,8 +457,7 @@ cases:
 
 ### 3.0 준비
 
-이 랩의 스위치는 리눅스로 만든 것이라 설정 명령이 Cisco 와 다릅니다. **명령은 외우지 말고 복사해서 붙여 넣으세요.**
-단계마다 같은 설정을 Cisco IOS 로 어떻게 하는지 함께 적었습니다. 익힐 것은 그쪽입니다.
+스위치는 「VLAN 과 트렁크」에서 쓴 명령창을 그대로 씁니다. 라우터와 PC 는 리눅스 명령으로 설정하고, 라우터에는 같은 설정을 Cisco IOS 로 어떻게 하는지 함께 적었습니다.
 
 여기서 치는 명령은 저장되지 않아 장비를 재부팅하면 사라집니다. 처음부터 다시 하려면 **[이 모듈 적용]** 을 누릅니다.
 
@@ -519,46 +476,43 @@ ping -c 2 {{ ip_at('pc2', 'm1') }}
 
 `r1` 에는 아직 주소가 없습니다.
 
-### 3.2 1단계 — `sw1` 에 VLAN 을 켭니다 (할 일 ①)
+### 3.2 1단계 — `sw1` 의 PC 포트를 VLAN 으로 나눕니다 (할 일 ①)
 
 영업부(`pc1`)는 VLAN {{ vlans[10].id }}, 개발부(`pc2`)는 VLAN {{ vlans[20].id }} 에 넣습니다.
 
-```bash
+```
 # sw1
-sudo ip link set br0 type bridge vlan_filtering 1 vlan_default_pvid 0
-
-sudo bridge vlan del dev {{ port.sw1.pc1 }} vid 1
-sudo bridge vlan add dev {{ port.sw1.pc1 }} vid {{ vlans[10].id }} pvid untagged
-
-sudo bridge vlan del dev {{ port.sw1.pc2 }} vid 1
-sudo bridge vlan add dev {{ port.sw1.pc2 }} vid {{ vlans[20].id }} pvid untagged
-```
-
-첫 줄은 VLAN 기능을 켜고, 나머지는 두 포트를 각 VLAN 의 access port 로 만듭니다. Cisco 스위치라면 이렇게 합니다.
-
-```
-Switch(config)# vlan {{ vlans[10].id }}
-Switch(config-vlan)# exit
-Switch(config)# interface GigabitEthernet0/1
-Switch(config-if)# switchport mode access
-Switch(config-if)# switchport access vlan {{ vlans[10].id }}
+sw1> enable
+sw1# configure terminal
+sw1(config)# vlan {{ vlans[10].id }}
+sw1(config-vlan)# name {{ vlans[10].name }}
+sw1(config-vlan)# vlan {{ vlans[20].id }}
+sw1(config-vlan)# name {{ vlans[20].name }}
+sw1(config-vlan)# interface {{ port.sw1.pc1 }}
+sw1(config-if)# switchport mode access
+sw1(config-if)# switchport access vlan {{ vlans[10].id }}
+sw1(config-if)# interface {{ port.sw1.pc2 }}
+sw1(config-if)# switchport mode access
+sw1(config-if)# switchport access vlan {{ vlans[20].id }}
+sw1(config-if)# end
 ```
 
 **확인**
 
-```bash
+```
 # sw1
-bridge vlan show
+sw1# show vlan brief
 ```
 
 ```
-port              vlan-id
-eth1              {{ vlans[10].id }} PVID Egress Untagged
-eth2              {{ vlans[20].id }} PVID Egress Untagged
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+1    default                          active    {{ port.sw1.r1 }}
+{{ vlans[10].id }}   {{ "%-32s"|format(vlans[10].name) }} active    {{ port.sw1.pc1 }}
+{{ vlans[20].id }}   {{ "%-32s"|format(vlans[20].name) }} active    {{ port.sw1.pc2 }}
 ```
 
-Cisco 의 `show vlan brief` 에 해당합니다. `Egress Untagged` 는 태그 없이 내보낸다는 뜻이고, access port 라는 표시입니다.
-`{{ port.sw1.r1 }}` 는 아직 어느 VLAN 에도 없습니다. 3.4 에서 트렁크로 만듭니다.
+`{{ port.sw1.r1 }}` 는 아직 VLAN 1 에 있습니다. 3.4 에서 트렁크로 만듭니다.
 
 `pc1` 이 기억하는 `pc2` 의 MAC 을 지우고 ping 을 다시 보냅니다.
 
@@ -646,55 +600,44 @@ cases:
 
 VLAN {{ vlans[10].id }} 과 {{ vlans[20].id }} 을 케이블 하나로 `r1` 까지 보냅니다. native VLAN 은 아무도 안 쓰는 {{ vlans[999].id }} 로 둡니다.
 
-```bash
+```
 # sw1
-sudo bridge vlan del dev {{ port.sw1.r1 }} vid 1
-sudo bridge vlan add dev {{ port.sw1.r1 }} vid {{ vlans[10].id }}
-sudo bridge vlan add dev {{ port.sw1.r1 }} vid {{ vlans[20].id }}
-sudo bridge vlan add dev {{ port.sw1.r1 }} vid {{ vlans[999].id }} pvid untagged
-```
-
-VLAN {{ vlans[10].id }} 과 {{ vlans[20].id }} 은 태그를 붙여 보내고, 마지막 줄이 native VLAN 을 정합니다.
-첫 줄에서 `RTNETLINK answers` 로 시작하는 오류가 나와도 괜찮습니다. VLAN 1 이 이미 지워졌다는 뜻입니다.
-
-Cisco 스위치라면 이렇게 합니다.
-
-```
-Switch(config)# interface GigabitEthernet0/3
-Switch(config-if)# switchport mode trunk
-Switch(config-if)# switchport trunk native vlan {{ vlans[999].id }}
-Switch(config-if)# switchport trunk allowed vlan {{ vlans[10].id }},{{ vlans[20].id }},{{ vlans[999].id }}
+sw1# configure terminal
+sw1(config)# vlan {{ vlans[999].id }}
+sw1(config-vlan)# name {{ vlans[999].name }}
+sw1(config-vlan)# interface {{ port.sw1.r1 }}
+sw1(config-if)# switchport mode trunk
+sw1(config-if)# switchport trunk native vlan {{ vlans[999].id }}
+sw1(config-if)# switchport trunk allowed vlan {{ vlans[10].id }},{{ vlans[20].id }},{{ vlans[999].id }}
+sw1(config-if)# end
 ```
 
 **확인**
 
-```bash
+```
 # sw1
-bridge vlan show
+sw1# show interfaces trunk
 ```
 
 ```
-port              vlan-id
-eth1              {{ vlans[10].id }} PVID Egress Untagged
-eth2              {{ vlans[20].id }} PVID Egress Untagged
-eth3              {{ vlans[10].id }}
-                  {{ vlans[20].id }}
-                  {{ vlans[999].id }} PVID Egress Untagged
+Port        Mode             Encapsulation  Status        Native vlan
+{{ port.sw1.r1 }}        on               802.1q         trunking      {{ vlans[999].id }}
+
+Port        Vlans allowed on trunk
+{{ port.sw1.r1 }}        {{ vlans[10].id }},{{ vlans[20].id }},{{ vlans[999].id }}
 ```
 
-`{{ port.sw1.r1 }}` 에만 VLAN 이 여러 개 있습니다. Cisco 에서는 `show interfaces trunk` 로 봅니다. 통신은 아직 되지 않습니다.
+`trunking` 이면 맞습니다. 통신은 아직 되지 않습니다.
 
 ```labdiagram
-kind: path
+kind: topo
 title: 3.4 를 마친 상태
-nodes: [pc1, sw1, r1]
-cases:
-  - title: "지금 — r1 에 받을 설정이 없습니다"
-    hops:
-      - { from: pc1, to: sw1, label: 태그 없음 }
-      - { from: sw1, stop: r1, label: "VLAN {{ vlans[10].id }} 태그" }
-    result: "r1 까지 오지만 r1 이 이 태그를 처리하지 못합니다"
-    tone: warn
+stage: m2
+captions: { r1: [] }
+flows:
+  - { path: [pc1, sw1], tone: va, labels: ["태그 없음"] }
+  - { path: [sw1, r1], stop: true, tone: warn, labels: ["VLAN {{ vlans[10].id }}"] }
+notes: ["pc1 이 보낸 프레임이 sw1 에 들어옵니다", "r1 까지 가지만, r1 에 이 태그를 받을 설정이 없습니다"]
 ```
 
 ### 3.5 4단계 — `r1` 에 서브인터페이스를 만듭니다 (할 일 ④)
@@ -732,7 +675,10 @@ sudo ip addr add {{ gw.vlan20 }}/{{ cidr.vlan20.split('/')[1] }} dev eth1.{{ vla
 sudo ip link set eth1.{{ vlans[20].id }} up
 ```
 
-VLAN 마다 세 줄입니다. 태그 번호로 서브인터페이스를 만들고, 게이트웨이 주소를 주고, 켭니다. Cisco 라우터라면 이렇게 합니다.
+VLAN 마다 세 줄입니다. 태그 번호로 서브인터페이스를 만들고, 게이트웨이 주소를 주고, 켭니다.
+
+`r1` 은 리눅스에서 FRR 이 도는 라우터입니다. 인터페이스는 리눅스가 만들고, FRR(`vtysh`)은 그 위에서 라우팅을 맡습니다. 그래서 여기서는 리눅스 명령을 씁니다.
+Cisco 라우터는 같은 일을 라우터 명령창에서 합니다.
 
 ```
 Router(config)# interface GigabitEthernet0/0
@@ -816,7 +762,8 @@ cases:
 
 | 확인할 것 | 명령 | 어디서 | 정상이라면 |
 |---|---|---|---|
-| 포트별 VLAN | `bridge vlan show` | `sw1` | access port 둘 · 트렁크 하나 |
+| 포트별 VLAN | `show vlan brief` | `sw1` | PC 포트가 각자의 VLAN 에 있습니다 |
+| 트렁크 | `show interfaces trunk` | `sw1` | `{{ port.sw1.r1 }}` 가 `trunking` |
 | 서브인터페이스와 주소 | `ip -br addr show` | `r1` | `eth1.{{ vlans[10].id }}` 에 `{{ gw.vlan10 }}` · `eth1.{{ vlans[20].id }}` 에 `{{ gw.vlan20 }}` |
 | PC 주소 | `ip -br addr show eth1` | `pc1` `pc2` | `{{ ipc.pc1 }}` · `{{ ipc.pc2 }}` |
 | 기본 경로 | `ip route show default` | `pc1` `pc2` | 각자의 게이트웨이 |
@@ -881,6 +828,17 @@ ip route get {{ gw.vlan10 }}
 ```
 
 `via` 가 있으면 게이트웨이를 거치고, 없으면 같은 대역이라 직접 보냅니다.
+
+구성도에 옮기면 이렇습니다. ②와 ③이 같은 케이블을 지납니다.
+
+```labdiagram
+kind: topo
+title: pc1 에서 pc2 까지 지나간 길
+stage: m2
+flows:
+  - { path: [pc1, sw1, r1], tone: va }
+  - { path: [r1, sw1, pc2], tone: vb }
+```
 
 ### 4.3 ARP 테이블 보기
 
@@ -1010,7 +968,7 @@ ping: local error: message too long, mtu=1500
 
 | 화면 | 빠졌을 가능성이 큰 것 | 확인할 명령 | 돌아갈 곳 |
 |---|---|---|---|
-| 3.6 을 했는데 `Destination Host Unreachable` | access port 의 VLAN, 트렁크, 서브인터페이스 | sw1 에서 `bridge vlan show` | 3.2 · 3.4 |
+| 3.6 을 했는데 `Destination Host Unreachable` | access port 의 VLAN, 트렁크, 서브인터페이스 | sw1 에서 `show vlan brief` · `show interfaces trunk` | 3.2 · 3.4 |
 | 게이트웨이(`{{ gw.vlan10 }}`)에 ping 이 안 됩니다 | 트렁크와 서브인터페이스 중 한쪽 | r1 에서 `ip -br addr show` | 3.4 · 3.5 |
 | `Network is unreachable` | 기본 경로 | 그 PC 에서 `ip route show` | 3.6 |
 | 오류 문구 없이 `100% packet loss` | 상대 쪽 기본 경로 (돌아오는 경로) | **pc2** 에서 `ip route show` | 3.6 |
@@ -1046,7 +1004,7 @@ rows:
 | 기본 경로가 있는가 | `ip route show default` | `default via {{ gw.vlan10 }}` |
 | 이 목적지로 어떻게 가는가 | `ip route get <IP>` | 예상한 인터페이스 · 게이트웨이 |
 | 같은 대역인가 | `ip neigh show` | 다른 대역이면 게이트웨이만 보입니다 |
-| 포트 VLAN 이 맞는가 | `bridge vlan show` (sw1) | access port 는 VLAN 하나, 트렁크는 여러 개 |
+| 포트 VLAN 이 맞는가 | `show vlan brief` · `show interfaces trunk` (sw1) | PC 포트는 VLAN 하나, 트렁크는 여러 개 |
 | 게이트웨이 주소가 있는가 | `ip -br addr show` (r1) | `eth1.10` / `eth1.20` 에 주소가 있습니다 |
 
 ---
@@ -1075,7 +1033,6 @@ rows:
   | `ip -br addr show` | `show ip interface brief` |
   | `ip route show` | `show ip route` |
   | `ip route get <IP>` | `show ip route <IP>` |
-  | `bridge vlan show` | `show vlan brief` / `show interfaces trunk` |
   | (릴레이는 이 랩에 없음) | `ip helper-address <DHCP서버>` |
   | `ip route add default via <게이트웨이>` | `ip route 0.0.0.0 0.0.0.0 <게이트웨이>` |
 

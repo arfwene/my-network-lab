@@ -8,6 +8,11 @@ appendix:
     summary: "3-step 순서대로 정리한 명령 모음. 인쇄해서 키보드 옆에 두세요."
     print: true
 
+  - id: nodes
+    title: "장비와 주소 — 내 랩의 주소표"
+    summary: "장비별 포트와 주소, 게이트웨이, 서비스 포트를 찾아보는 표입니다."
+    print: true
+
   - id: flowchart
     title: "트러블슈팅 플로우차트 — 증상에서 원인까지"
     summary: "증상에서 시작해 원인까지 한 단계씩 따라가는 흐름도입니다."

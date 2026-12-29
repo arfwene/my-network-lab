@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/sbin/lab-switch-up.sh
+ExecStart=/usr/local/bin/switch-cli --boot
 
 [Install]
 WantedBy=multi-user.target
