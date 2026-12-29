@@ -172,10 +172,11 @@ def build_steps(action, lab_id, stage, module=None, vms=None):
         #   VM 자원은 QEMU 게스트 에이전트가 주소를 알려 줄 때까지 기다리는데,
         #   게스트 네트워크가 망가져 있으면 그 응답이 안 와서 refresh 단계에서
         #   몇 분씩 멈춘다 (기본 대기 15분). 어차피 지울 것이라 현재 상태를
-        #   알 필요가 없고, 이미 사라진 자원은 provider 가 조용히 넘어간다.
+        #   알 필요가 없다. 이미 사라진 VM 은 prune-state 가 기록에서 먼저 뺀다.
         # 설정 파일을 먼저 새로 만든다. 랩을 만든 뒤 콘솔을 갱신했으면 랩에 남은 파일이
         # 지금의 Terraform 모듈과 맞지 않아 지우기 전에 멈춘다. 지울 대상은 tfstate 가 정한다.
         return [gen_tf,
+                (L.ROOT, [PY, "tools/prune-state.py", "--lab", str(lab_id)]),
                 (tf_env(lab_id), tf_cmd("destroy", "-auto-approve", "-refresh=false"))]
     if action == "apply":
         return [gen, (ANSIBLE, [APB, "-i", inv, "playbooks/site.yml",
