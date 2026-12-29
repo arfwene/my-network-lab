@@ -399,6 +399,16 @@
     try { localStorage.setItem('theme', root.dataset.theme); } catch (e) {}
   });
 
+  // ------------------------------------------------------ 배우는 순서 접기
+  //  값은 이 브라우저에 남고, <head> 의 짧은 스크립트가 그리기 전에 표시를 박는다.
+  //  왼쪽 칸은 모듈을 옮길 때 다시 그려지므로 단추가 아니라 문서에서 받는다.
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.foldbtn')) return;
+    const root = document.documentElement, on = root.dataset.fold !== '1';
+    if (on) root.dataset.fold = '1'; else delete root.dataset.fold;
+    try { localStorage.setItem('fold', on ? '1' : '0'); } catch (err) {}
+  });
+
   // ------------------------------------------------------ 휴대폰인데 PC 화면으로 열렸을 때
   //  「데스크톱 사이트」가 켜지면 브라우저가 폭을 980px 로 잡고 줄여서 보여 준다.
   //  화면 폭은 그대로라, 터치 기기에서 그린 폭이 화면보다 넓으면 그 경우다.

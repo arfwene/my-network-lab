@@ -6,6 +6,8 @@
   <aside class="modules" aria-label="배우는 순서">
     <div class="sheet-top m-only"><b>{{ course.title }}</b><button type="button" class="btn" data-sheet="">닫기</button></div>
     {% set mods = course.mods %}
+    <button type="button" class="foldbtn" aria-label="배우는 순서 접기 · 펼치기" title="배우는 순서 접기 · 펼치기">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15M16 9.5l-2.5 2.5 2.5 2.5"/></svg></button>
     <nav class="trail" aria-label="위치"><a href="/t/{{ course.track.id }}">{{ course.track.title }}</a><a href="/c/{{ course.id }}">{{ course.title }}</a></nav>
     <details class="modpick" open>
       <summary><span>{{ course.title }}</span><span class="count">{{ course.done }} / {{ course.total }} 통과</span></summary>

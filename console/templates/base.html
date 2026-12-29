@@ -11,6 +11,7 @@
      CSS 의 기본값인 화이트로 열린다. #}
   <script>
     try { var t = localStorage.getItem('theme');
+          if (localStorage.getItem('fold') === '1') document.documentElement.dataset.fold = '1';
           if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
           if (t === 'dark') document.querySelector('meta[name=theme-color]').content = '#0a0a0a'; }
     catch (e) {}
