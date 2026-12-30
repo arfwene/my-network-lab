@@ -339,11 +339,10 @@ def _course_view(c, ctx):
     """코스 하나에 이 사람의 진도를 얹는다."""
     by = {m["id"]: m for m in ctx["modules"]}
     mods = [by[m] for m in c["modules"]]
-    done = {m["id"] for m in ctx["modules"] if m["progress"]["complete"]}
     nxt = next((m["id"] for m in mods if not m["progress"]["complete"]), None)
     return {**c, "mods": mods, "total": len(mods),
             "done": sum(m["progress"]["complete"] for m in mods),
-            "next": nxt, "before": _names(catalog.missing(c, done))}
+            "next": nxt}
 
 
 def _names(ids):
@@ -353,18 +352,6 @@ def _names(ids):
         hit = [m for m in c["modules"] if m in ids]
         out += [c["title"]] if hit and len(hit) == len(c["modules"]) else [catalog.name(m) for m in hit]
     return ", ".join(f"「{x}」" for x in out)
-
-
-def _before(username, module):
-    """이 단원보다 먼저 배우면 좋은데 아직 마치지 않은 것. 알려 주기만 하고 막지 않는다."""
-    rows = db.get_progress(username)
-    done = {m["id"] for m in docs.modules()
-            if assess.module_state(username, m, rows.get(m["id"]) or {})["complete"]}
-    if module["id"] in done:
-        return ""
-    c = catalog.course_of(module["id"])
-    ahead = c["modules"][:c["modules"].index(module["id"])]
-    return _names(set(catalog.missing(c, done)) | {m for m in ahead if m not in done})
 
 
 def _resume(ctx):
@@ -389,6 +376,7 @@ def _home(request, view, **pick):
     ctx["view"] = view
     if view == "home":
         ctx["resume"] = _resume(ctx)
+        ctx["newcomer"] = not any(m["progress"]["complete"] for m in ctx["modules"])
         ctx["tracks"] = []
         for t in catalog.tracks():
             cs = [_course_view(c, ctx) for c in t["courses"]]
@@ -523,7 +511,6 @@ def _assess_ctx(user, lab_id, module):
         "has_checks": assess.has_checks(module),
         "check_items": assess.check_items(module, lab_id or 1),
         "mstate": assess.module_state(user["username"], module),
-        "before": _before(user["username"], module),
         "read_all": bool(at) and at["no"] >= at["total"],
         "course_left": _names({m for m in course["modules"]
                                if not assess.module_state(user["username"], docs.get(m))["complete"]}),
@@ -944,6 +931,21 @@ async def terminal(request: Request):
         **nav_ctx(user, "terminal"),
         "request": request, "user": user, "site_name": L.SITE["site"]["name"],
         "health": pve.last(), "pve": pve.public(),
+    })
+
+
+@app.get("/guide", response_class=HTMLResponse)
+async def guide(request: Request):
+    """랩 사용법. 단원이 아니므로 퀴즈도 진도도 없다. 실습은 맨 처음 단원의 랩으로 해 본다."""
+    user, redir = require(request)
+    if redir:
+        return redir
+    first = docs.get(catalog.courses()[0]["modules"][0])
+    text = docs.render_guide(my_lab(user) or 1)
+    return tpl.TemplateResponse(request, "guide.html", {
+        **nav_ctx(user, "guide"),
+        "request": request, "user": user, "first": first,
+        "doc_html": docs.to_html(text.split("\n# 랩 사용법\n", 1)[1]),
     })
 
 

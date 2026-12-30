@@ -19,6 +19,10 @@
   </a>
   {% endif %}
 
+  {% if newcomer %}
+  <p class="flash firsttime"><b>처음이신가요?</b> 실습을 시작하고 터미널을 여는 방법을 10분이면 익힐 수 있습니다. <a href="/guide">랩 사용법 보기</a></p>
+  {% endif %}
+
   <ul class="tracks">
     {% for t in tracks %}
     <li>{% if t.closed %}<div class="track {{ t.id }} closed">{% else %}<a class="track {{ t.id }}" href="/t/{{ t.id }}">{% endif %}
@@ -57,8 +61,6 @@
     <span class="pic">{{ art(course.art) | safe }}</span></header>
   {% if course.done == course.total %}
   <p class="flash ok">이 코스를 모두 마쳤습니다. 언제든 다시 볼 수 있습니다.</p>
-  {% elif course.before %}
-  <p class="flash">{{ course.before }} 내용을 알고 있으면 따라가기 쉽습니다. 바로 시작해도 됩니다.</p>
   {% endif %}
   <ol class="mods">
     {% for m in course.mods %}

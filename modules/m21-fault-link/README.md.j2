@@ -1,0 +1,359 @@
+<!-- 자동 생성. 원본: modules/m21-fault-link/README.md.j2  ·  생성: make modules -->
+<!-- 문장 규칙: docs/STYLE.md -->
+
+# 링크와 VLAN 장애 — 한 자리, 한 부서가 안 될 때
+
+> **소요 시간** {{ meta.duration }} · **랩 단계** `{{ stage }}`
+
+게이트웨이까지도 가지 못하는 장애입니다. 가장 아래층이라 여기가 막히면 위는 모두 안 됩니다.
+
+## 학습 목표
+
+{% for o in meta.objectives %}
+{{ loop.index }}. {{ o }}
+{% endfor %}
+
+---
+
+## 1. 이 단원에서 볼 것
+
+### 1.1 사례 세 가지
+
+| 사례 | 신고 | 원인이 있는 곳 |
+|---|---|---|
+| 1 | `pc1` 만 아무것도 안 됩니다 | 스위치 포트 |
+| 2 | 자리를 정리한 뒤 `pc1` 만 안 됩니다 | access VLAN |
+| 3 | 개발부 전체가 안 됩니다 | 트렁크 |
+
+세 사례 모두 `pc1` · `pc2` 와 게이트웨이 사이에서 생깁니다.
+
+```labdiagram
+kind: path
+nodes: [pc1, sw1, r1]
+cases:
+  - title: "여기까지 가는지 봅니다"
+    hops:
+      - { from: pc1, to: sw1, label: "포트 · VLAN" }
+      - { from: sw1, to: r1, label: "트렁크" }
+    result: "r1 이 게이트웨이입니다"
+    tone: ok
+```
+
+### 1.2 따라가는 방법
+
+내 랩은 정상입니다. 교재에 있는 장애 화면과, 내 랩에서 같은 명령을 친 화면을 비교하며 따라갑니다.
+
+```labdiagram
+kind: flow
+title: 사례마다 이렇게 진행합니다
+rows:
+  - [ { shape: start, title: "신고를 읽는다" } ]
+  - [ { title: "명령을 친다", lines: ["내 랩 = 정상 화면"] } ]
+  - [ { title: "장애 화면과 비교한다", lines: ["무엇이 다른가"] } ]
+  - [ { shape: end, title: "원인과 조치를 본다", tone: ok } ]
+```
+
+장비의 설정은 바꾸지 않습니다. 조치 명령은 읽고 넘어가면 됩니다.
+
+---
+
+## 2. 사례 1 — 포트가 꺼져 있습니다
+
+신고 내용입니다. "아침부터 제 PC 만 아무것도 안 돼요. 옆자리는 잘 됩니다."
+
+### 2.1 범위 정하기
+
+옆자리 `pc2` 는 됩니다. 두 PC 가 함께 쓰는 `sw1` 과 `r1` 은 정상이므로, `pc1` 과 `sw1` 사이만 봅니다.
+
+### 2.2 pc1 에서 확인하기
+
+```bash
+# pc1
+ip addr show eth1
+ping -c 2 -W 1 {{ gw.vlan10 }}
+```
+
+장애 때의 화면입니다.
+
+```
+3: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 ... state UP ...
+    inet {{ ipc.pc1 }} ... scope global eth1
+
+2 packets transmitted, 0 received, 100% packet loss
+```
+
+내 랩에서는 `0% packet loss` 가 나옵니다. 주소는 맞는데 게이트웨이가 응답하지 않습니다.
+
+실제 PC 라면 첫 줄에 `NO-CARRIER` 가 나옵니다 (「스위칭 기초」). 이 랩의 장비는 가상이라 스위치 쪽 포트가 꺼져도
+PC 에는 `UP` 으로 보입니다. 그래서 반대쪽도 봅니다.
+
+### 2.3 스위치에서 확인하기
+
+```
+# sw1
+sw1# show interfaces status
+```
+
+장애 때의 화면입니다.
+
+```
+Port      Name               Status       Vlan       Duplex  Speed Type
+eth1      pc1                disabled     10           auto   auto Ethernet
+eth2      pc2                connected    20           auto   auto Ethernet
+```
+
+내 랩에서는 `eth1` 도 `connected` 입니다. `disabled` 는 누군가 이 포트를 `shutdown` 해 두었다는 뜻입니다.
+
+| Status | 뜻 | 할 일 |
+|---|---|---|
+| `connected` | 정상 | 다음 단계로 갑니다 |
+| `notconnect` | 케이블이나 상대 장비 문제 | 케이블과 PC 전원을 봅니다 |
+| `disabled` | 설정으로 꺼 둠 | 이유를 확인하고 켭니다 |
+| `err-disabled` | 스위치가 스스로 끔 | 원인부터 없앱니다 (「Port security」) |
+
+### 2.4 원인과 조치
+
+```labdiagram
+kind: path
+nodes: [pc1, sw1, r1]
+cases:
+  - title: "pc1 이 보낸 것이 sw1 에 들어가지 못합니다"
+    hops:
+      - { from: pc1, stop: sw1, label: 요청 }
+    result: "eth1 이 꺼져 있습니다"
+    tone: warn
+```
+
+포트를 켜면 됩니다. 켜기 전에 왜 껐는지 변경 이력을 먼저 확인합니다.
+
+```
+# sw1
+sw1(config)# interface eth1
+sw1(config-if)# no shutdown
+```
+
+고친 뒤에는 2.2 의 `ping` 을 다시 칩니다. `0% packet loss` 가 나오면 끝입니다.
+
+---
+
+## 3. 사례 2 — VLAN 이 다릅니다
+
+신고 내용입니다. "어제 자리를 옮기고 나서 저만 안 돼요. 랜선은 꽂혀 있습니다."
+
+### 3.1 pc1 에서 확인하기
+
+```bash
+# pc1
+ping -c 2 -W 1 {{ gw.vlan10 }}
+ip neigh show dev eth1
+```
+
+장애 때의 화면입니다.
+
+```
+2 packets transmitted, 0 received, 100% packet loss
+
+{{ gw.vlan10 }} INCOMPLETE
+```
+
+내 랩에서는 이렇게 나옵니다.
+
+```
+2 packets transmitted, 2 received, 0% packet loss
+
+{{ gw.vlan10 }} lladdr {{ vrrp.vlan10.virtual_mac }} REACHABLE
+```
+
+`INCOMPLETE` 는 "이 주소를 쓰는 장비가 누구냐" 고 물었는데 답이 없다는 뜻입니다.
+같은 네트워크 안에 게이트웨이가 없는 것처럼 보입니다.
+
+### 3.2 스위치에서 확인하기
+
+사례 1 처럼 포트 상태부터 봅니다. 이번에는 `connected` 로 정상입니다. 그다음은 VLAN 입니다.
+
+```
+# sw1
+sw1# show vlan brief
+```
+
+장애 때의 화면입니다.
+
+```
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- ---------------
+10   SALES                            active    
+20   DEV                              active    eth1, eth2
+```
+
+내 랩에서는 이렇게 나옵니다.
+
+```
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- ---------------
+10   SALES                            active    eth1
+20   DEV                              active    eth2
+```
+
+`pc1` 이 연결된 `eth1` 이 영업부(VLAN {{ vlans[10].id }})에 있어야 하는데 개발부(VLAN {{ vlans[20].id }})에 있습니다.
+
+### 3.3 원인과 조치
+
+```labdiagram
+kind: path
+nodes: [pc1, sw1, r1]
+cases:
+  - title: "장애 — VLAN {{ vlans[20].id }} 에서 찾습니다"
+    hops:
+      - { from: pc1, to: sw1, label: "{{ gw.vlan10 }} 누구?" }
+      - { from: sw1, to: r1, label: "태그 {{ vlans[20].id }}" }
+    result: "VLAN {{ vlans[20].id }} 에는 {{ gw.vlan10 }} 이 없습니다"
+    tone: warn
+  - title: "정상 — VLAN {{ vlans[10].id }} 에서 찾습니다"
+    hops:
+      - { from: pc1, to: sw1, label: "{{ gw.vlan10 }} 누구?" }
+      - { from: sw1, to: r1, label: "태그 {{ vlans[10].id }}" }
+    result: "r1 이 응답합니다"
+    tone: ok
+```
+
+자리를 옮기며 꽂은 포트가 개발부용이었습니다. 포트의 VLAN 을 바꾸면 됩니다.
+
+```
+# sw1
+sw1(config)# interface eth1
+sw1(config-if)# switchport access vlan {{ vlans[10].id }}
+```
+
+고친 뒤 `ip neigh` 에 게이트웨이의 MAC 주소가 나오면 정상입니다.
+
+---
+
+## 4. 사례 3 — 트렁크에서 VLAN 이 빠졌습니다
+
+신고 내용입니다. "개발부 전원이 아무것도 안 됩니다. 영업부는 괜찮다고 해요."
+
+### 4.1 범위 정하기
+
+한 부서가 한꺼번에 안 되면 PC 한 대의 문제일 수 없습니다. 그 부서가 함께 쓰는 곳을 봅니다.
+
+```labdiagram
+kind: flow
+title: 몇 명이 안 되나
+rows:
+  - [ { shape: decision, title: "한 명만 안 되나" } ]
+  - [ { label: 예, title: "그 자리", lines: ["PC · 케이블", "스위치 포트"], tone: ok },
+      { label: 아니오, title: "함께 쓰는 곳", lines: ["VLAN · 트렁크", "게이트웨이"], tone: warn } ]
+```
+
+### 4.2 pc2 에서 확인하기
+
+```bash
+# pc2
+ping -c 2 -W 1 {{ gw.vlan20 }}
+ip neigh show dev eth1
+```
+
+장애 때의 화면입니다.
+
+```
+2 packets transmitted, 0 received, 100% packet loss
+
+{{ gw.vlan20 }} INCOMPLETE
+```
+
+사례 2 와 같은 화면입니다. 이번에도 게이트웨이를 찾지 못합니다. 내 랩에서는 MAC 주소가 나옵니다.
+
+### 4.3 스위치에서 확인하기
+
+`show vlan brief` 는 정상입니다. `eth2` 가 VLAN {{ vlans[20].id }} 에 맞게 들어 있습니다. 그러면 라우터로 나가는 트렁크를 봅니다.
+
+```
+# sw1
+sw1# show interfaces trunk
+```
+
+장애 때의 화면입니다.
+
+```
+Port        Vlans allowed on trunk
+eth3        {{ vlans[10].id }},{{ vlans[999].id }}
+eth4        {{ vlans[10].id }},{{ vlans[999].id }}
+```
+
+내 랩에서는 이렇게 나옵니다.
+
+```
+Port        Vlans allowed on trunk
+eth3        {{ vlans[10].id }},{{ vlans[20].id }},{{ vlans[999].id }}
+eth4        {{ vlans[10].id }},{{ vlans[20].id }},{{ vlans[999].id }}
+```
+
+허용 목록에 VLAN {{ vlans[20].id }} 이 없습니다. `eth3` 은 `r1`, `eth4` 는 `r5` 로 가는 트렁크라 두 게이트웨이 모두에 갈 수 없습니다.
+
+### 4.4 원인과 조치
+
+```labdiagram
+kind: path
+nodes: [pc2, sw1, r1]
+cases:
+  - title: "개발부 프레임이 sw1 에서 나가지 못합니다"
+    hops:
+      - { from: pc2, to: sw1, label: 요청 }
+      - { from: sw1, stop: r1, label: "VLAN {{ vlans[20].id }}" }
+    result: "트렁크의 허용 목록에 없어 버립니다"
+    tone: warn
+```
+
+트렁크를 정리하다가 쓰고 있는 VLAN 까지 뺐습니다. 두 포트에 다시 더합니다.
+
+```
+# sw1
+sw1(config)# interface eth3
+sw1(config-if)# switchport trunk allowed vlan add {{ vlans[20].id }}
+sw1(config-if)# interface eth4
+sw1(config-if)# switchport trunk allowed vlan add {{ vlans[20].id }}
+```
+
+`add` 를 빠뜨리면 목록이 `{{ vlans[20].id }}` 하나로 바뀌어 이번에는 영업부가 끊깁니다.
+
+---
+
+## 5. 정리 — 게이트웨이까지 안 갈 때
+
+```labdiagram
+kind: checks
+title: 확인하는 순서
+items:
+  - { n: "①", title: "포트", ask: "show interfaces status", fail: "disabled · notconnect (사례 1)" }
+  - { n: "②", title: "VLAN", ask: "show vlan brief", fail: "다른 VLAN 에 있음 (사례 2)" }
+  - { n: "③", title: "트렁크", ask: "show interfaces trunk", fail: "허용 목록에 없음 (사례 3)" }
+```
+
+| 보이는 것 | 뜻 |
+|---|---|
+| 한 명만 안 됩니다 | ① 과 ② 를 봅니다 |
+| 한 부서가 모두 안 됩니다 | ③ 부터 봅니다 |
+| `ip neigh` 가 `INCOMPLETE` 입니다 | 같은 VLAN 에서 상대를 찾지 못합니다 |
+
+---
+
+## 6. 흔한 오해
+
+| 오해 | 사실 |
+|---|---|
+| PC 에 `UP` 이 보이면 링크는 정상입니다 | 반대쪽 스위치 포트도 봐야 합니다 |
+| 케이블이 꽂혀 있으면 통신이 됩니다 | VLAN 이 다르면 다른 네트워크에 꽂은 것과 같습니다 |
+| VLAN 을 만들면 다른 장비까지 이어집니다 | 트렁크의 허용 목록에도 있어야 합니다 |
+
+---
+
+## 다음 — 퀴즈와 검증
+
+교재는 여기까지입니다. 두 가지만 더 하면 이 단원을 마칩니다.
+
+1. **퀴즈** — 화면 위의 [퀴즈] 를 눌러 개념을 확인합니다. 틀린 문항에는 다시 읽을 교재 위치가 함께 나옵니다.
+2. **검증** — [검증] 을 누르면 이 단원에서 본 자리가 내 랩에서 모두 정상인지 콘솔이 확인합니다. 안 맞는 항목에는 다시 볼 교재 위치가 나옵니다.
+
+둘 다 몇 번이든 다시 할 수 있습니다.
+
+다음 「주소와 경로 장애」에서는 게이트웨이까지는 되는데 그 너머로 못 가는 장애를 봅니다.

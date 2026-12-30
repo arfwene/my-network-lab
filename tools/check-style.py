@@ -298,7 +298,7 @@ def banned(only=None):
     """쓰지 않기로 한 말. [(파일, 줄번호, 말)] 을 돌려준다."""
     out = []
     for f in sorted([*(ROOT / "modules").glob("*/*.j2"), *(ROOT / "modules").glob("*/*.yml"),
-                     *(ROOT / "docs/appendix").glob("*.j2")]):
+                     *(ROOT / "docs/appendix").glob("*.j2"), *(ROOT / "docs/guide").glob("*.j2")]):
         if only and not f.parent.name.startswith(only):
             continue
         for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):

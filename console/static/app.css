@@ -601,7 +601,6 @@ table.users td b,table.users td strong{color:var(--ink)}
 .bycourse .pbar{margin:0;height:6px}
 .bycourse .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
 .steps-key i:first-child{margin-left:0}
-.ahead{margin:0 0 16px;padding:10px 14px;border-radius:var(--r-md);background:var(--sunken);font-size:14px;line-height:22px;word-break:keep-all}
 
 /* 왼쪽 — 어디까지 왔고 지금 어디인지 */
 .modules .mcourse{display:flex;font-weight:600;justify-content:space-between;margin:18px 0 4px;padding:0 8px;color:var(--ink);font-size:13px}
@@ -802,8 +801,13 @@ ol.quiz .q::before{content:counter(q) ".";position:absolute;left:0;top:28px;font
 
 /* 넓을 때 세 칸 → 중간은 두 칸 → 좁으면 한 줄로 이어서 */
 .layout{grid-template-columns:248px minmax(0,1fr) 288px}
+.layout.guide{grid-template-columns:minmax(0,1fr) 288px}
+.firsttime{margin-bottom:24px}
+.firsttime a{margin-left:6px;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.guide .prep{margin-top:12px}
 @media (max-width:1200px){
   .layout{grid-template-columns:220px minmax(0,1fr);overflow:auto;align-items:start}
+  .layout.guide{grid-template-columns:minmax(0,1fr)}
   .modules,.content,.side{overflow:visible}
   .modules{position:sticky;top:0;max-height:calc(100vh - 88px);overflow:auto}
   .side{grid-column:2}

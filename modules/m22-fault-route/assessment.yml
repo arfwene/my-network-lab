@@ -1,0 +1,86 @@
+# 「주소와 경로 장애」 평가 — 가는 길과 돌아오는 길을 나누고, OSPF 는 양쪽 값을 비교하는지 본다.
+quiz:
+  pass_score: 100
+  questions:
+    - id: q1
+      see: "2.1"
+      type: single
+      text: |
+        `pc1` 에서 다른 지점으로 `ping` 을 보내니 이렇게 나옵니다. `pc1` 의 주소는 {{ ip.pc1 }} 입니다.
+        `From {{ ip.pc1 }} icmp_seq=1 Destination Host Unreachable`
+        어디까지 갔나요?
+      choices:
+        - "pc1 에서 나가지 못했습니다"
+        - "r1 까지 갔다가 막혔습니다"
+        - "목적지 바로 앞까지 갔습니다"
+        - "목적지가 받고 거절했습니다"
+      answer: [0]
+      explain: |
+        `From` 뒤가 오류를 알린 장비입니다. pc1 자신이므로, 게이트웨이의 MAC 주소를 찾지 못해 보내지 못한 것입니다.
+
+    - id: q2
+      see: "3.1"
+      type: single
+      text: |
+        `traceroute` 가 3번 라우터까지 답을 받고 4번부터 `*` 만 나옵니다. 어떻게 판단하나요?
+      choices:
+        - "3번 라우터가 고장 났으니 교체합니다"
+        - "1번 라우터의 경로가 틀렸으니 고칩니다"
+        - "3번 다음 구간과 돌아오는 길을 봅니다"
+        - "내 PC 의 게이트웨이가 틀렸으니 고칩니다"
+      answer: [2]
+      explain: |
+        3번은 답했으니 정상입니다. 그다음 장비나, 그 장비에서 돌아오는 길에 문제가 있습니다.
+
+    - id: q5
+      see: "3.3"
+      type: single
+      text: |
+        pc1 → web 무응답. web 서버에서 캡처를 떴더니
+        **요청(ICMP echo request)은 도착했고, 응답(reply)도 나가는 것이 보입니다.**
+        끊긴 구간은 어디인가요?
+      choices:
+        - "web 에서 pc1 로 돌아오는 경로 어딘가"
+        - "pc1 에서 web 으로 가는 경로 어딘가"
+        - "web 서버의 웹 서비스"
+        - "pc1 과 연결된 스위치 포트"
+      answer: [0]
+      explain: |
+        요청이 도착했으니 가는 경로는 정상이고, 응답이 나갔으니 서버도 정상입니다.
+        남은 것은 돌아오는 경로(return path)입니다. 라우팅(「정적 라우팅」)과 방화벽(「NAT 와 방화벽」)을 봅니다.
+
+    - id: q7
+      see: "4.3"
+      type: single
+      text: |
+        백업 경로의 OSPF neighbor 가 Full 이 되지 않습니다.
+        Area 번호 · 양쪽 주소 대역 · MTU 를 확인했고 **전부 정상**이었습니다.
+        다음에 볼 것은?
+      choices:
+        - "Router ID 가 양쪽에서 같은 값인가"
+        - "OSPF process ID 가 양쪽에서 같은가"
+        - "Hello · Dead 타이머가 양쪽에서 같은가"
+        - "OSPF 의 cost 가 양쪽에서 같은가"
+      answer: [2]
+      explain: |
+        neighbor 가 되려면 Area, 서브넷, MTU, Hello · Dead 타이머, 인증이 맞아야 합니다.
+        앞의 셋이 정상이면 타이머와 인증을 봅니다. process ID 와 cost 는 달라도 되고, Router ID 는 오히려 서로 달라야 합니다.
+
+checks:
+  required: true
+  include:
+    - from: m02
+      only: [pc1-default-route]
+    - from: m03
+      only: [web-default-route, cross-site-ping, path-as-designed]
+    - from: m18
+      only: [ospf-neighbors-r1, ospf-neighbors-r4]
+  items:
+    - id: r1-r2-timer
+      see: "4.3"
+      kind: config
+      title: "r1 과 r2 사이의 OSPF 타이머가 설계값인가"
+      host: r1
+      run: "vtysh -c 'show ip ospf interface {{ port.r1.r2 }}' | grep -i 'timer intervals'"
+      expect_all: ["Hello {{ routing.ospf.timers.hello }}s", "Dead {{ routing.ospf.timers.dead }}s"]
+      hint: "양쪽에서 `show ip ospf interface` 를 비교합니다. [시작 상태로 맞추기] 를 누르면 처음 상태가 됩니다"

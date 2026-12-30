@@ -107,10 +107,11 @@
         <button type="button" class="btn danger" data-lab="end">실습 끝내기</button></div>` : ''), '');
   }
 
+  const unit = () => ($('.tabs') || $('#labprep')).dataset;      // 지금 화면이 쓰는 단원
   function drawPrep() {
-    const el = $('#labprep'), need = $('.tabs')?.dataset.stage;
+    const el = $('#labprep');
     if (!el) return;
-    const fit = S.status === 'ready' && S.stage === need;
+    const fit = S.status === 'ready' && ('any' in el.dataset || S.stage === unit().stage);
     el.hidden = fit;
     if (fit) return;
     const H = {
@@ -183,7 +184,7 @@
     if (op === 'start') {
       if (S.status === 'ready' && !await window.confirmAction('reset')) return;
       if (window.isSecureContext && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
-      send('start', { module: $('.tabs').dataset.module });
+      send('start', { module: unit().module });
     }
     if (op === 'end' && await window.confirmAction('end')) { ending = true; send('end'); }
   });

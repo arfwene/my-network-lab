@@ -67,6 +67,13 @@ def render_appendix(doc_id, lab_id):
     return env.get_template(src.name).render(**L.doc_context(lab_id, "m11"), meta=d)
 
 
+def render_guide(lab_id):
+    """[사용법] 화면. 첫 단원과 같은 랩(m1)으로 렌더한다."""
+    env = Environment(loader=FileSystemLoader(L.ROOT / "docs/guide"), undefined=StrictUndefined,
+                      keep_trailing_newline=True)
+    return env.get_template("guide.md.j2").render(**L.doc_context(lab_id, "m1"))
+
+
 def render_markdown(module, lab_id, kind="README"):
     d = SRC / module["dir"]
     src = d / f"{kind}.md.j2"

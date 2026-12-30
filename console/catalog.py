@@ -46,18 +46,6 @@ def number(module_id):
     return c["modules"].index(module_id) + 1 if c else ""
 
 
-def missing(c, done):
-    """이 코스보다 먼저 배우면 좋은데 아직인 것. [단원 id]
-
-    done: 통과한 단원 id 의 집합. requires 의 코스는 그 코스의 모든 단원으로 푼다.
-    """
-    by = {x["id"]: x["modules"] for x in courses()}
-    need = []
-    for r in c.get("requires") or []:
-        need += [m for m in by.get(r, [r]) if m not in done and m not in need]
-    return need
-
-
 def art(roles):
     """카드에 그릴 장비 그림. 교재와 같은 그림을 쓴다."""
     roles = [roles] if isinstance(roles, str) else list(roles)

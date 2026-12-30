@@ -1,0 +1,219 @@
+# 「변경과 기록」 평가 — 변경 관리와 보고. 검사는 랩 전체를 본다.
+#   앞 단원의 검사를 참조로 가져온다. 원본을 고치면 여기도 함께 바뀐다.
+quiz:
+  pass_score: 100
+  questions:
+    - id: q9
+      see: "2"
+      type: single
+      text: |
+        장애 A 를 고치는 도중, 원래 잘 되던 통신 B 가 깨졌습니다.
+        올바른 대응은?
+      choices:
+        - "A 를 마저 고치고 나서 B 를 봅니다. 하던 일을 끝내는 것이 먼저입니다"
+        - "B 는 원래 문제였을 수도 있으니 일단 기록만 하고 넘어갑니다"
+        - "방금 한 변경을 되돌려 B 를 먼저 복구한 뒤, A 에 다시 접근합니다"
+        - "전체를 초기화하고 깨끗한 상태에서 처음부터 다시 시작합니다"
+      answer: [2]
+      explain: |
+        원인이 방금 한 변경이라면 되돌리는 것이 가장 빠르고 안전합니다.
+        그대로 계속하면 문제가 두 개가 되고, 어느 것이 원래 문제인지 구분할 수 없습니다.
+
+    - id: q6
+      see: "4.1"
+      type: multi
+      text: |
+        장애 보고서에 **근거로 쓸 수 있는 것**을 모두 고르세요.
+      choices:
+        - "패킷 캡처에서 SYN 만 반복되고 SYN-ACK 이 없는 부분"
+        - "`show ip route` 출력에 해당 경로가 없는 부분"
+        - "`show ip interface brief` 의 down 표시와 그 시각"
+        - "장비가 오래돼서 그런 것 같다는 담당자의 판단"
+      answer: [0, 1, 2]
+      explain: |
+        근거는 다시 확인해도 같은 결과가 나와야 합니다. 명령 출력, 캡처, 로그와 시각이 해당합니다.
+        "~인 것 같다" 는 가설입니다. 적을 때는 가설이라고 표시하고 확인할 방법을 함께 적습니다.
+
+    - id: q8
+      see: "4.3"
+      type: single
+      text: |
+        근무 시간이 끝났는데 장애 하나를 끝내 복구하지 못했습니다.
+        인계 보고서에서 **가장 가치 있는** 내용은?
+      choices:
+        - "복구에 성공한 항목의 목록과, 항목마다 무엇을 바꿨는지의 기록"
+        - "확인해 배제한 것과 남은 후보, 다음 사람이 시작할 곳"
+        - "작업마다 걸린 시간과 전체 시간을 정리한 표"
+        - "사용한 명령어 전체 목록과 그 출력을 붙인 부록"
+      answer: [1]
+      explain: |
+        배제한 것과 남은 후보를 적으면 다음 사람이 같은 확인을 되풀이하지 않습니다.
+        예: 링크와 L3 는 정상. SYN 은 나가는데 SYN-ACK 이 없어 방화벽이 남은 후보.
+
+    - id: q12
+      see: "3.1"
+      type: single
+      text: "설정을 바꾸기 전에 먼저 해 두어야 하는 일은 무엇인가요?"
+      choices:
+        - "지금 설정을 저장하고 되돌리는 명령을 적어 둡니다"
+        - "관련된 설정을 한꺼번에 바꿔 작업 시간을 줄입니다"
+        - "장비를 재부팅해 깨끗한 상태로 만들어 둡니다"
+        - "백업 장비를 꺼서 트래픽이 한쪽으로만 가게 합니다"
+      answer: [0]
+      explain: "바꾼 뒤에 문제가 생기면 바로 되돌릴 수 있어야 합니다. 원래 값을 모르면 되돌릴 수 없습니다."
+
+# ---------------------------------------------------------------------------
+# 랩 상태 검사 — 「네트워크 기초」부터 「NAT 와 방화벽」까지 한 번에
+#   가져오지 않은 것:
+#     · 「패킷 분석」 전체          학생이 만든 pcap 파일을 확인하는 검사다
+#     · 「정적 라우팅」 정적 경로   m11 은 OSPF 로 라우팅한다. `show ip route static` 은 비어 있는 것이 정상이다
+checks:
+  include:
+    - from: m00
+      only: [pc1-lab-link, pc2-lab-link]
+    - from: m01
+      # same-subnet-ping 은 뺐다 — m11 에서 pc1·pc2 는 **다른 대역**이라
+      # 제목("같은 대역 통신")이 거짓말이 되고, 명령 자체는 m02.cross-subnet-ping 과 같다.
+      # links-up 도 뺐다 — 명령이 m00.pc1-lab-link 와 완전히 같은데
+      # 제목만 "pc1·pc2" 라서 pc2 까지 본다고 착각하게 만든다 (실제로는 pc1 만 본다).
+      only: [switch-learned, switch-ports, no-static-arp]
+    - from: m02
+      only: [r1-vlan-gateway, r1-forwarding, sw1-trunk, pc1-default-route,
+             pc2-default-route, cross-subnet-ping, mac-differs]
+    - from: m03
+      # cross-site-http 는 m07.web-http 와 **같은 명령**이다. 하나만 돌린다.
+      only: [web-default-route, cross-site-ping, path-as-designed]
+    - from: m04
+      only: [ospf-learned, no-static-left]
+    - from: m18
+      only: [ospf-neighbors-r1, ospf-neighbors-r4, primary-cost, backup-cost,
+             p2p-network-type, user-net-passive]
+    - from: m05
+      # 이중화는 **확인해야 존재한다.** 평상시 통신이 다 되는 상태에서도 백업이
+      # 죽어 있을 수 있어서, 다른 검사로는 손이 안 닿는다.
+      #   end-to-end · gw-reachable 은 m03·m07 의 통신 검사와 겹쳐 뺀다.
+      only: [vip-not-on-parent, backup-has-address, vmac-device, master-r1,
+             backup-r5, vip-up-on-master, trainee-sees-vmac]
+    - from: m06
+      only: [pc1-v6-addr, pc1-v6-default, r1-ospf6-neighbors, r1-ospf6-routes,
+             v6-cross-site, v6-http, dual-stack]
+    - from: m07
+      only: [web-listening, web-http, closed-port-refused, established-session]
+    - from: m09
+      only: [resolv-conf, dns-a-record, dns-via-resolver, dns-cname, http-by-name,
+             ftp-banner, ftp-passive-transfer]
+    - from: m10
+      only: [snat-outbound, default-via-ospf, dnat-web, dnat-ftp-passive,
+             private-not-routable, closed-port-dropped, nat-rules, conntrack-session,
+             ftp-pasv-address]
+
+  # 가져온 검사만으로는 손이 닿지 않는 자리를 메운다.
+  # 어느 노드도 **검사 하나 없이 남겨두지 않는다** — 죽은 줄 모르는 장비가 생기면 안 된다.
+  items:
+    # 아래 링크 검사(r2 · r3 · r4 · r5)는 이름이 `-<vrid>` 로 끝나는 VRRP
+    # 가상 인터페이스(`eth1.10-10`)를 모두 뺀다. VRRP 가상 인터페이스는 BACKUP 쪽에서
+    # **내려가 있는 것이 정상**이다 — vrrpd 가 MASTER 인 쪽에서만 올린다 (「VRRP」 3.5).
+    # 이걸 안 빼면 아무 장애도 없는 랩이 「변경과 기록」 검사에서 실패한다. 실제로 정상 m11 랩이
+    # 백업 게이트웨이 때문에 70/72 로 떨어졌다.
+    # 지금 VRRP 가 붙는 것은 r1 · r5 뿐이라 나머지는 당장은 달라지지 않지만,
+    # 나중에 이중화를 넓히면 같은 자리에서 또 걸린다. 넷을 같은 모양으로 둔다.
+    - id: r2-links
+      see: "5"
+      title: r2 의 링크가 모두 켜져 있는가
+      kind: state
+      host: r2
+      run: |
+        for i in $(ls /sys/class/net | grep -E '^eth' | grep -vE '\-[0-9]+$'); do
+          s=$(cat /sys/class/net/$i/operstate)
+          [ "$s" = up ] || echo "$i=$s"
+        done
+        echo END
+      expect: END
+      expect_none: ["="]
+      hint: "`show ip interface brief` 로 어느 포트가 꺼졌는지 봅니다. [시작 상태로 맞추기] 를 누르면 설계대로 켜집니다."
+
+    - id: r5-links
+      see: "5"
+      title: r5 의 링크가 모두 켜져 있는가 (백업 게이트웨이)
+      kind: state
+      host: r5
+      run: |
+        for i in $(ls /sys/class/net | grep -E '^eth' | grep -vE '\-[0-9]+$'); do
+          s=$(cat /sys/class/net/$i/operstate)
+          [ "$s" = up ] || echo "$i=$s"
+        done
+        echo END
+      expect: END
+      expect_none: ["="]
+      hint: |
+        r5 는 BACKUP 이라 평소에 트래픽이 지나지 않습니다. 꺼져 있어도 통신은 되므로 따로 확인합니다.
+        [시작 상태로 맞추기] 를 누르면 설계대로 켜집니다.
+
+    - id: r3-links
+      see: "5"
+      title: r3 의 링크가 모두 켜져 있는가 (백업 경로 라우터)
+      kind: state
+      host: r3
+      run: |
+        for i in $(ls /sys/class/net | grep -E '^eth' | grep -vE '\-[0-9]+$'); do
+          s=$(cat /sys/class/net/$i/operstate)
+          [ "$s" = up ] || echo "$i=$s"
+        done
+        echo END
+      expect: END
+      expect_none: ["="]
+      hint: "r3 은 백업 경로라 평소에 트래픽이 지나지 않습니다. 통신이 되어도 꺼져 있을 수 있습니다."
+
+    - id: r4-links
+      see: "5"
+      title: r4 의 링크가 모두 켜져 있는가
+      kind: state
+      host: r4
+      run: |
+        for i in $(ls /sys/class/net | grep -E '^eth' | grep -vE '\-[0-9]+$'); do
+          s=$(cat /sys/class/net/$i/operstate)
+          [ "$s" = up ] || echo "$i=$s"
+        done
+        echo END
+      expect: END
+      expect_none: ["="]
+      hint: "`show ip interface brief` 로 어느 포트가 꺼졌는지 봅니다. [시작 상태로 맞추기] 를 누르면 설계대로 켜집니다."
+
+    - id: sw2-ports
+      see: "5"
+      title: sw2 의 서버망 포트가 모두 스위치 포트로 동작하는가
+      kind: config
+      host: sw2
+      run: bridge link show
+      expect_all: [eth1, eth2, eth3, eth4]
+      hint: "서버 셋(web·ftp·dns)과 r4 가 이 스위치에 붙어 있습니다. 하나가 빠지면 그 서버만 통신이 안 됩니다. [시작 상태로 맞추기] 를 누르세요."
+
+    - id: dns-reachable
+      see: "5"
+      title: dns 서버의 53번 포트가 열려 있는가
+      kind: state
+      host: dns
+      run: ss -lnH 'sport = :53' | wc -l
+      expect_regex: "^[1-9]"
+      hint: "DNS 서비스가 멈췄거나 dns 노드가 꺼져 있습니다. [시작 상태로 맞추기] 를 누르세요."
+
+    - id: edge-links
+      see: "5"
+      title: 방화벽의 안팎 링크가 모두 켜져 있는가
+      kind: state
+      host: edge
+      run: "for i in vtnet1 vtnet2; do ifconfig $i | grep -q 'status: active' || echo $i=down; done; echo END"
+      expect: END
+      expect_none: ["="]
+      hint: "방화벽 화면의 Interfaces → Overview 에서 어느 포트가 꺼졌는지 봅니다. [시작 상태로 맞추기] 를 누르면 설계대로 켜집니다."
+
+    - id: r1-primary-mtu
+      see: "5"
+      title: 주 경로(r1 → r2) 링크의 MTU 가 설계값인가
+      kind: config
+      host: r1
+      run: cat /sys/class/net/eth2/mtu
+      expect: "1500"
+      hint: |
+        MTU 가 다르면 OSPF neighbor 가 ExStart · Exchange 에서 멈춥니다.
+        Area 와 주소가 정상인데 Full 이 안 되면 MTU 를 봅니다 (「OSPF 기초」).

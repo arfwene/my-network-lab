@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}사용법 · {{ site_name }}{% endblock %}
+{% block body %}
+{% include "_topbar.html" %}
+
+<main class="layout guide">
+  <section class="content" id="module">
+    <div class="module-head"><div><h2>랩 사용법</h2></div></div>
+    {# 랩이 없을 때만 나온다. 다른 단원을 실습하는 중이면 그 장비를 건드리지 않는다. #}
+    <div class="prep" id="labprep" data-module="{{ first.id }}" data-stage="{{ first.stage }}" data-any hidden></div>
+    <article class="doc">{{ doc_html | safe }}</article>
+    <p><a class="btn primary" href="/">코스 고르러 가기</a></p>
+  </section>
+
+  <aside class="side">
+    <nav class="toc" id="toc" hidden>
+      <h3>이 문서의 차례</h3>
+      <ol></ol>
+    </nav>
+  </aside>
+</main>
+{% endblock %}

@@ -1,7 +1,7 @@
 # 카테고리 → 코스 → 단원. 첫 화면이 이 순서대로 그려진다.
 #
 #   modules   이 코스에서 배우는 단원. 배우는 순서대로 적는다. 비우면 「준비 중」 으로 나온다.
-#   requires  먼저 배우면 좋은 코스나 단원의 id. 화면에 안내만 하고 막지 않는다.
+#   requires  먼저 배우면 좋은 코스나 단원의 id. 화면에는 나오지 않고, make check 가 배우는 순서를 확인할 때 쓴다.
 #   closed    분야 전체를 회색으로 두고 누구도 열지 못하게 한다. 열 때는 이 줄을 지운다.
 #   art       카드에 그릴 장비 (tools/devices.py 의 역할: host switch router server edge cloud)
 #
@@ -15,7 +15,7 @@ tracks:
     courses:
       - id: basics
         title: 네트워크 기초
-        summary: 랜선을 꽂는 것부터 VLAN 을 나누고 다른 네트워크와 통신하기까지, 가장 먼저 배우는 내용입니다.
+        summary: 통신이 층으로 나뉘는 것부터 VLAN 을 나누고 다른 네트워크와 통신하기까지, 가장 먼저 배우는 내용입니다.
         art: host
         modules: [m00, m01, m12, m02]
       - id: switching
@@ -38,10 +38,10 @@ tracks:
         modules: [m07, m09]
       - id: troubleshooting
         title: 장애 진단
-        summary: 배운 내용을 모아 어디가 끊겼는지 순서대로 찾습니다.
+        summary: 무엇부터 볼지 정하고, 원인별로 신고부터 해결까지 하나씩 따라갑니다.
         art: host
         requires: [routing, services, firewall]
-        modules: [m11]
+        modules: [m11, m21, m22, m23, m24]
       - id: sdn
         title: SDN
         summary: 컨트롤러 하나로 여러 장비를 관리하는 방식을 배웁니다.

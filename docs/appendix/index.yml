@@ -35,7 +35,7 @@ appendix:
 
   - id: linux
     title: 리눅스 첫걸음 — 터미널이 처음이라면
-    summary: 프롬프트 읽는 법과 실습에 쓰는 명령 여덟 개. 「랩 둘러보기」 전에 한 번 읽으세요.
+    summary: 프롬프트 읽는 법과 실습에 쓰는 명령 여덟 개. 실습 전에 한 번 읽으세요.
     print: true
 
   - id: subnetting

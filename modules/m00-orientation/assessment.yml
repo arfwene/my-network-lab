@@ -1,51 +1,57 @@
-# 「랩 둘러보기」 평가 — 퀴즈 중심. 이 단원은 개념보다 "랩을 다루는 법"을 확인한다.
+# 「네트워크는 어떻게 통신하나」 평가 — 층과 주소를 구분하는지, 결과로 어느 층까지 되는지 판단하는지 본다.
 quiz:
   pass_score: 100
   questions:
-    - id: q1
-      see: "2"
+    - id: q6
+      see: "2.1"
       type: single
-      text: |
-        동료가 이렇게 보고했습니다. 무엇이 잘못됐나요?
-        "pc1 에서 pc2 의 관리망 IP 로 ping 해보니 정상 응답합니다. 네트워크 문제는 아닌 것 같습니다."
+      text: "통신이 안 될 때 L1 부터 위로 올라가며 확인하는 이유는 무엇인가요?"
       choices:
-        - "pc2 가 아니라 pc1 에서 쳤어야 합니다. 확인 방향이 반대입니다"
-        - "traceroute 로 홉을 확인하지 않아 어느 구간인지 특정하지 못했습니다"
-        - "잘못된 것이 없습니다. 관리망으로도 도달성은 도달성이므로 정상 판단입니다"
-        - "관리망은 랩 설정과 무관하게 항상 통하므로 아무것도 검증되지 않았습니다"
+        - "아래층이 되어야 그 위층도 되기 때문입니다"
+        - "아래층일수록 고치는 명령이 간단하기 때문입니다"
+        - "위층은 관리자만 확인할 수 있기 때문입니다"
+        - "위층의 문제는 시간이 지나면 풀리기 때문입니다"
+      answer: [0]
+      explain: "케이블이 빠져 있으면 주소도 웹 서버도 소용이 없습니다. 아래층이 정상인 것을 확인하고 위로 올라갑니다."
+
+    - id: q7
+      see: "2.3"
+      type: single
+      text: "같은 서버에서 웹과 SSH 가 함께 동작합니다. 요청이 어느 프로그램으로 갈지는 무엇으로 정해지나요?"
+      choices:
+        - "MAC 주소"
+        - "IP 주소"
+        - "포트 번호"
+        - "인터페이스 이름"
+      answer: [2]
+      explain: "IP 주소로 서버까지 찾아가고, 그 안에서 어느 프로그램인지는 포트 번호로 찾습니다. 웹은 80, SSH 는 22 입니다."
+
+    - id: q8
+      see: "2.2"
+      type: single
+      text: "웹 페이지 요청을 보낼 때, 가장 바깥에 붙는 헤더는 어느 것인가요?"
+      choices:
+        - "HTTP"
+        - "TCP"
+        - "IP"
+        - "Ethernet"
       answer: [3]
-      explain: |
-        관리망(mgmt0)은 서비스망과 분리돼 있어, 서비스망 설정이 틀려도 통신이 됩니다.
-        통신 확인은 eth1 이후의 서비스망 IP 주소로 합니다.
+      explain: "위층에서 아래층으로 내려가며 헤더를 붙입니다. 마지막에 붙는 L2 의 Ethernet 헤더가 가장 바깥입니다."
 
-    - id: q2
-      see: "2"
+    - id: q9
+      see: "3.3"
       type: single
-      text: "pc1 의 서비스망 포트(eth1)가 꺼졌습니다. SSH 접속은 어떻게 되나요?"
+      text: "서버로 `ping` 은 되는데 `nc -vz <서버> 80` 은 `Connection refused` 입니다. 무엇을 알 수 있나요?"
       choices:
-        - "끊기지 않습니다. SSH 는 관리망(mgmt0)으로 들어와 있기 때문입니다"
-        - "즉시 끊깁니다. SSH 세션이 eth1 을 통해 들어와 있기 때문입니다"
-        - "바로 끊기지는 않고 30초쯤 기다린 뒤에 끊깁니다"
-        - "링크가 꺼지면 장비가 스스로 다시 시작하므로 접속이 끊깁니다"
-      answer: [0]
-      explain: "SSH 는 mgmt0 으로 들어와 있습니다. eth1 은 실습용이라 SSH 접속과 상관이 없습니다."
-
-    - id: q3
-      see: "4.4"
-      type: single
-      text: "실수로 관리망 포트(mgmt0)를 꺼서 터미널이 끊겼습니다. 어떻게 복구하나요?"
-      choices:
-        - "실습을 끝내고 다시 시작해 장비를 새로 만듭니다"
-        - "터미널을 닫았다가 같은 장비를 다시 엽니다"
-        - "다른 장비의 터미널에서 이 장비의 eth1 로 ping 을 보냅니다"
-        - "10분쯤 기다리면 관리망 포트가 저절로 다시 켜집니다"
-      answer: [0]
-      explain: |
-        터미널은 관리망으로 연결됩니다. 그 포트가 꺼지면 웹 콘솔도 장비에 들어가지 못합니다.
-        실습을 끝내고 다시 시작하면 장비가 새로 만들어져 다시 접속할 수 있습니다.
+        - "서버까지 가는 경로가 중간에서 끊겨 있습니다"
+        - "서버까지는 가지만 80번 포트가 열려 있지 않습니다"
+        - "내 PC 의 케이블이나 포트가 꺼져 있습니다"
+        - "서버의 IP 주소를 잘못 알고 있습니다"
+      answer: [1]
+      explain: "ping 이 되니 L3 까지는 정상입니다. refused 는 서버가 직접 보낸 답이고, 그 포트를 쓰는 프로그램이 없다는 뜻입니다."
 
     - id: q4
-      see: "5.1"
+      see: "4.1"
       type: multi
       text: "다음 중 상대 장비까지 가는지, 즉 **L3 까지만** 확인하는 도구를 모두 고르세요."
       choices:
@@ -59,7 +65,7 @@ quiz:
         nc 는 포트가 열려 있는지(L4), curl 은 프로그램이 응답하는지(L7)까지 확인합니다.
 
     - id: q5
-      see: "5.3"
+      see: "4.3"
       type: short
       text: "실제로 패킷이 오갔는지 눈으로 확인할 때 쓰는 명령은? (명령 이름만)"
       answer: ["tcpdump", "tcp dump", "tcpdump 명령"]
@@ -68,40 +74,38 @@ quiz:
 checks:
   required: true
   items:
-    # 판정 조건이 없는 것이 의도다 — 명령이 실행됐다는 사실 자체가 도달성의 증거다.
-    # 다만 실제로 확인하는 것은 pc1 하나뿐이므로 제목이 그렇게 말해야 한다.
-    # (다른 노드는 각자의 검사가 실행되는지로 확인된다)
-    - id: nodes-reachable
-      see: "4.2"
-      kind: state
-      title: "pc1 에 관리망으로 접속되는가"
-      host: pc1
-      run: "true"
-      hint: "[시작 상태로 맞추기] 를 누르고, 그래도 안 되면 [실습 끝내기] 뒤 다시 시작하세요"
-
     - id: pc1-lab-link
-      see: "4.3"
+      see: "3.1"
       kind: state
-      title: "pc1 의 서비스망 링크(eth1)가 켜져 있는가"
+      title: "L1 — pc1 의 링크(eth1)가 켜져 있는가"
       host: pc1
       run: "cat /sys/class/net/eth1/operstate"
       expect: "up"
       hint: "링크가 꺼져 있습니다. [시작 상태로 맞추기] 를 누르세요"
 
-    - id: pc1-mgmt-link
-      see: "4.3"
-      kind: state
-      title: "pc1 의 관리망 링크(mgmt0)가 켜져 있는가"
-      host: pc1
-      run: "cat /sys/class/net/mgmt0/operstate"
-      expect: "up"
-      hint: "관리망 링크가 꺼져 있습니다. [실습 끝내기] 를 누르고 다시 시작하세요"
-
     - id: pc2-lab-link
-      see: "4.4"
+      see: "3.1"
       kind: state
-      title: "pc2 의 서비스망 링크(eth1)가 켜져 있는가"
+      title: "L1 — pc2 의 링크(eth1)가 켜져 있는가"
       host: pc2
       run: "cat /sys/class/net/eth1/operstate"
       expect: "up"
       hint: "링크가 꺼져 있습니다. [시작 상태로 맞추기] 를 누르세요"
+
+    - id: pc2-ping
+      see: "3.2"
+      kind: connectivity
+      title: "L3 — pc1 에서 pc2 까지 가는가"
+      host: pc1
+      run: "ping -c2 -W2 {{ ip.pc2 }} >/dev/null && echo REACHABLE"
+      expect: "REACHABLE"
+      hint: "`ip addr show eth1` 로 링크와 주소를 먼저 봅니다. 다르면 [시작 상태로 맞추기] 를 누르세요"
+
+    - id: pc2-ssh-port
+      see: "3.3"
+      kind: connectivity
+      title: "L4 — pc2 의 22번 포트가 열려 있는가"
+      host: pc1
+      run: "nc -vz -w3 {{ ip.pc2 }} 22 2>&1 | tail -1"
+      expect: "succeeded"
+      hint: "ping 이 되는지 먼저 봅니다. ping 은 되는데 포트만 안 되면 [시작 상태로 맞추기] 를 누르세요"

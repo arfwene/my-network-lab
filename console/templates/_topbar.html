@@ -22,7 +22,7 @@
     <span class="no" id="pickno">{{ module.id | mno }}</span><span class="t" id="pickname">{{ module.title }}</span></button>
   <button type="button" class="btn m-only" data-sheet="side" aria-haspopup="dialog">내 랩</button>
   {% else %}
-  <b class="pagename m-only">{{ {'appendix': '부록', 'history': '이력', 'setup': '설치 상태',
+  <b class="pagename m-only">{{ {'guide': '사용법', 'appendix': '부록', 'history': '이력', 'setup': '설치 상태',
     'settings': '연결 설정', 'users': '계정과 랩', 'password': '비밀번호'}.get(here, page_name | default(site_name)) }}</b>
   {% endif %}
 
@@ -30,6 +30,7 @@
 
   <nav class="nav">
     <a href="/" {% if here == 'lab' %}aria-current="page"{% endif %}><svg class="m-only" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg>학습</a>
+    <a href="/guide" {% if here == 'guide' %}aria-current="page"{% endif %}><svg class="m-only" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M9.700 9.500a2.400 2.400 0 1 1 3.600 2.100c-.9.500-1.300 1-1.300 1.900M12 16.600v.1"/></svg>사용법</a>
     <a href="/appendix" {% if here == 'appendix' %}aria-current="page"{% endif %}><svg class="m-only" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11v17L12 16.5l-5.5 4z"/></svg>부록</a>
     <a href="/history" {% if here == 'history' %}aria-current="page"{% endif %}><svg class="m-only" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>이력</a>
   </nav>

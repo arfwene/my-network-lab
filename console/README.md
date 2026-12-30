@@ -229,8 +229,9 @@ PC 에서는 [분할 화면] 으로 두 칸 · 네 칸을 함께 본다. 폭 900
 | `/t/<분야>` | 그 분야의 코스 |
 | `/c/<코스>` | 그 코스의 단원과 진도 |
 | `/learn?m=<단원>` | 교재 · 퀴즈 · 검증 |
+| `/guide` | 랩 사용법 (`docs/guide/guide.md.j2`) |
 
-분야와 코스는 `modules/catalog.yml` 에서 정한다. 코스의 `requires` 는 먼저 배우면 좋은 것으로 안내만 하고,
+분야와 코스는 `modules/catalog.yml` 에서 정한다. 코스의 `requires` 는 `make check` 가 배우는 순서를 확인할 때 쓰고,
 `modules` 를 비워 두면 「준비 중」 으로 나온다.
 
 학습 화면은 이렇게 나뉜다.

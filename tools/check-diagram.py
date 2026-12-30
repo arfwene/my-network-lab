@@ -118,6 +118,7 @@ def _doc_dirs():
     apx = L.ROOT / "docs/appendix"
     if apx.is_dir():
         yield apx, "m11", {}
+    yield L.ROOT / "docs/guide", "m1", {}
 
 
 def check_docs(err):

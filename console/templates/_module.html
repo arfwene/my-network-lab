@@ -34,8 +34,6 @@
   {% endif %}
 </nav>
 
-{% if K == 'README' and before %}<p class="ahead">아직 마치지 않은 앞 내용이 있습니다: {{ before }}. 먼저 둘러봐도 괜찮습니다.</p>{% endif %}
-
 {# 랩을 만들거나 이 단원에 맞추는 안내. 내용은 lab.js 가 그린다. #}
 {% if K in ('README', 'verify') %}<div class="prep" id="labprep" hidden></div>{% endif %}
 
