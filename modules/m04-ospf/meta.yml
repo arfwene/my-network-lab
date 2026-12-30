@@ -1,13 +1,12 @@
 id: m04
-title: "OSPF — 경로를 자동으로 배우기"
+title: "OSPF 기초 — 경로를 자동으로 배우기"
 stage: m4
-duration: "4시간"
-competencies: [D5, D6, D7, C5]
-summary: "라우터 네 대에 OSPF 를 한 대씩 켜서 서로 경로를 배우게 만듭니다. neighbor 가 맺어지는 과정을 확인하고, cost 로 주 경로와 백업 경로를 정합니다."
+duration: "3시간"
+competencies: [D5, D6]
+summary: "라우터 네 대에 OSPF 를 한 대씩 켜서 서로 경로를 배우게 만듭니다. 꼭 필요한 설정 두 가지만 넣고, neighbor 가 맺어지고 경로가 생기는 과정을 확인합니다."
 objectives:
-  - "OSPF neighbor 가 맺어지는 조건을 알고 설정·확인할 수 있습니다"
+  - "정적 라우팅과 비교해 OSPF 가 필요한 이유를 설명할 수 있습니다"
+  - "neighbor, LSA, LSDB, SPF 계산으로 경로가 만들어지는 순서를 설명할 수 있습니다"
+  - "router-id 와 area 를 설정해 neighbor 를 Full 까지 맺을 수 있습니다"
   - "Neighbor 가 안 맺어지는 네 가지 원인(area · 서브넷과 마스크 · MTU · 인증과 타이머)을 순서대로 확인할 수 있습니다"
-  - "장애 뒤에 경로가 바뀌는 과정(convergence)을 설명하고, cost 로 의도한 경로를 고를 수 있습니다"
-  - "Control plane(neighbor · LSDB)과 data plane(패킷 전달)의 차이를 설명할 수 있습니다"
-  - "AS 와 BGP 의 역할, IGP 와 EGP 의 차이를 설명할 수 있습니다"
-  - "MTU 가 다를 때 OSPF neighbor 가 어느 상태에서 멈추는지 말할 수 있습니다"
+  - "정적 경로와 OSPF 경로가 함께 있을 때 어느 것이 쓰이는지 설명할 수 있습니다"

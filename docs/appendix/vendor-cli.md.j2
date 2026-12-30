@@ -124,7 +124,7 @@ parts:
 표시의 첫 글자는 배운 방법입니다. `S` 는 static, `O` 는 OSPF, `C` 는 connected, `B` 는 BGP 입니다.
 `>` 는 선택된 경로, `*` 는 실제 전달에 쓰는 표(FIB)에 올라간 경로입니다.
 
-## 5. OSPF
+## 5. OSPF 와 BGP
 
 | 하는 일 | Cisco IOS | 이 랩의 라우터 |
 |---|---|---|
@@ -142,6 +142,17 @@ parts:
 
 IOS 의 `network` 에는 **wildcard mask** 를 적습니다. 서브넷 마스크를 뒤집은 값이고, `255.255.255.0` 이면 `0.0.0.255` 입니다.
 neighbor 조건(area · 서브넷 · MTU · timer · 인증)은 양쪽이 같습니다.
+
+#### BGP
+
+| 하는 일 | Cisco IOS | 이 랩의 라우터 |
+|---|---|---|
+| 프로세스 | `router bgp 65001` | `router bgp 65001` |
+| 상대 적기 | `neighbor 10.10.64.2 remote-as 65002` | `neighbor 10.10.64.2 remote-as 65002` |
+| 대역 알리기 | `network 10.10.10.0 mask 255.255.255.0` | `network 10.10.10.0/24` |
+| neighbor 확인 | `show ip bgp summary` | `show ip bgp summary` |
+| 받은 경로 | `show ip bgp` | `show ip bgp` |
+| 새 규칙 적용 | `clear ip bgp * soft in` | `clear ip bgp * soft in` |
 
 ## 6. IPv6 와 게이트웨이 이중화
 

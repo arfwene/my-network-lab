@@ -217,7 +217,7 @@ checks:
       run: "vtysh -c 'show ip route ospf'"
       expect: "0.0.0.0/0"
       hint: |
-        r4 의 `default-information originate` 가 사내에 default route 를 알립니다 (「OSPF」).
+        r4 의 `default-information originate` 가 사내에 default route 를 알립니다 (「OSPF 기초」).
         교재 3.2 의 r4 블록을 다시 칩니다.
 
     # --- DNAT 계열 (외부에서 들어오는 방향) ---

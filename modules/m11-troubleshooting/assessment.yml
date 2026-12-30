@@ -188,8 +188,10 @@ checks:
       # cross-site-http 는 m07.web-http 와 **같은 명령**이다. 하나만 돌린다.
       only: [web-default-route, cross-site-ping, path-as-designed]
     - from: m04
-      only: [ospf-neighbors-r1, ospf-neighbors-r4, ospf-learned, no-static-left,
-             primary-cost, backup-cost, p2p-network-type, user-net-passive]
+      only: [ospf-learned, no-static-left]
+    - from: m18
+      only: [ospf-neighbors-r1, ospf-neighbors-r4, primary-cost, backup-cost,
+             p2p-network-type, user-net-passive]
     - from: m05
       # 이중화는 **확인해야 존재한다.** 평상시 통신이 다 되는 상태에서도 백업이
       # 죽어 있을 수 있어서, 다른 검사로는 손이 안 닿는다.
@@ -318,4 +320,4 @@ checks:
       expect: "1500"
       hint: |
         MTU 가 다르면 OSPF neighbor 가 ExStart · Exchange 에서 멈춥니다.
-        Area 와 주소가 정상인데 Full 이 안 되면 MTU 를 봅니다 (「OSPF」).
+        Area 와 주소가 정상인데 Full 이 안 되면 MTU 를 봅니다 (「OSPF 기초」).

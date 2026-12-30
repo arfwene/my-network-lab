@@ -13,7 +13,7 @@
 {{ loop.index }}. {{ o }}
 {% endfor %}
 
-## 사전 지식 체크 (「IP 주소」 · 「OSPF」 복습)
+## 사전 지식 체크 (「IP 주소」 · 「OSPF 경로 조정」 복습)
 
 먼저 떠올려 보고 답을 펴서 맞춰 보세요. 기억나지 않아도 답을 읽고 넘어가면 됩니다.
 
@@ -441,7 +441,7 @@ OSPFv3 는 link-local 로 맺으므로, ULA 를 빠뜨려 통신이 안 되는�
 | 지나는 경로 | `traceroute` | `traceroute6` | `traceroute` |
 | OSPF neighbor | `show ip ospf neighbor` | `show ipv6 ospf6 neighbor` | `show ipv6 ospf neighbor` |
 
-라우터 설정은 「정적 라우팅」 · 「OSPF」와 같이 라우터의 명령창에서 합니다.
+라우터 설정은 「정적 라우팅」 · 「OSPF 기초」와 같이 라우터의 명령창에서 합니다.
 
 ### 3.1 시작 상태 확인하기
 
@@ -681,7 +681,7 @@ r1# show ipv6 route
 
 ### 3.5 OSPFv3 켜기
 
-「OSPF」의 OSPFv2 설정과 같은 모양입니다. PC 와 서버 쪽 포트, loopback 은 passive 로 둡니다.
+「OSPF 경로 조정」의 OSPFv2 설정과 같은 모양입니다. PC 와 서버 쪽 포트, loopback 은 passive 로 둡니다.
 
 ```labdiagram
 kind: mini
@@ -728,7 +728,7 @@ r1(config-if)# end
 ```
 
 - router-id 는 OSPFv3 에서도 32비트라서 IPv4 주소 모양입니다. 여기서는 loopback 의 IPv4 주소를 씁니다.
-- 라우터가 둘뿐인 링크이므로 `point-to-point` 로 설정해 DR/BDR 선출을 생략합니다 (「OSPF」).
+- 라우터가 둘뿐인 링크이므로 `point-to-point` 로 설정해 DR/BDR 선출을 생략합니다 (「OSPF 경로 조정」).
 
 Cisco IOS 에서는 `ipv6 unicast-routing` 으로 IPv6 라우팅을 켠 뒤, 인터페이스에 `ipv6 ospf 1 area 0` 을 넣습니다.
 
@@ -978,7 +978,7 @@ traceroute -n {{ ip.web }}
 traceroute6 -n {{ ip6.web }}
 ```
 
-IPv4 는 항상 `r2` 를 지납니다. 「OSPF」에서 OSPFv2 의 cost 를 정했기 때문입니다.
+IPv4 는 항상 `r2` 를 지납니다. 「OSPF 경로 조정」에서 OSPFv2 의 cost 를 정했기 때문입니다.
 IPv6 는 `r2` 와 `r3` 중 어느 쪽이든 나올 수 있습니다. 같은 경로로 보내려면 OSPFv3 의 cost 도 따로 정해야 합니다.
 
 ---

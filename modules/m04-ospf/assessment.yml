@@ -1,4 +1,4 @@
-# 「OSPF」 평가 — 퀴즈(만들면서 본 화면) + 검사(정적이 사라지고 O 로 학습하는가)
+# 「OSPF 기초」 평가 — 퀴즈(켜면서 본 화면) + 검사(정적이 사라지고 O 로 학습하는가)
 quiz:
   pass_score: 100
   questions:
@@ -21,6 +21,20 @@ quiz:
         두 화면은 뜻이 다르므로 다음에 할 일도 다릅니다.
 
     - id: q2
+      see: "2.2"
+      type: single
+      text: |
+        OSPF 라우터끼리 주고받는 것과, 받은 뒤에 하는 일로 맞는 것은?
+      choices:
+        - "완성된 라우팅 테이블을 주고받고, 받은 줄을 그대로 씁니다"
+        - "연결 정보(LSA)를 주고받고, 경로는 각자 계산합니다"
+        - "목적지까지의 홉 수를 주고받고, 작은 쪽을 고릅니다"
+        - "정적 경로를 주고받고, AD 를 바꿔 씁니다"
+      answer: [1]
+      explain: |
+        같은 area 의 라우터는 모두 같은 LSDB 를 갖고, 그것으로 라우터마다 경로를 계산합니다.
+
+    - id: q3
       see: "2.3"
       type: multi
       text: |
@@ -36,7 +50,7 @@ quiz:
         area, 서브넷과 마스크, MTU, 인증과 타이머 순서로 확인합니다. 흔하고 확인하기 쉬운 순서입니다.
         router-id 는 반대로 달라야 합니다. 겹치면 neighbor 가 붙었다 끊겼다 합니다 (2.4).
 
-    - id: q3
+    - id: q4
       see: "2.3"
       type: single
       text: |
@@ -51,22 +65,6 @@ quiz:
       explain: |
         `ExStart` · `Exchange` 는 LSA 목록(DBD)을 주고받는 단계이고, 이때 서로의 MTU 를 확인합니다.
         area 나 인증이 다르면 그 앞에서 멈추거나 neighbor 가 아예 보이지 않습니다.
-
-    - id: q4
-      see: "2.6"
-      type: single
-      text: |
-        `r1` 에서 `show ip ospf neighbor` 를 보니 State 가 `Full/Backup`, `r2` 에서 보니
-        `Full/DR` 입니다. 통신은 됩니다. 이 화면이 뜻하는 것은?
-      choices:
-        - "network type 이 broadcast 라서 DR 을 뽑았습니다. point-to-point 로 바꾸지 않았습니다"
-        - "둘 중 하나의 area 가 달라 한쪽만 DR 이 됐습니다. area 부터 맞춰야 합니다"
-        - "cost 가 서로 달라 작은 쪽이 DR 이 됐습니다. 양쪽 cost 를 같게 맞춰야 합니다"
-        - "adjacency 를 맺는 중간 상태입니다. 잠시 기다리면 양쪽 다 `Full/-` 이 됩니다"
-      answer: [0]
-      explain: |
-        State 의 `/` 뒤는 상대의 역할입니다. broadcast 에서는 DR 과 BDR 을 뽑고, point-to-point 에서는 뽑지 않아 `Full/-` 로 보입니다.
-        이 랩의 라우터 간 링크는 둘만 쓰는 `/30` 이므로 `ip ospf network point-to-point` 로 바꿉니다.
 
     - id: q5
       see: "2.4"
@@ -84,59 +82,38 @@ quiz:
         루프백은 물리 포트가 아니어서 내려가지 않으므로 이 값으로 쓰기에 알맞습니다.
 
     - id: q6
-      see: "2.7"
+      see: "3.4"
       type: single
       text: |
-        사용자망 쪽 인터페이스(`r1` 의 `eth1.10`)에 `ip ospf passive` 를 넣었습니다.
-        어떻게 되나요?
+        3.4 까지 `r1` `r2` `r3` 를 켰고 neighbor 도 `Full` 입니다. 그런데 서버망 경로는 아직 없습니다. 이유는?
       choices:
-        - "그 대역을 다른 라우터에 알리지 않고, Hello 만 계속 보냅니다"
-        - "그 대역을 다른 라우터에 알리지만, Hello 는 보내지 않습니다"
-        - "그 대역으로 들어오는 트래픽만 받고, 나가는 트래픽은 막습니다"
-        - "그 포트의 cost 가 최대값이 되어, 백업 경로로만 쓰입니다"
-      answer: [1]
-      explain: |
-        대역은 계속 알려야 다른 라우터가 그쪽으로 가는 경로를 배웁니다. Hello 만 보내지 않습니다.
-        사용자망에 누군가 라우터를 꽂아 neighbor 를 맺는 것도 막습니다.
-
-    - id: q7
-      see: "4.4"
-      type: single
-      text: |
-        4.4 에서 `r1` 의 `eth2`(주 경로) cost 만 10 에서 200 으로 올렸습니다.
-        `pc1` → `web` 은 `r3` 를 경유하게 됐습니다. **`web` → `pc1` 방향**은 어떻게 되나요?
-      choices:
-        - "같이 `r3` 를 경유합니다. cost 는 링크 양쪽에 함께 적용되기 때문입니다"
-        - "통신이 끊깁니다. 돌아올 경로가 라우팅 테이블에서 없어지기 때문입니다"
-        - "같이 `r3` 를 경유합니다. LSA 를 받은 반대편도 cost 를 맞추기 때문입니다"
-        - "그대로 `r2` 를 경유합니다. cost 는 나가는 방향에만 적용되기 때문입니다"
-      answer: [3]
-      explain: |
-        한쪽의 cost 만 바꾸면 가는 경로와 오는 경로가 달라집니다. 이것이 asymmetric routing 입니다.
-        그 자체는 장애가 아니지만, 방화벽 · NAT 가 한쪽 방향만 보게 되면 연결이 끊깁니다. 그래서 양쪽을 함께 바꿉니다 (2.5).
-
-    - id: q8
-      see: "2.9"
-      type: single
-      text: |
-        `r1` 과 `r2` 는 `Full` 입니다. 그런데 `show ip route` 를 보면
-        Site-B 로 가는 경로가 `r3` 를 거치고 있습니다.
-        **cost 는 양쪽 다 설계값 그대로입니다.** 가장 그럴듯한 이유는?
-      choices:
-        - "`r2` 와 `r4` 사이가 끊겨, `r2` 를 지나는 경로를 쓸 수 없게 됐습니다"
-        - "화면이 갱신되지 않았습니다. `show` 를 다시 치면 `r2` 로 나옵니다"
-        - "`r2` 쪽 cost 가 자동으로 다시 계산돼, 백업 경로의 합이 더 작아졌습니다"
-        - "`Full` 인 neighbor 로만 경로가 생기므로, 두 화면 중 하나가 잘못됐습니다"
+        - "서버망의 포트가 있는 `r4` 가 아직 OSPF 에 들어오지 않았습니다"
+        - "`r1` 에서 서버망을 area 에 넣는 명령을 치지 않았습니다"
+        - "neighbor 가 셋이 되어야 경로를 계산하기 시작합니다"
+        - "정적 경로가 남아 있으면 OSPF 는 경로를 배우지 않습니다"
       answer: [0]
       explain: |
-        Neighbor 상태는 옆 라우터와의 관계이고, 경로는 LSDB 전체로 계산한 결과입니다.
-        `r2` 와 `Full` 이어도 그 뒤가 끊겼으면 `r3` 쪽을 고릅니다.
+        대역은 그 대역이 붙은 라우터가 알립니다. 서버망이 붙은 `r4` 를 켜면 나타납니다.
 
-    - id: q9
-      see: "2.8"
+    - id: q7
+      see: "3.5"
       type: single
       text: |
-        3.7 에서 정적 경로를 지우기 **전에** `r1` 에서 확인하면 이렇게 나옵니다.
+        `r1` 에서 서버망 경로 한 줄에 next-hop 이 `r2` 와 `r3` 둘 다 나왔습니다. 무슨 뜻인가요?
+      choices:
+        - "`r2` 를 쓰다가 끊기면 `r3` 를 쓰겠다는 뜻입니다"
+        - "두 라우터의 router-id 가 겹쳤다는 뜻입니다"
+        - "어느 쪽이 맞는지 아직 계산하는 중이라는 뜻입니다"
+        - "두 길의 cost 합이 같아 함께 쓴다는 뜻입니다"
+      answer: [3]
+      explain: |
+        이것을 ECMP(Equal-Cost Multi-Path)라고 합니다. 한쪽만 쓰려면 cost 를 다르게 정합니다.
+
+    - id: q8
+      see: "2.5"
+      type: single
+      text: |
+        3.6 에서 정적 경로를 지우기 **전에** `r1` 에서 확인하면 이렇게 나옵니다.
         `Routing entry for {{ cidr.vlan40 }}` · `Known via "ospf", distance 110, best`
         정적 경로 `{{ zone['site-b'] }}` 가 아직 그대로인데도 OSPF 쪽이 쓰입니다. 왜인가요?
       choices:
@@ -148,47 +125,6 @@ quiz:
       explain: |
         라우터는 longest prefix match 를 먼저 적용합니다. `{{ ip.web }}` 에는 둘 다 맞지만 `{{ cidr.vlan40 }}` 이 더 깁니다.
         AD 는 프리픽스 길이가 같은 경로끼리 비교할 때 씁니다.
-
-    - id: q10
-      see: "2.9"
-      type: single
-      text: |
-        `r1` 의 포트가 내려가면 OSPF 가 바로 압니다. 그런데 링크는 UP 인 채로
-        **상대 라우터만 멈추면** 아는 데 훨씬 오래 걸립니다. 그 이유는?
-      choices:
-        - "상대가 멈추면 Hello 가 끊긴 채 Dead timer 가 다 지나기를 기다리기 때문입니다"
-        - "상대가 멈추면 LSA 를 만들 라우터가 없어 LSDB 를 처음부터 받아야 하기 때문입니다"
-        - "상대가 멈추면 두 경로를 모두 다시 계산해서 SPF 시간이 길어지기 때문입니다"
-        - "상대가 멈추면 DR 을 새로 뽑은 다음에야 경로를 계산할 수 있기 때문입니다"
-      answer: [0]
-      explain: |
-        링크가 UP 이면 상대가 멈춘 것을 Hello 로만 알 수 있습니다. 이 랩의 Dead timer 는 {{ routing.ospf.timers.dead }}초입니다.
-        중간에 스위치가 있으면 이런 일이 생기기 쉽고, 그동안 패킷은 blackhole 로 들어갑니다.
-
-    - id: q11
-      see: "2.10"
-      type: single
-      text: "IGP(OSPF)와 EGP(BGP)의 구분으로 가장 정확한 것은?"
-      choices:
-        - "IGP 는 빠른 회선에 쓰고, BGP 는 느린 회선에 씁니다. 회선 속도로 나눈 것입니다"
-        - "IGP 는 IPv4 에 쓰고, BGP 는 IPv6 에 씁니다. 다루는 주소로 나눈 것입니다"
-        - "IGP 는 AS 안에서 cost 로, BGP 는 AS 사이에서 정책으로 경로를 고릅니다"
-        - "IGP 는 라우터끼리 쓰고, BGP 는 서버끼리 씁니다. 장비 종류로 나눈 것입니다"
-      answer: [2]
-      explain: |
-        AS 는 하나의 정책으로 운영되는 네트워크입니다. BGP 는 계약 · 비용 같은 정책으로 경로를 고릅니다.
-        인터넷의 AS 사이 경로는 BGP 로 주고받습니다.
-
-    - id: q12
-      see: "2.6"
-      type: short
-      text: |
-        라우터 간 링크에 `ip ospf network point-to-point` 를 넣으면
-        `show ip ospf neighbor` 의 State 칸은 무엇으로 보이나요? (화면 그대로)
-      answer: ["Full/-", "full/-", "Full / -", "FULL/-"]
-      explain: |
-        `/-` 는 DR 을 뽑지 않는 링크라는 뜻입니다.
-        `DR` 이나 `Backup` 이 보이면 network type 이 broadcast 입니다.
 
 checks:
   required: true
@@ -226,81 +162,26 @@ checks:
         아무것도 안 나오면 neighbor 부터 확인합니다 (6.1 · 6.2).
 
     - id: no-static-left
-      see: "3.7"
+      see: "3.6"
       kind: config
       title: "정적 경로가 남아 있지 않은가"
       host: r1
       run: "vtysh -c 'show ip route static'"
       expect_none: ["{{ zone['site-b'] }}", "blackhole"]
       hint: |
-        3.7 에서 지우는 줄입니다. r1 에서 아래 줄을 다시 칩니다.
+        3.6 에서 지우는 줄입니다. r1 에서 아래 줄을 다시 칩니다.
         r1(config)# no ip route {{ zone['site-b'] }} {{ p2p['r1-r2'].addresses.r2 }}
 
-    - id: primary-cost
-      see: "4.4"
+    - id: no-static-r2-r4
+      see: "3.6"
       kind: config
-      title: "주 경로 cost 가 설계값(10)인가"
-      host: r1
-      run: "vtysh -c 'show ip ospf interface eth2' | grep -oE 'Cost: [0-9]+'"
-      # 부분 문자열로 비교하면 100 이 10 으로 통과한다. 줄 전체를 정확히 맞춘다.
-      expect_regex: "(?m)^Cost: {{ p2p['r1-r2'].ospf_cost }}$"
+      title: "r2 에도 정적 경로가 남아 있지 않은가"
+      host: r2
+      run: "vtysh -c 'show ip route static'"
+      expect_none: ["{{ zone['site-a'] }}", "{{ zone['site-b'] }}"]
       hint: |
-        4.4 마지막에 설계값으로 맞추는 줄을 확인합니다.
-        r1(config)# interface eth2
-        r1(config-if)# ip ospf cost {{ p2p['r1-r2'].ospf_cost }}
-
-    - id: backup-cost
-      see: "3.2"
-      kind: config
-      title: "백업 경로 cost 가 설계값(100)인가"
-      host: r1
-      run: "vtysh -c 'show ip ospf interface eth3' | grep -oE 'Cost: [0-9]+'"
-      expect_regex: "(?m)^Cost: {{ p2p['r1-r3'].ospf_cost }}$"
-      hint: |
-        백업 경로의 cost 가 더 작으면 평소에도 그쪽으로 갑니다.
-        r1(config)# interface eth3
-        r1(config-if)# ip ospf cost {{ p2p['r1-r3'].ospf_cost }}
-
-    - id: p2p-network-type
-      see: "3.2"
-      kind: config
-      title: "라우터 간 링크가 point-to-point 인가"
-      host: r1
-      run: "vtysh -c 'show ip ospf interface eth2' | grep -o 'Network Type [A-Z]*'"
-      expect: "Network Type POINTOPOINT"
-      hint: |
-        BROADCAST 이면 State 가 Full/DR 이나 Full/Backup 으로 보입니다 (2.6). 링크 양쪽에 모두 넣습니다.
-        r1(config)# interface eth2
-        r1(config-if)# ip ospf network point-to-point
-
-    - id: user-net-passive
-      see: "3.2"
-      kind: config
-      title: "사용자망으로 Hello 가 나가지 않는가 (passive)"
-      host: r1
-      run: "vtysh -c 'show ip ospf interface eth1.10' | grep -c 'Passive'"
-      expect_regex: "^[1-9]"
-      hint: |
-        사용자망에는 라우터가 없으므로 passive 로 둡니다 (2.7).
-        r1(config)# interface eth1.10
-        r1(config-subif)# ip ospf passive
-
-    - id: primary-path
-      see: "4.2"
-      kind: state
-      title: "평상시 트래픽이 주 경로(r2)를 지나는가"
-      host: pc1
-      run: "traceroute -n -w1 -q1 -m6 {{ ip.web }}"
-      expect_all:
-        - "{{ p2p['r1-r2'].addresses.r2 }}"
-        - "{{ p2p['r2-r4'].addresses.r4 }}"
-        - "{{ ip.web }}"
-      expect_none:
-        - "{{ p2p['r1-r3'].addresses.r3 }}"
-        - "{{ p2p['r3-r4'].addresses.r4 }}"
-      hint: |
-        r3 를 지난다면 cost 를 반대로 넣은 것입니다 (4.4 · 6.3).
-        r1 에서 show ip ospf neighbor 와 show ip ospf interface eth2 를 봅니다.
+        r2(config)# no ip route {{ zone['site-a'] }} {{ p2p['r1-r2'].addresses.r1 }}
+        r2(config)# no ip route {{ zone['site-b'] }} {{ p2p['r2-r4'].addresses.r4 }}
 
     - id: cross-site-http
       see: "4.1"

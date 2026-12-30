@@ -18,7 +18,7 @@
     path: /etc/frr/daemons
     regexp: "^{{ item }}="
     line: "{{ item }}=yes"
-  loop: [zebra, staticd, ospfd, ospf6d, vrrpd]
+  loop: [zebra, staticd, ospfd, ospf6d, bgpd, vrrpd]
   notify: restart frr
 
 - name: vtysh 통합 설정 사용

@@ -17,7 +17,7 @@ tracks:
         title: 네트워크 기초
         summary: 랜선을 꽂는 것부터 VLAN 을 나누고 다른 네트워크와 통신하기까지, 가장 먼저 배우는 내용입니다.
         art: host
-        modules: [m00, m01, m12, m02, m03]
+        modules: [m00, m01, m12, m02]
       - id: switching
         title: 스위칭
         summary: STP, EtherChannel, port security 로 끊기지 않는 스위치 구성을 만듭니다.
@@ -26,15 +26,15 @@ tracks:
         modules: [m13, m14, m15]
       - id: routing
         title: 라우팅
-        summary: OSPF 로 경로를 자동으로 배우고, VRRP 로 게이트웨이를 이중화하고, IPv6 를 씁니다.
+        summary: 라우팅 테이블 읽기부터 정적 라우팅, OSPF, BGP, VRRP, IPv6 까지 한 단계씩 넓혀 갑니다.
         art: router
         requires: [basics]
-        modules: [m04, m05, m06]
+        modules: [m16, m03, m17, m04, m18, m19, m05, m06]
       - id: services
         title: 네트워크 서비스
         summary: TCP 와 UDP, DNS, HTTP, FTP 가 네트워크 위에서 어떻게 동작하는지 봅니다.
         art: server
-        requires: [basics]
+        requires: [basics, m03]
         modules: [m07, m09]
       - id: troubleshooting
         title: 장애 진단
@@ -58,7 +58,7 @@ tracks:
         title: NAT 와 방화벽
         summary: 사설 IP 로 인터넷에 나가고, 필요한 서비스만 외부에 엽니다.
         art: edge
-        requires: [m04, services]
+        requires: [m18, services]
         modules: [m10]
       - id: acl
         title: ACL
@@ -83,7 +83,7 @@ tracks:
         title: 패킷 분석
         summary: 패킷을 캡처해 어디서 무엇이 잘못됐는지 확인합니다.
         art: host
-        requires: [m04, m07]
+        requires: [m18, m07]
         modules: [m08]
       - id: detection
         title: SIEM

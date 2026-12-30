@@ -1,0 +1,667 @@
+<!-- 자동 생성. 원본: modules/m19-bgp/README.md.j2  ·  생성: make modules -->
+{% set A = {'r1': 65001, 'r2': 65002, 'r3': 65003, 'r4': 65004} %}
+{% set r12 = p2p['r1-r2'].addresses %}
+{% set r13 = p2p['r1-r3'].addresses %}
+{% set r24 = p2p['r2-r4'].addresses %}
+{% set r34 = p2p['r3-r4'].addresses %}
+
+# BGP 기초 — 다른 회사와 경로 주고받기
+
+> **소요 시간** {{ meta.duration }} · **랩 단계** `{{ stage }}` · **역량** {{ meta.competencies | join(', ') }}
+
+OSPF 는 한 회사 안에서 쓰는 라우팅 프로토콜이었습니다. 이번에는 회사와 통신사처럼 서로 다른 조직이 경로를 주고받는 **BGP**(Border Gateway Protocol)를 씁니다.
+라우터 네 대를 회사 두 곳과 통신사 두 곳으로 나누고, 설정을 한 구간씩 더해 갑니다.
+
+## 학습 목표
+
+{% for o in meta.objectives %}
+{{ loop.index }}. {{ o }}
+{% endfor %}
+
+## 사전 지식 체크 (「라우팅 기초」 · 「OSPF 경로 조정」 복습)
+
+먼저 떠올려 보고 답을 펴서 맞춰 보세요.
+
+<details><summary>IGP 와 EGP 는 무엇으로 나누나요?</summary>
+
+쓰는 범위입니다. IGP 는 AS 안에서, EGP 는 AS 와 AS 사이에서 씁니다. OSPF 는 IGP, BGP 는 EGP 입니다.
+
+</details>
+
+<details><summary>OSPF 는 길이 둘일 때 무엇을 보고 고르나요?</summary>
+
+지나가는 링크의 cost 를 더해 작은 쪽을 고릅니다.
+
+</details>
+
+---
+
+## 1. 이 단원에서 만들 것
+
+**[시작 상태로 맞추기]** 를 누릅니다. 케이블과 주소만 있고 정적 경로도 OSPF 도 없습니다.
+
+### 1.1 지금 랩에 있는 장비
+
+```mermaid
+{{ topology }}
+```
+
+장비와 케이블은 「OSPF 경로 조정」과 같습니다. 이번에는 라우터마다 다른 회사의 것이라고 생각합니다.
+
+```labdiagram
+kind: mini
+title: 라우터 네 대를 네 조직으로
+cols: [r1, [r2, r3], r4]
+links:
+  - { a: r1, b: r2, label: BGP }
+  - { a: r1, b: r3, label: BGP }
+  - { a: r2, b: r4, label: BGP }
+  - { a: r3, b: r4, label: BGP }
+marks:
+  r1: ["우리 회사", "AS {{ A.r1 }}"]
+  r2: ["통신사 A", "AS {{ A.r2 }}"]
+  r3: ["통신사 B", "AS {{ A.r3 }}"]
+  r4: ["거래처", "AS {{ A.r4 }}"]
+```
+
+우리 회사의 `pc1` 이 거래처의 `web` 에 접속하는 것이 목표입니다. 회선은 통신사 두 곳에서 하나씩 받았습니다.
+
+### 1.2 할 일
+
+| 순서 | 할 일 | 확인할 것 |
+|---|---|---|
+| ① | `r1` 과 `r2` 를 BGP neighbor 로 맺습니다 | 연결됐는지 읽는 법 |
+| ② | `r1` 이 사용자망을 알립니다 | `r2` 가 받은 경로와 AS path |
+| ③ | `r4` 를 `r2` 에 연결합니다 | `pc1` 에서 `web` 까지 통신 |
+| ④ | `r3` 를 연결합니다 | 길이 둘일 때 하나만 고르는 것 |
+| ⑤ | `r1` 이 `r3` 를 먼저 쓰게 합니다 | local preference |
+| ⑥ | `r3` 쪽 회선을 꺼 봅니다 | 남은 통신사로 바뀌는 것 |
+
+### 1.3 쓸 값
+
+| 라우터 | AS 번호 | router-id | neighbor (상대의 AS) | 알릴 대역 |
+|---|---|---|---|---|
+| `r1` | {{ A.r1 }} | `{{ loopback.r1 }}` | `{{ r12.r2 }}` ({{ A.r2 }}) · `{{ r13.r3 }}` ({{ A.r3 }}) | `{{ cidr.vlan10 }}` · `{{ cidr.vlan20 }}` |
+| `r2` | {{ A.r2 }} | `{{ loopback.r2 }}` | `{{ r12.r1 }}` ({{ A.r1 }}) · `{{ r24.r4 }}` ({{ A.r4 }}) | 없음 |
+| `r3` | {{ A.r3 }} | `{{ loopback.r3 }}` | `{{ r13.r1 }}` ({{ A.r1 }}) · `{{ r34.r4 }}` ({{ A.r4 }}) | 없음 |
+| `r4` | {{ A.r4 }} | `{{ loopback.r4 }}` | `{{ r24.r2 }}` ({{ A.r2 }}) · `{{ r34.r3 }}` ({{ A.r3 }}) | `{{ cidr.vlan40 }}` |
+
+---
+
+## 2. 개념
+
+### 2.1 AS 와 AS 번호
+
+AS 는 한 조직이 운영하는 네트워크 전체입니다. BGP 는 AS 를 번호로 구분합니다. 인터넷에 직접 연결하는 회사는 번호를 배정받고,
+한국에서는 KISA 가 이 일을 맡습니다.
+
+| 번호 | 쓰는 곳 |
+|---|---|
+| 1 ~ 64495 | 인터넷에서 쓰는 공인 번호. 배정받아야 씁니다 |
+| 64512 ~ 65534 | 사설 번호. 사설 IP 처럼 안에서만 씁니다 |
+| 65536 이상 | 번호가 모자라 늘린 4바이트 번호. 대부분 공인 번호입니다 |
+
+이 랩은 사설 번호 {{ A.r1 }} ~ {{ A.r4 }} 를 씁니다.
+
+### 2.2 OSPF 와 무엇이 다른가
+
+OSPF 라우터는 전체 지도를 나눠 갖고 가장 가까운 길을 계산합니다. 회사끼리는 이렇게 할 수 없습니다. 내부 구조를 남에게 보여 주지 않고,
+가까운 길보다 계약한 길이 먼저이기 때문입니다.
+
+BGP 는 "이 대역은 나를 지나면 갈 수 있다" 는 것과 지나온 AS 의 목록만 알려 줍니다.
+
+```labdiagram
+kind: path
+title: 경로가 AS 를 지날 때마다 번호가 붙습니다
+nodes: [r4, r2, r1]
+cases:
+  - title: "거래처가 서버망을 알립니다"
+    hops:
+      - { from: r4, to: r2, label: "{{ A.r4 }}" }
+    result: "r2 가 받은 AS path 는 {{ A.r4 }}"
+  - title: "통신사 A 가 우리 회사에 전합니다"
+    hops:
+      - { from: r2, to: r1, label: "{{ A.r2 }} {{ A.r4 }}" }
+    result: "r1 이 받은 AS path 는 {{ A.r2 }} {{ A.r4 }}"
+    tone: ok
+```
+
+이 목록이 **AS path** 입니다. 왼쪽이 바로 옆 AS, 맨 오른쪽이 그 대역의 주인입니다.
+받은 경로의 AS path 에 내 번호가 있으면 버립니다. 한 바퀴 돌아온 경로라는 뜻이기 때문입니다.
+
+| | OSPF | BGP |
+|---|---|---|
+| 상대를 찾는 방법 | Hello 를 뿌려 저절로 | 상대의 주소와 AS 번호를 직접 적습니다 |
+| 주고받는 것 | 링크 정보(LSA) | 대역과 AS path |
+| 고르는 기준 | cost 합 | 정책, 그다음 AS path 길이 |
+| 전송 | IP 프로토콜 89 | TCP 179 |
+
+### 2.3 eBGP 와 iBGP
+
+상대의 AS 번호가 나와 다르면 **eBGP**, 같으면 **iBGP** 입니다. 이 단원은 eBGP 만 씁니다.
+
+```labdiagram
+kind: mini
+title: 큰 회사의 BGP
+cols: [라우터 A, 라우터 B, 통신사]
+shapes: { 라우터 A: router, 라우터 B: router, 통신사: cloud }
+links:
+  - { label: iBGP }
+  - { label: eBGP }
+marks:
+  라우터 A: ["AS {{ A.r1 }}"]
+  라우터 B: ["AS {{ A.r1 }}"]
+  통신사: ["AS {{ A.r2 }}"]
+```
+
+iBGP 는 통신사에 연결한 라우터가 여러 대인 회사에서, 밖에서 배운 경로를 안쪽 라우터끼리 나눌 때 씁니다.
+
+### 2.4 Neighbor 가 연결되기까지
+
+BGP 는 상대와 TCP 179번 포트로 연결한 뒤 경로를 주고받습니다. 양쪽이 서로를 적어야 합니다.
+
+```labdiagram
+kind: flow
+title: show ip bgp summary 의 상태
+rows:
+  - [ { shape: start, title: "neighbor 를 적습니다" } ]
+  - [ { title: "Idle · Active · Connect", lines: ["아직 연결되지 않았습니다"], tone: warn } ]
+  - [ { title: "OpenSent · OpenConfirm", lines: ["AS 번호를 맞춰 봅니다"] } ]
+  - [ { shape: end, title: "Established", lines: ["화면에는 숫자로 나옵니다"], tone: ok } ]
+```
+
+연결되면 상태 칸에 글자 대신 **받은 경로의 개수**가 나옵니다. `0` 도 연결된 상태입니다. `Active` 는 연결을 시도하는 중이라는 뜻이라 정상이 아닙니다.
+
+### 2.5 길이 여럿일 때 고르는 순서
+
+BGP 는 같은 대역의 경로가 여럿이면 위에서부터 비교해 하나를 고릅니다. 자주 쓰는 것만 적으면 이렇습니다.
+
+```labdiagram
+kind: flow
+title: BGP 가 경로를 고르는 순서
+rows:
+  - [ { title: "① Local preference", lines: ["큰 쪽. 우리 회사가 정합니다"], tone: ok } ]
+  - [ { title: "② AS path 길이", lines: ["지나는 AS 가 적은 쪽"] } ]
+  - [ { title: "③ 그 밖의 값", lines: ["MED, eBGP 가 iBGP 보다 먼저 …"] } ]
+  - [ { title: "④ 그래도 같으면", lines: ["먼저 받은 경로, router-id 순"] } ]
+```
+
+앞에서 갈리면 뒤는 보지 않습니다. 이렇게 고른 하나를 **best** 라고 하고, 라우팅 테이블에는 best 만 들어갑니다. 나머지는 BGP 테이블에 남아 기다립니다.
+
+두 통신사의 조건이 같아도 OSPF 처럼 ECMP 가 되지 않습니다. BGP 에서 여러 길을 함께 쓰려면 따로 설정해야 합니다(`maximum-paths`).
+
+#### 나가는 길과 들어오는 길
+
+| 방향 | 누가 정하나 | 쓰는 값 |
+|---|---|---|
+| 우리가 보내는 길 | 우리 회사 | local preference |
+| 남이 우리에게 보내는 길 | 상대 회사 | 우리는 AS path 를 일부러 늘려 부탁할 수만 있습니다 (AS path prepend) |
+
+> 실무 — 회사에서 BGP 를 쓰는 곳은 통신사를 둘 이상 쓰는 인터넷 경계, 클라우드 전용선(AWS Direct Connect 등), 큰 데이터센터입니다. 회선이 하나면 기본 경로 한 줄로 충분합니다.
+
+---
+
+## 3. 직접 만든다 — 한 구간씩 연결하기
+
+`r1` `r2` `r3` `r4` `pc1` `web` 터미널을 엽니다.
+
+### 3.1 시작 상태 확인하기
+
+```
+# r1
+r1# show ip route
+```
+
+`C` 줄만 있습니다. `pc1` 에서 `ping {{ ip.web }}` 을 치면 `Destination Net Unreachable` 이 나옵니다.
+
+### 3.2 1단계 — `r1` 과 `r2` 를 연결합니다 (할 일 ①)
+
+`router bgp` 뒤에 **내** AS 번호를, `remote-as` 뒤에 **상대의** AS 번호를 적습니다. 먼저 `r1` 만 넣습니다.
+
+```
+# r1
+r1# configure terminal
+r1(config)# router bgp {{ A.r1 }}
+r1(config-router)# bgp router-id {{ loopback.r1 }}
+r1(config-router)# neighbor {{ r12.r2 }} remote-as {{ A.r2 }}
+r1(config-router)# end
+r1# show ip bgp summary
+```
+
+```
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd
+{{ r12.r2 }}      4      {{ A.r2 }}         0         0        0    0    0    never         Idle
+```
+
+`State/PfxRcd` 칸이 글자입니다. `r2` 가 아직 `r1` 을 적지 않아 연결되지 않았습니다. `r2` 를 설정합니다.
+
+```
+# r2
+r2# configure terminal
+r2(config)# router bgp {{ A.r2 }}
+r2(config-router)# bgp router-id {{ loopback.r2 }}
+r2(config-router)# neighbor {{ r12.r1 }} remote-as {{ A.r1 }}
+r2(config-router)# end
+```
+
+**확인** — 10초쯤 뒤에 봅니다.
+
+```
+# r1
+r1# show ip bgp summary
+```
+
+```
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd
+{{ r12.r2 }}      4      {{ A.r2 }}         3         3        0    0    0 00:00:09            0
+```
+
+실제 화면에는 오른쪽에 `PfxSnt` 와 `Desc` 칸이 더 있습니다. 교재에서는 읽는 데 필요한 칸까지만 적습니다.
+
+| 칸 | 뜻 |
+|---|---|
+| `Neighbor` · `AS` | 상대의 주소와 AS 번호 |
+| `Up/Down` | 연결된 지 얼마나 됐는지 |
+| `State/PfxRcd` | 숫자면 연결됨. 받은 경로의 개수입니다 |
+
+`0` 으로 바뀌었습니다. 연결은 됐고, 아직 아무도 대역을 알리지 않았습니다.
+
+### 3.3 2단계 — 우리 대역을 알립니다 (할 일 ②)
+
+OSPF 는 포트를 넣으면 그 대역을 알렸습니다. BGP 는 알릴 대역을 `network` 로 하나씩 적습니다.
+
+```
+# r1
+r1# configure terminal
+r1(config)# router bgp {{ A.r1 }}
+r1(config-router)# network {{ cidr.vlan10 }}
+r1(config-router)# network {{ cidr.vlan20 }}
+r1(config-router)# end
+```
+
+라우팅 테이블에 똑같은 대역이 있어야 알립니다. `/24` 를 `/16` 으로 잘못 적으면 오류 없이 알리지 않습니다.
+
+**확인** — `r2` 가 받았는지 봅니다.
+
+```
+# r2
+r2# show ip bgp
+```
+
+```
+   Network          Next Hop            Metric LocPrf Weight Path
+*> {{ cidr.vlan10 }}    {{ r12.r1 }}               0             0 {{ A.r1 }} i
+*> {{ cidr.vlan20 }}    {{ r12.r1 }}               0             0 {{ A.r1 }} i
+```
+
+`Path` 의 `{{ A.r1 }}` 이 AS path 입니다. 맨 끝의 `i` 는 `network` 로 알린 경로라는 표시입니다. 줄 앞의 `*` 는 쓸 수 있는 경로, `>` 는 best 입니다.
+
+```
+# r2
+r2# show ip route bgp
+```
+
+```
+B>* {{ cidr.vlan10 }} [20/0] via {{ r12.r1 }}, eth1, weight 1, 00:00:07
+B>* {{ cidr.vlan20 }} [20/0] via {{ r12.r1 }}, eth1, weight 1, 00:00:07
+```
+
+라우팅 테이블에는 `B` 로 들어갑니다. `[20/0]` 의 20 은 eBGP 의 AD 입니다. OSPF(110)보다 작아서 같은 대역이면 eBGP 를 먼저 씁니다.
+
+### 3.4 3단계 — 거래처를 연결합니다 (할 일 ③)
+
+`r2` 에 `r4` 를, `r4` 에 `r2` 를 적습니다. `r4` 는 서버망도 알립니다.
+
+```
+# r2
+r2# configure terminal
+r2(config)# router bgp {{ A.r2 }}
+r2(config-router)# neighbor {{ r24.r4 }} remote-as {{ A.r4 }}
+r2(config-router)# end
+```
+
+```
+# r4
+r4# configure terminal
+r4(config)# router bgp {{ A.r4 }}
+r4(config-router)# bgp router-id {{ loopback.r4 }}
+r4(config-router)# neighbor {{ r24.r2 }} remote-as {{ A.r2 }}
+r4(config-router)# network {{ cidr.vlan40 }}
+r4(config-router)# end
+```
+
+**확인** — 10초쯤 뒤에 봅니다.
+
+```
+# r1
+r1# show ip bgp
+```
+
+```
+   Network          Next Hop            Metric LocPrf Weight Path
+*> {{ cidr.vlan10 }}    0.0.0.0                  0         32768 i
+*> {{ cidr.vlan20 }}    0.0.0.0                  0         32768 i
+*> {{ cidr.vlan40 }}    {{ r12.r2 }}                             0 {{ A.r2 }} {{ A.r4 }} i
+```
+
+`{{ cidr.vlan40 }}` 의 Path 는 `{{ A.r2 }} {{ A.r4 }}` 입니다. 통신사 A 를 지나 거래처로 간다고 읽습니다.
+내가 알린 대역은 Path 가 비어 있고 Next Hop 이 `0.0.0.0` 입니다.
+
+```bash
+# pc1
+ping -c 3 -W 1 {{ ip.web }}
+traceroute -n -w1 -q1 {{ ip.web }}
+```
+
+```
+ 1  {{ gw.vlan10 }}
+ 2  {{ r12.r2 }}
+ 3  {{ r24.r4 }}
+ 4  {{ ip.web }}
+```
+
+`r1` 과 `r4` 는 서로를 neighbor 로 적지 않았습니다. 가운데의 `r2` 가 받은 경로를 옆으로 전해 줘서 통신이 됩니다.
+
+### 3.5 4단계 — 두 번째 통신사를 연결합니다 (할 일 ④)
+
+```
+# r3
+r3# configure terminal
+r3(config)# router bgp {{ A.r3 }}
+r3(config-router)# bgp router-id {{ loopback.r3 }}
+r3(config-router)# neighbor {{ r13.r1 }} remote-as {{ A.r1 }}
+r3(config-router)# neighbor {{ r34.r4 }} remote-as {{ A.r4 }}
+r3(config-router)# end
+```
+
+```
+# r1
+r1# configure terminal
+r1(config)# router bgp {{ A.r1 }}
+r1(config-router)# neighbor {{ r13.r3 }} remote-as {{ A.r3 }}
+r1(config-router)# end
+```
+
+```
+# r4
+r4# configure terminal
+r4(config)# router bgp {{ A.r4 }}
+r4(config-router)# neighbor {{ r34.r3 }} remote-as {{ A.r3 }}
+r4(config-router)# end
+```
+
+**확인** — 15초쯤 뒤에 봅니다.
+
+```
+# r1
+r1# show ip bgp
+```
+
+```
+   Network          Next Hop            Metric LocPrf Weight Path
+*> {{ cidr.vlan10 }}    0.0.0.0                  0         32768 i
+*> {{ cidr.vlan20 }}    0.0.0.0                  0         32768 i
+*  {{ cidr.vlan40 }}    {{ r13.r3 }}                             0 {{ A.r3 }} {{ A.r4 }} i
+*>                  {{ r12.r2 }}                             0 {{ A.r2 }} {{ A.r4 }} i
+```
+
+서버망으로 가는 경로가 둘입니다. 둘 다 지나는 AS 가 두 개라 길이가 같고, 먼저 받은 `r2` 쪽에 `>` 가 붙었습니다.
+
+```
+# r1
+r1# show ip route {{ ip.web }}
+```
+
+```
+Routing entry for {{ cidr.vlan40 }}
+  Known via "bgp", distance 20, metric 0, best
+  * {{ r12.r2 }}, via eth2, weight 1
+```
+
+라우팅 테이블에는 best 하나만 들어갑니다. `r3` 쪽은 BGP 테이블에서 기다립니다.
+
+### 3.6 5단계 — 통신사 B 를 먼저 쓰게 합니다 (할 일 ⑤)
+
+통신사 B 의 회선이 더 싸서 평소에는 B 로 내보내기로 했다고 합니다. `r3` 에게서 받는 경로의 local preference 를 200 으로 올립니다. 기본값은 100 이고 큰 쪽을 고릅니다.
+
+받은 경로의 값을 바꾸는 규칙은 **route-map** 으로 만들고, neighbor 에 `in` 으로 붙입니다.
+
+```
+# r1
+r1# configure terminal
+r1(config)# route-map PREFER-B permit 10
+r1(config-route-map)# set local-preference 200
+r1(config-route-map)# exit
+r1(config)# router bgp {{ A.r1 }}
+r1(config-router)# neighbor {{ r13.r3 }} route-map PREFER-B in
+r1(config-router)# end
+r1# clear ip bgp * soft in
+```
+
+마지막 줄은 이미 받은 경로에도 새 규칙을 적용합니다. `soft` 를 붙이면 연결을 끊지 않습니다.
+
+> 주의 — `clear ip bgp *` 에서 `soft` 를 빼면 모든 neighbor 연결이 끊겼다가 다시 맺어집니다. 운영 중인 장비에서는 그동안 통신이 끊깁니다.
+
+```
+# r1
+r1# show ip bgp
+```
+
+```
+   Network          Next Hop            Metric LocPrf Weight Path
+*> {{ cidr.vlan10 }}    0.0.0.0                  0         32768 i
+*> {{ cidr.vlan20 }}    0.0.0.0                  0         32768 i
+*> {{ cidr.vlan40 }}    {{ r13.r3 }}                    200      0 {{ A.r3 }} {{ A.r4 }} i
+*                   {{ r12.r2 }}                             0 {{ A.r2 }} {{ A.r4 }} i
+```
+
+`LocPrf` 가 200 인 `r3` 쪽으로 `>` 가 옮겨 갔습니다. AS path 길이는 비교하지 않습니다 (2.5).
+
+```bash
+# pc1
+traceroute -n -w1 -q1 {{ ip.web }}
+```
+
+2번 줄이 `{{ r13.r3 }}`(r3)입니다. 돌아오는 길은 거래처가 정합니다.
+
+```
+# r4
+r4# show ip route {{ ip.pc1 }}
+```
+
+```
+Routing entry for {{ cidr.vlan10 }}
+  Known via "bgp", distance 20, metric 0, best
+  * {{ r24.r2 }}, via eth1, weight 1
+```
+
+`r4` 는 여전히 `r2` 로 보냅니다. Local preference 는 우리 AS 안에서만 쓰는 값이라 상대에게 전해지지 않습니다.
+
+```labdiagram
+kind: topo
+stage: m4
+title: local preference 를 바꾼 뒤
+flows:
+  - { path: [pc1, sw1, r1, r3, r4, sw2, web], tone: ok }
+  - { path: [web, sw2, r4, r2, r1, sw1, pc1] }
+notes: ["①~⑥ 나가는 길은 우리가 정한 통신사 B(r3)", "⑦~⑫ 들어오는 길은 거래처가 고른 통신사 A(r2)"]
+```
+
+회사와 통신사 사이에서는 이렇게 오가는 길이 다른 경우가 흔합니다.
+
+### 3.7 6단계 — 통신사 B 의 회선을 꺼 봅니다 (할 일 ⑥)
+
+```
+# r1
+r1# configure terminal
+r1(config)# interface eth3
+r1(config-if)# shutdown
+r1(config-if)# end
+```
+
+3초쯤 뒤에 봅니다.
+
+```
+# r1
+r1# show ip bgp summary
+r1# show ip route {{ ip.web }}
+```
+
+```
+Neighbor        V         AS   MsgRcvd   MsgSent   TblVer  InQ OutQ  Up/Down State/PfxRcd
+{{ r12.r2 }}      4      {{ A.r2 }}        10        13        0    0    0 00:01:14            1
+{{ r13.r3 }}      4      {{ A.r3 }}        15        17        0    0    0 00:00:05       Active
+```
+
+```
+Routing entry for {{ cidr.vlan40 }}
+  Known via "bgp", distance 20, metric 0, best
+  * {{ r12.r2 }}, via eth2, weight 1
+```
+
+`r3` 의 상태가 글자로 바뀌었고, 기다리던 `r2` 쪽 경로가 best 가 됐습니다.
+
+```bash
+# pc1
+ping -c 3 -W 1 {{ ip.web }}
+traceroute -n -w1 -q1 {{ ip.web }}
+```
+
+통신이 되고 2번 줄이 `{{ r12.r2 }}`(r2)입니다. 회선을 다시 켭니다.
+
+```
+# r1
+r1# configure terminal
+r1(config)# interface eth3
+r1(config-if)# no shutdown
+r1(config-if)# end
+```
+
+15초쯤 뒤 `show ip bgp` 에서 `>` 가 다시 `{{ r13.r3 }}`(r3) 쪽으로 돌아옵니다.
+
+내 포트가 꺼지면 바로 압니다. 포트는 켜져 있는데 상대만 멈추면 hold time 180초를 기다립니다. OSPF 의 Dead timer 40초보다 깁니다.
+
+---
+
+## 4. 확인한다
+
+```
+# r1
+r1# show ip bgp summary
+r1# show ip bgp
+```
+
+| 라우터 | `show ip bgp summary` 의 neighbor | 받은 경로 (`PfxRcd`) |
+|---|---|---|
+| `r1` | `r2` · `r3` | 1 · 1 |
+| `r4` | `r2` · `r3` | 2 · 2 |
+
+```bash
+# pc1
+ping -c 3 {{ ip.web }}
+curl http://{{ ip.web }}/health
+```
+
+---
+
+## 5. 더 살펴보기 — 경로 하나를 자세히 보기
+
+```
+# r1
+r1# show ip bgp {{ cidr.vlan40 }}
+```
+
+```
+Paths: (2 available, best #1, table default)
+  {{ A.r3 }} {{ A.r4 }}
+    {{ r13.r3 }} from {{ r13.r3 }} ({{ loopback.r3 }})
+      Origin IGP, localpref 200, valid, external, best (Local Pref)
+  {{ A.r2 }} {{ A.r4 }}
+    {{ r12.r2 }} from {{ r12.r2 }} ({{ loopback.r2 }})
+      Origin IGP, valid, external
+```
+
+경로마다 AS path, 보내 준 neighbor 와 router-id, local preference 가 나옵니다. `best` 뒤의 괄호가 그 경로를 고른 이유입니다.
+
+---
+
+## 6. 따라 하다 막히면
+
+| 화면 | 가장 흔한 이유 | 돌아갈 곳 |
+|---|---|---|
+| 상태가 `Active` · `Idle` 에서 바뀌지 않습니다 | 상대 쪽에 neighbor 가 없거나 주소 · AS 번호가 다릅니다 | 6.1 |
+| `PfxRcd` 가 계속 `0` 입니다 | 상대가 `network` 를 안 넣었거나 대역의 길이가 다릅니다 | 3.3 |
+| `r1` 에 서버망이 있는데 ping 이 안 됩니다 | `r4` 에 사용자망 경로가 없습니다. `r1` 의 `network` 를 봅니다 | 3.3 |
+| `LocPrf` 가 비어 있습니다 | `clear ip bgp * soft in` 을 안 쳤거나 route-map 을 다른 neighbor 에 붙였습니다 | 3.6 |
+| `BGP is already running; AS is …` | 처음에 AS 번호를 잘못 적었습니다. `no router bgp <잘못 적은 번호>` 로 지우고 다시 넣습니다 | 3.2 |
+
+### 6.1 Neighbor 가 연결되지 않을 때
+
+아래 순서로 봅니다.
+
+```labdiagram
+kind: flow
+title: 연결되지 않을 때 볼 순서
+rows:
+  - [ { title: "① 상대에게 ping 이 되는가", lines: ["안 되면 케이블 · 주소"] } ]
+  - [ { title: "② 양쪽 neighbor 주소가 맞는가", lines: ["상대 포트의 주소"] } ]
+  - [ { title: "③ remote-as 가 상대의 번호인가", lines: ["내 번호를 적으면 안 됩니다"] } ]
+  - [ { title: "④ TCP 179 가 막혀 있지 않은가", lines: ["중간의 방화벽 · ACL"] } ]
+```
+
+```
+# r1
+r1# ping {{ r12.r2 }}
+r1# show running-config
+```
+
+---
+
+## 7. 정리
+
+| 하는 일 | 명령 | 확인 |
+|---|---|---|
+| BGP 켜기 | `router bgp <내 AS>` | `show ip bgp summary` 의 첫 줄 |
+| 상대 적기 | `neighbor <주소> remote-as <상대 AS>` | 상태 칸이 숫자 |
+| 대역 알리기 | `network <대역>` | 상대의 `show ip bgp` |
+| 내보낼 길 고르기 | `route-map` 의 `set local-preference` | `LocPrf` 와 `>` |
+
+경로 정하는 법을 모두 모으면 이렇습니다.
+
+| | 정적 라우팅 | OSPF | BGP |
+|---|---|---|---|
+| 쓰는 곳 | 작은 망, 회선 하나인 인터넷 경계 | 회사 안 | 회사와 회사 사이 |
+| 길을 정하는 것 | 사람 | cost 합 | 정책과 AS path |
+| AD | 1 | 110 | 20 (eBGP) · 200 (iBGP) |
+
+---
+
+## 8. 흔한 오해 · 실무 팁
+
+| 오해 | 사실 |
+|---|---|
+| "`Active` 는 정상이다" | 연결을 시도하는 중입니다. 연결되면 숫자가 나옵니다 |
+| "BGP 는 가장 빠른 길을 고른다" | 속도를 재지 않습니다. 정책을 먼저 보고 AS path 길이를 봅니다 |
+| "BGP 도 상대를 저절로 찾는다" | 양쪽에서 서로의 주소와 AS 번호를 적어야 합니다 |
+| "local preference 로 들어오는 길도 정한다" | 우리 AS 안에서만 쓰는 값입니다. 나가는 길만 바뀝니다 |
+| "길이 둘이면 나눠 보낸다" | 기본은 best 하나입니다 |
+
+#### 실무 팁
+
+- 통신사와 연결할 때는 우리 대역만 알리도록 나가는 쪽에도 필터를 둡니다. 한 통신사에게서 받은 경로를 다른 통신사로 전하면 남의 트래픽이 우리 회사를 지나갑니다(route leak). 이 랩의 `r1` 에는 필터가 없어, `r3` 에게서 받은 서버망 경로를 `r2` 에도 전하고 있습니다.
+- 회사는 전체 인터넷 경로(100만 개쯤)를 다 받을 필요가 없습니다. 기본 경로만 받는 경우가 많습니다.
+- Cisco IOS 는 대역을 `network 10.10.10.0 mask 255.255.255.0` 처럼 적습니다. 나머지 명령은 같습니다.
+- 이 랩의 FRR 은 원래 eBGP 에 route-map 이 있어야 경로를 주고받습니다. 명령창이 Cisco IOS 처럼 동작하도록 그 제한을 풀어 두었습니다.
+
+---
+
+## 다음 — 퀴즈와 검증
+
+교재는 여기까지입니다. 두 가지만 더 하면 이 단원을 마칩니다.
+
+1. **퀴즈** — 화면 위의 [퀴즈] 를 눌러 개념을 확인합니다. 틀린 문항에는 다시 읽을 교재 위치가 함께 나옵니다.
+2. **검증** — [검증] 을 누르면 네 라우터가 연결됐는지, `r1` 이 통신사 B 를 먼저 쓰는지 콘솔이 확인합니다.
+
+둘 다 몇 번이든 다시 할 수 있습니다.
+
+경로는 여러 개가 됐지만 `pc1` 의 게이트웨이는 아직 `r1` 하나뿐입니다. 다음 「VRRP」에서 게이트웨이도 둘로 만듭니다.

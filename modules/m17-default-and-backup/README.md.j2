@@ -1,0 +1,600 @@
+<!-- 자동 생성. 원본: modules/m17-default-and-backup/README.md.j2  ·  생성: make modules -->
+
+# 기본 경로와 백업 경로 — 정적 라우팅 넓히기
+
+> **소요 시간** {{ meta.duration }} · **랩 단계** `{{ stage }}` · **역량** {{ meta.competencies | join(', ') }}
+
+「정적 라우팅」에서는 아는 대역마다 경로를 한 줄씩 적었습니다. 이번에는 적어 두지 않은 목적지를 맡길 **기본 경로**를 넣습니다.
+그다음 길이 둘일 때 함께 쓰는 방법(ECMP)과, 하나를 백업으로 두는 방법을 차례로 해 봅니다.
+
+## 학습 목표
+
+{% for o in meta.objectives %}
+{{ loop.index }}. {{ o }}
+{% endfor %}
+
+## 사전 지식 체크 (「라우팅 기초」 · 「정적 라우팅」 복습)
+
+답을 떠올려 보고 펼쳐서 맞춰 보세요.
+
+<details><summary>목적지에 맞는 경로가 두 줄이면 어느 것을 쓰나요?</summary>
+
+prefix 가 더 긴 줄을 씁니다. longest prefix match 라고 합니다.
+
+</details>
+
+<details><summary>라우터의 포트가 꺼지면 그 포트로 나가던 정적 경로는 어떻게 되나요?</summary>
+
+라우팅 테이블에서 빠집니다. 설정에는 남아 있어서 포트를 켜면 돌아옵니다.
+
+</details>
+
+---
+
+## 1. 이 단원에서 만들 것
+
+**[시작 상태로 맞추기]** 를 누릅니다. 「정적 라우팅」을 마친 상태에 라우터 `r3` 가 더해집니다.
+
+### 1.1 지금 랩에 있는 장비
+
+```mermaid
+{{ topology }}
+```
+
+`r3` 가 들어와 Site-A 와 Site-B 사이의 길이 둘이 됐습니다. 케이블과 주소는 되어 있지만 아무도 `r3` 로 보내지 않습니다.
+지금 있는 경로 네 줄이 모두 `r2` 쪽이기 때문입니다.
+
+| 구간 | 대역 | 주소 |
+|---|---|---|
+| `r1` ↔ `r3` | `{{ p2p['r1-r3'].cidr }}` | `r1` `{{ p2p['r1-r3'].addresses.r1 }}` · `r3` `{{ p2p['r1-r3'].addresses.r3 }}` |
+| `r3` ↔ `r4` | `{{ p2p['r3-r4'].cidr }}` | `r3` `{{ p2p['r3-r4'].addresses.r3 }}` · `r4` `{{ p2p['r3-r4'].addresses.r4 }}` |
+
+### 1.2 할 일
+
+| 순서 | 어디서 | 넣을 것 |
+|---|---|---|
+| ① | `r1` | 기본 경로 → `r2` |
+| ② | `r3` | Site-A · Site-B 로 가는 경로 |
+| ③ | `r1` · `r4` | `r3` 쪽 경로를 더해 두 길을 함께 씁니다 (ECMP) |
+| ④ | `r1` · `r4` | `r3` 쪽을 AD 200 으로 바꿔 백업으로 둡니다 |
+| ⑤ | `r1` · `r4` | 주 경로 쪽 포트를 차례로 꺼 보고 다시 켭니다 |
+
+### 1.3 쓸 값
+
+| 어디서 | 목적지 대역 | next-hop | AD |
+|---|---|---|---|
+| `r1` | `0.0.0.0/0` | `{{ p2p['r1-r2'].addresses.r2 }}` (r2) | 1 |
+| `r3` | `{{ zone['site-b'] }}` | `{{ p2p['r3-r4'].addresses.r4 }}` (r4) | 1 |
+| `r3` | `{{ zone['site-a'] }}` | `{{ p2p['r1-r3'].addresses.r1 }}` (r1) | 1 |
+| `r1` | `{{ zone['site-b'] }}` | `{{ p2p['r1-r3'].addresses.r3 }}` (r3) | ③ 1 → ④ 200 |
+| `r4` | `{{ zone['site-a'] }}` | `{{ p2p['r3-r4'].addresses.r3 }}` (r3) | ③ 1 → ④ 200 |
+
+---
+
+## 2. 개념
+
+### 2.1 기본 경로 (0.0.0.0/0)
+
+기본 경로(default route)는 다른 줄에 맞지 않는 모든 패킷이 쓰는 경로입니다. prefix 길이가 0 이라 항상 마지막에 쓰입니다.
+
+```labdiagram
+kind: flow
+title: 기본 경로가 쓰이는 때
+rows:
+  - [ { shape: decision, title: "더 구체적인 경로가 있나" } ]
+  - [ { label: 예, title: "그 경로를 씁니다", lines: ["prefix 가 더 깁니다"] },
+      { label: 아니오, title: "0.0.0.0/0", lines: ["기본 경로를 씁니다"], tone: ok } ]
+```
+
+PC 는 게이트웨이로, 회사의 인터넷 경계 라우터는 ISP 로 기본 경로를 둡니다 (「NAT 와 방화벽」).
+Cisco 에서는 `ip route 0.0.0.0 0.0.0.0 <next-hop>` 으로 넣고, `show ip route` 에 `Gateway of last resort` 로 표시됩니다.
+
+기본 경로가 꼭 인터넷을 뜻하지는 않습니다. 이 랩의 `pc1` 도 기본 경로가 있지만 인터넷에는 연결되어 있지 않습니다.
+
+### 2.2 AD 와 metric
+
+같은 대역으로 가는 경로를 여러 방법으로 알게 되면 하나를 골라야 합니다. 두 값 모두 낮은 쪽을 고릅니다.
+
+```labdiagram
+kind: flow
+title: 같은 대역의 경로가 여러 개일 때
+rows:
+  - [ { shape: decision, title: "출처가 서로 다른가" } ]
+  - [ { label: 예, title: "AD 를 비교", lines: ["예: static 과 OSPF"] },
+      { label: 아니오, title: "metric 을 비교", lines: ["예: OSPF 경로 둘"] } ]
+```
+
+**AD**(Administrative Distance)는 출처마다 정해진 신뢰도입니다. **Metric** 은 같은 출처 안에서 경로를 비교하는 값이고,
+OSPF 는 cost, RIP 은 홉 수를 씁니다.
+
+| 출처 | AD (Cisco 기본값) |
+|---|---|
+| connected | 0 |
+| static | 1 |
+| EIGRP | 90 |
+| OSPF | 110 |
+| RIP | 120 |
+
+정적 경로(1)와 OSPF(110)가 같은 대역을 알려 주면 정적 경로를 씁니다. 그래서 「OSPF 기초」에서 OSPF 를 켤 때 정적 경로를 지웁니다.
+
+### 2.3 길이 둘일 때 — ECMP 와 백업 경로
+
+같은 대역으로 가는 정적 경로를 두 줄 넣으면 AD 에 따라 쓰임이 달라집니다.
+
+```labdiagram
+kind: flow
+title: 같은 대역으로 가는 정적 경로 두 줄
+rows:
+  - [ { shape: decision, title: "AD 가 같은가" } ]
+  - [ { label: 예, title: "두 길을 함께", lines: ["ECMP"] },
+      { label: 아니오, title: "작은 쪽만", lines: ["큰 쪽은 기다립니다", "floating static"] } ]
+```
+
+**ECMP**(Equal-Cost Multi-Path)는 조건이 같은 경로를 모두 쓰는 방식입니다. 회선 두 개를 놀리지 않고 쓸 수 있습니다.
+패킷을 한 개씩 번갈아 보내지는 않습니다. 출발지와 목적지가 같은 통신은 한 길로만 보냅니다. 그래야 패킷의 순서가 뒤바뀌지 않습니다.
+
+```labdiagram
+kind: path
+title: ECMP 는 통신마다 길을 정합니다
+nodes: [r1, r2, r3, r4]
+cases:
+  - title: "pc1 → web"
+    hops:
+      - { from: r1, to: r2, label: "1 · 2 · 3" }
+      - { from: r2, to: r4, label: "1 · 2 · 3" }
+    result: "모든 패킷이 r2 를 지납니다"
+  - title: "pc2 → web"
+    hops:
+      - { from: r1, to: r3, label: "1 · 2 · 3" }
+      - { from: r3, to: r4, label: "1 · 2 · 3" }
+    result: "모든 패킷이 r3 를 지납니다"
+```
+
+그래서 통신 하나의 속도는 회선 하나를 넘지 못합니다. 여러 통신이 나뉘어 전체로 더 많이 보냅니다.
+
+#### Floating static route
+
+**Floating static route** 는 AD 를 일부러 높게 준 백업용 정적 경로입니다. 평소에는 AD 1 인 경로가 쓰이고, 그 경로가 테이블에서 빠지면 대신 쓰입니다.
+
+```
+ip route <대역> <mask> <백업 next-hop> 200
+```
+
+주 경로는 내 라우터의 포트가 down 되었을 때만 빠집니다. 먼 구간이 끊긴 것은 알지 못합니다 (2.5).
+
+### 2.4 백업 경로는 양쪽에 준비합니다
+
+패킷이 `r3` 로 돌아가려면 가는 길과 오는 길이 모두 `r3` 를 지나야 합니다. 그래서 `r1` 과 `r4` 양쪽에 백업 경로를 넣습니다.
+`r3` 도 양쪽 사이트로 가는 경로를 알아야 넘겨줄 수 있습니다.
+
+```labdiagram
+kind: mini
+title: 백업 경로를 넣은 모습
+cols: [r1, [r2, r3], r4]
+links:
+  - { a: r1, b: r2, label: "AD 1" }
+  - { a: r2, b: r4, label: "AD 1" }
+  - { a: r1, b: r3, tone: dash, label: "AD 200" }
+  - { a: r3, b: r4, tone: dash, label: "AD 200" }
+```
+
+### 2.5 정적 라우팅이 알지 못하는 것
+
+정적 경로는 내 라우터의 포트 상태만 보고 판단합니다. 그래서 회선 중간이 끊긴 것은 알지 못합니다.
+
+```labdiagram
+kind: path
+title: 링크가 끊긴 위치에 따른 차이
+nodes: [r2, 회선, r4]
+cases:
+  - title: "r2 의 포트가 down 되었을 때"
+    hops:
+      - { from: r2, stop: r2, label: "" }
+    result: "경로가 테이블에서 빠집니다. 백업 경로가 있으면 그쪽을 씁니다"
+  - title: "포트는 UP 인데 회선 중간이 끊겼을 때"
+    hops:
+      - { from: r2, stop: 회선, label: 패킷 }
+    result: "경로가 그대로 남아 끊긴 쪽으로 계속 보냅니다"
+    tone: warn
+```
+
+다른 라우터에서 일어난 일도 마찬가지입니다. 라우터끼리 서로 알려 주지 않으므로 3.6 에서 이런 상태를 직접 봅니다.
+
+| | 정적 라우팅 | 동적 라우팅 (OSPF 등) |
+|---|---|---|
+| 경로를 넣는 방법 | 관리자가 직접 넣습니다 | 라우터끼리 주고받습니다 |
+| 장애를 아는 범위 | 내 포트가 꺼진 것만 압니다 | 먼 곳의 장애도 서로 알립니다 |
+| 라우터가 늘면 | 모든 라우터에 줄을 더합니다 | 새 라우터만 설정합니다 |
+| 쓰는 곳 | 인터넷 경계, 작은 네트워크 | 회사 내부 네트워크 |
+
+---
+
+## 3. 직접 만든다
+
+`pc1` `r1` `r3` `r4` `web` 터미널을 엽니다.
+
+### 3.1 시작 상태 확인하기
+
+`pc1` 에서 두 곳으로 보냅니다. `{{ p2p['r2-r4'].addresses.r4 }}` 는 `r4` 가 `r2` 쪽 포트에 가진 주소입니다.
+
+```bash
+# pc1
+ping -c 2 -W 2 {{ ip.web }}
+ping -c 2 -W 2 {{ p2p['r2-r4'].addresses.r4 }}
+```
+
+`web` 은 응답하고, 두 번째는 이렇게 나옵니다.
+
+```
+From {{ gw.vlan10 }} icmp_seq=1 Destination Net Unreachable
+```
+
+`r1` 에는 Site-B(`{{ zone['site-b'] }}`)로 가는 줄만 있습니다. 라우터 사이의 대역(`{{ p2p['r2-r4'].cidr }}`)은 그 안에 들지 않아 `r1` 이 버렸습니다.
+
+### 3.2 1단계 — `r1` 에 기본 경로를 넣습니다 (할 일 ①)
+
+모르는 목적지는 모두 `r2` 에게 맡깁니다.
+
+```
+# r1
+r1# configure terminal
+r1(config)# ip route 0.0.0.0/0 {{ p2p['r1-r2'].addresses.r2 }}
+r1(config)# end
+r1# show ip route static
+```
+
+```
+S>* 0.0.0.0/0 [1/0] via {{ p2p['r1-r2'].addresses.r2 }}, eth2, weight 1, 00:00:02
+S>* {{ zone['site-b'] }} [1/0] via {{ p2p['r1-r2'].addresses.r2 }}, eth2, weight 1, 00:00:24
+```
+
+두 목적지가 각각 어느 줄을 쓰는지 봅니다.
+
+```
+# r1
+r1# show ip route {{ p2p['r2-r4'].addresses.r4 }}
+r1# show ip route {{ ip.web }}
+```
+
+| 목적지 | 첫 줄에 나오는 대역 | 이유 |
+|---|---|---|
+| `{{ p2p['r2-r4'].addresses.r4 }}` | `0.0.0.0/0` | 맞는 줄이 기본 경로뿐입니다 |
+| `{{ ip.web }}` | `{{ zone['site-b'] }}` | 기본 경로에도 맞지만 prefix 가 더 깁니다 |
+
+**확인**
+
+```bash
+# pc1
+ping -c 2 -W 2 {{ p2p['r2-r4'].addresses.r4 }}
+ping -c 2 -W 2 192.0.2.10
+```
+
+첫 번째는 이제 응답이 옵니다. 두 번째는 랩에 없는 주소입니다.
+
+```
+From {{ p2p['r1-r2'].addresses.r2 }} icmp_seq=1 Destination Net Unreachable
+```
+
+이번에는 오류를 보낸 장비가 `r2` 입니다. `r1` 은 기본 경로대로 `r2` 에 넘겼고, `r2` 에는 기본 경로가 없어 거기서 버렸습니다.
+
+```labdiagram
+kind: topo
+stage: m4
+title: 랩에 없는 주소로 보냈을 때
+flows:
+  - { path: [pc1, sw1, r1, r2] }
+  - { path: [r2, r1, sw1, pc1], tone: warn, labels: ["오류", "", ""] }
+notes: ["pc1 이 보냅니다", "r1 까지 갑니다", "r1 이 기본 경로를 써서 r2 로 넘깁니다", "r2 에는 맞는 경로가 없어 버리고, 오류를 보냅니다"]
+```
+
+기본 경로는 다음 라우터에 맡기는 것까지입니다. 그 라우터도 갈 곳을 알아야 도착합니다.
+
+### 3.3 2단계 — `r3` 에 양쪽 경로를 넣습니다 (할 일 ②)
+
+`r3` 의 라우팅 테이블에는 직접 연결된 대역만 있습니다. `r2` 와 마찬가지로 양쪽 사이트로 가는 줄이 필요합니다.
+
+```
+# r3
+r3# configure terminal
+r3(config)# ip route {{ zone['site-b'] }} {{ p2p['r3-r4'].addresses.r4 }}
+r3(config)# ip route {{ zone['site-a'] }} {{ p2p['r1-r3'].addresses.r1 }}
+r3(config)# end
+r3# show ip route static
+```
+
+```
+S>* {{ zone['site-a'] }} [1/0] via {{ p2p['r1-r3'].addresses.r1 }}, eth1, weight 1, 00:00:07
+S>* {{ zone['site-b'] }} [1/0] via {{ p2p['r3-r4'].addresses.r4 }}, eth2, weight 1, 00:00:07
+```
+
+### 3.4 3단계 — 두 길을 함께 씁니다, ECMP (할 일 ③)
+
+`r1` 에 `r3` 로 가는 줄을 하나 더 넣습니다. 목적지는 이미 있는 줄과 같고 next-hop 만 다릅니다.
+
+```
+# r1
+r1# configure terminal
+r1(config)# ip route {{ zone['site-b'] }} {{ p2p['r1-r3'].addresses.r3 }}
+r1(config)# end
+r1# show ip route static
+```
+
+```
+S>* 0.0.0.0/0 [1/0] via {{ p2p['r1-r2'].addresses.r2 }}, eth2, weight 1, 00:00:11
+S>* {{ zone['site-b'] }} [1/0] via {{ p2p['r1-r2'].addresses.r2 }}, eth2, weight 1, 00:00:03
+  *                      via {{ p2p['r1-r3'].addresses.r3 }}, eth3, weight 1, 00:00:03
+```
+
+대역 하나에 next-hop 이 둘이고 `*` 도 둘 다 붙었습니다. AD 와 metric 이 같아서 두 길을 함께 씁니다. 이것이 **ECMP** 입니다 (2.3).
+
+`r4` 에는 돌아오는 방향을 넣습니다.
+
+```
+# r4
+r4# configure terminal
+r4(config)# ip route {{ zone['site-a'] }} {{ p2p['r3-r4'].addresses.r3 }}
+r4(config)# end
+r4# show ip route static
+```
+
+여기도 next-hop 이 둘입니다. 이제 `pc1` 에서 서버망의 주소 여덟 개로 보내며 두 번째 라우터만 봅니다. 없는 주소가 섞여 있어도 두 번째 라우터까지는 갑니다.
+
+```bash
+# pc1
+for i in 11 12 13 14 15 16 17 18; do traceroute -n -w1 -q1 -f2 -m2 {{ ip.web.rsplit('.', 1)[0] }}.$i | tail -1; done
+```
+
+```
+ 2  {{ p2p['r1-r2'].addresses.r2 }}  0.945 ms
+ 2  {{ p2p['r1-r3'].addresses.r3 }}  0.812 ms
+ 2  {{ p2p['r1-r3'].addresses.r3 }}  0.790 ms
+ 2  {{ p2p['r1-r2'].addresses.r2 }}  0.921 ms
+```
+
+앞의 네 줄만 적은 예입니다. `r2` 와 `r3` 가 섞여 나옵니다. 어느 주소가 어디로 가는지는 랩마다 다릅니다. 같은 명령을 한 번 더 치면 순서가 그대로입니다. 목적지가 같으면 늘 같은 길로 보내기 때문입니다.
+
+### 3.5 4단계 — `r3` 쪽을 백업으로 바꿉니다 (할 일 ④)
+
+이번에는 평소에 `r2` 만 쓰고 `r3` 는 기다리게 합니다. 방금 넣은 줄을 지우고, 끝에 AD `200` 을 붙여 다시 넣습니다.
+
+```
+# r1
+r1# configure terminal
+r1(config)# no ip route {{ zone['site-b'] }} {{ p2p['r1-r3'].addresses.r3 }}
+r1(config)# ip route {{ zone['site-b'] }} {{ p2p['r1-r3'].addresses.r3 }} 200
+r1(config)# end
+r1# show ip route static
+```
+
+```
+S>* 0.0.0.0/0 [1/0] via {{ p2p['r1-r2'].addresses.r2 }}, eth2, weight 1, 00:00:11
+S   {{ zone['site-b'] }} [200/0] via {{ p2p['r1-r3'].addresses.r3 }}, eth3, weight 1, 00:00:03
+S>* {{ zone['site-b'] }} [1/0] via {{ p2p['r1-r2'].addresses.r2 }}, eth2, weight 1, 00:00:33
+```
+
+Site-B 로 가는 줄이 따로 나뉘고 `>*` 는 AD 가 1 인 쪽에만 있습니다. `[200/0]` 은 기다리는 줄입니다.
+
+`r4` 도 똑같이 바꿉니다.
+
+```
+# r4
+r4# configure terminal
+r4(config)# no ip route {{ zone['site-a'] }} {{ p2p['r3-r4'].addresses.r3 }}
+r4(config)# ip route {{ zone['site-a'] }} {{ p2p['r3-r4'].addresses.r3 }} 200
+r4(config)# end
+r4# show ip route static
+```
+
+```
+S   {{ zone['site-a'] }} [200/0] via {{ p2p['r3-r4'].addresses.r3 }}, eth2, weight 1, 00:00:03
+S>* {{ zone['site-a'] }} [1/0] via {{ p2p['r2-r4'].addresses.r2 }}, eth1, weight 1, 00:00:34
+```
+
+**확인** — 3.4 의 명령을 다시 치면 이제 여덟 줄이 모두 `{{ p2p['r1-r2'].addresses.r2 }}`(r2)입니다.
+
+```bash
+# pc1
+for i in 11 12 13 14 15 16 17 18; do traceroute -n -w1 -q1 -f2 -m2 {{ ip.web.rsplit('.', 1)[0] }}.$i | tail -1; done
+```
+
+### 3.6 5단계 — `r1` 의 주 경로를 꺼 봅니다 (할 일 ⑤)
+
+```
+# r1
+r1# configure terminal
+r1(config)# interface eth2
+r1(config-if)# shutdown
+r1(config-if)# end
+```
+
+2 ~ 3초 뒤에 봅니다.
+
+```
+# r1
+r1# show ip route static
+```
+
+```
+S>* {{ zone['site-b'] }} [200/0] via {{ p2p['r1-r3'].addresses.r3 }}, eth3, weight 1, 00:00:12
+```
+
+`eth2` 로 나가던 두 줄이 빠지고 백업 경로에 `>*` 가 붙었습니다. 그런데 통신은 되지 않습니다.
+
+```bash
+# pc1
+ping -c 3 -W 1 {{ ip.web }}
+```
+
+```
+3 packets transmitted, 0 received, 100% packet loss
+```
+
+`web` 에서 캡처를 켜 두고 `pc1` 에서 ping 을 한 번 더 보냅니다.
+
+```bash
+# web
+sudo tcpdump -ni eth1 icmp
+```
+
+`echo request` 와 `echo reply` 가 모두 보입니다. 요청은 도착했고 응답이 돌아오지 못합니다. 캡처를 `Ctrl` + `C` 로 끝내고 `r4` 를 봅니다.
+
+```
+# r4
+r4# show ip route static
+```
+
+```
+S   {{ zone['site-a'] }} [200/0] via {{ p2p['r3-r4'].addresses.r3 }}, eth2, weight 1, 00:00:24
+S>* {{ zone['site-a'] }} [1/0] via {{ p2p['r2-r4'].addresses.r2 }}, eth1, weight 1, 00:00:55
+```
+
+`r4` 는 여전히 `r2` 로 보냅니다. 꺼진 것은 `r1` 의 포트이고 `r4` 의 포트는 멀쩡해서, `r4` 는 바꿀 이유를 알지 못합니다 (2.5).
+
+```labdiagram
+kind: topo
+stage: m4
+title: r1 만 백업 경로로 바뀐 상태
+cut: [[r1, r2]]
+flows:
+  - { path: [pc1, sw1, r1, r3, r4, sw2, web], tone: ok }
+  - { path: [web, sw2, r4, r2], tone: warn }
+notes: ["①~⑥ 요청은 r3 를 지나 도착합니다", "⑦ web 이 응답을 보냅니다", "⑧ r4 까지 갑니다", "⑨ r4 는 옛길인 r2 로 보냅니다. r2 와 r1 사이가 끊겨 응답이 사라집니다"]
+```
+
+### 3.7 6단계 — `r4` 도 백업 경로로 바꿉니다
+
+`r4` 에서 `r2` 쪽 포트를 꺼서 이 상황을 알려 줍니다.
+
+```
+# r4
+r4# configure terminal
+r4(config)# interface eth1
+r4(config-if)# shutdown
+r4(config-if)# end
+```
+
+```bash
+# pc1
+ping -c 3 -W 1 {{ ip.web }}
+traceroute -n -w1 -q1 {{ ip.web }}
+```
+
+```
+ 1  {{ gw.vlan10 }}
+ 2  {{ p2p['r1-r3'].addresses.r3 }}
+ 3  {{ p2p['r3-r4'].addresses.r4 }}
+ 4  {{ ip.web }}
+```
+
+이제 응답이 오고, 2번 줄이 `r3` 입니다. 양쪽이 모두 백업 경로로 바뀌어야 통신이 됩니다.
+
+사람이 `r4` 까지 가서 바꿔 줘야 했습니다. 라우터가 스무 대라면 이렇게 할 수 없습니다. 라우터끼리 장애를 알려 주게 하는 것이 「OSPF 기초」입니다.
+
+### 3.8 포트를 다시 켭니다
+
+```
+# r1
+r1# configure terminal
+r1(config)# interface eth2
+r1(config-if)# no shutdown
+r1(config-if)# end
+```
+
+```
+# r4
+r4# configure terminal
+r4(config)# interface eth1
+r4(config-if)# no shutdown
+r4(config-if)# end
+```
+
+5초쯤 뒤 두 라우터에서 `show ip route static` 을 칩니다. `[1/0]` 줄에 다시 `>*` 가 붙고 `[200/0]` 줄은 기다리는 상태로 돌아갑니다.
+
+---
+
+## 4. 확인한다
+
+```bash
+# pc1
+ping -c 3 {{ ip.web }}
+traceroute -n -w1 -q1 {{ ip.web }}
+```
+
+2번 줄이 `{{ p2p['r1-r2'].addresses.r2 }}`(r2)이면 주 경로로 돌아온 것입니다.
+
+| 라우터 | `show ip route static` 에 있어야 하는 줄 |
+|---|---|
+| `r1` | `0.0.0.0/0` · `{{ zone['site-b'] }}` 두 줄 (`[1/0]` 과 `[200/0]`) |
+| `r3` | `{{ zone['site-a'] }}` · `{{ zone['site-b'] }}` |
+| `r4` | `{{ zone['site-a'] }}` 두 줄 (`[1/0]` 과 `[200/0]`) |
+
+---
+
+## 5. 더 살펴보기 — ECMP 와 백업 경로 고르기
+
+| | ECMP | 백업 경로 (floating static) |
+|---|---|---|
+| AD | 두 줄이 같습니다 | 백업 쪽이 큽니다 |
+| 평소에 쓰는 길 | 둘 다 | 하나 |
+| 한쪽 포트가 꺼지면 | 남은 길로 모읍니다 | 백업으로 바꿉니다 |
+| 어울리는 곳 | 두 회선의 속도가 같을 때 | 백업 회선이 느리거나 쓴 만큼 요금을 낼 때 |
+
+「OSPF 기초」에서는 두 길의 cost 가 같아 ECMP 가 저절로 만들어지고, 「OSPF 경로 조정」에서 하나를 백업으로 바꿉니다.
+
+---
+
+## 6. 따라 하다 막히면
+
+| 화면 | 이유 | 돌아갈 곳 |
+|---|---|---|
+| 3.4 에서 여덟 줄이 모두 같은 라우터입니다 | 우연히 한쪽으로 몰렸을 수 있습니다. `show ip route static` 에 next-hop 이 둘이면 정상입니다 | 3.4 |
+| 3.5 뒤에도 next-hop 이 둘입니다 | AD 없이 넣은 줄이 남아 있습니다. `no ip route` 로 지웁니다 | 3.5 |
+| 3.7 까지 했는데 응답이 없습니다 | `r3` 의 경로 두 줄 가운데 하나가 없습니다 | 3.3 |
+| 포트를 켰는데도 `[200/0]` 을 씁니다 | 몇 초 더 기다립니다. 그대로면 `no shutdown` 이 빠졌습니다 | 3.8 |
+| `r1` 에 `0.0.0.0/0` 이 없습니다 | `eth2` 가 꺼져 있으면 함께 빠집니다 | 3.8 |
+
+어디서 달라졌는지 모르겠으면 **[시작 상태로 맞추기]** 를 누르고 3.1 부터 다시 합니다.
+
+---
+
+## 7. 정리
+
+| 쓰는 것 | 명령 | 언제 쓰이나 |
+|---|---|---|
+| 보통 정적 경로 | `ip route <대역> <next-hop>` | 목적지가 그 대역에 있을 때 |
+| 기본 경로 | `ip route 0.0.0.0/0 <next-hop>` | 다른 줄에 맞지 않을 때 |
+| ECMP | 같은 대역으로 `ip route` 를 두 줄, AD 는 같게 | 늘. 통신마다 길이 정해집니다 |
+| 백업 경로 | `ip route <대역> <백업 next-hop> 200` | AD 가 작은 줄이 빠졌을 때 |
+
+Cisco 라우터에서는 대역을 `0.0.0.0 0.0.0.0` 처럼 주소와 마스크로 적습니다. 순서와 뜻은 같습니다.
+
+---
+
+## 8. 흔한 오해 · 실무 팁
+
+| 오해 | 사실 |
+|---|---|
+| "기본 경로 = 인터넷" | 다른 줄에 맞지 않는 패킷을 보내는 곳입니다 |
+| "기본 경로가 있으면 어디든 간다" | 다음 라우터에 넘길 뿐입니다. 그 라우터도 경로를 알아야 합니다 |
+| "AD 와 metric 은 같은 말" | AD 는 출처를 고르고, metric 은 같은 출처 안에서 비교합니다 |
+| "ECMP 면 속도가 두 배가 된다" | 통신 하나는 한 길로만 갑니다. 여러 통신을 합친 양이 늘어납니다 |
+| "AD 가 클수록 먼저 쓴다" | 작을수록 먼저 씁니다 |
+| "백업 경로를 넣었으니 장애에 안전하다" | 내 포트가 꺼졌을 때만 바뀝니다. 돌아오는 쪽도 함께 바뀌어야 합니다 |
+
+#### 실무 팁
+
+- 기본 경로를 서로에게 향하게 넣지 않습니다. `r1` 과 `r2` 가 서로를 기본 경로로 가리키면 패킷이 TTL 이 다할 때까지 오갑니다.
+- 백업 경로는 평소에 쓰이지 않아 틀려도 모릅니다. 만든 날 주 경로를 꺼서 확인합니다.
+
+---
+
+## 다음 — 퀴즈와 검증
+
+교재는 여기까지입니다. 두 가지만 더 하면 이 단원을 마칩니다.
+
+1. **퀴즈** — 화면 위의 [퀴즈] 를 눌러 개념을 확인합니다. 틀린 문항에는 다시 읽을 교재 위치가 함께 나옵니다.
+2. **검증** — [검증] 을 누르면 기본 경로와 백업 경로가 들어갔는지, 껐던 포트를 다시 켰는지 콘솔이 확인합니다.
+
+둘 다 몇 번이든 다시 할 수 있습니다.
+
+다음 「OSPF 기초」에서는 라우터끼리 경로를 주고받게 만듭니다.

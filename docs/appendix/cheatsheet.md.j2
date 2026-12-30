@@ -59,6 +59,8 @@ IPv6 는 `ip -6 addr` · `ip -6 route` · `ip -6 neigh` · `ping -6` · `tracero
 | OSPF 로 배운 경로 | `show ip route ospf` | 다른 사이트의 대역 |
 | static route | `show ip route static` | m11 단계에서는 비어 있습니다 |
 | OSPF neighbor | `show ip ospf neighbor` | r1 · r4 는 `Full` 이 2개 |
+| BGP neighbor | `show ip bgp summary` | 상태 칸이 숫자 |
+| BGP 로 받은 경로 | `show ip bgp` | 쓰는 경로에 `*>` |
 | OSPF 인터페이스 | `show ip ospf interface eth2` | area · cost · timer 값 |
 | IPv6 라우팅 테이블 | `show ipv6 route` | `O` 로 배운 IPv6 대역 |
 | OSPFv3 neighbor | `show ipv6 ospf6 neighbor` (IOS 는 `show ipv6 ospf neighbor`) | 2개 |
@@ -74,7 +76,7 @@ O   10.10.40.0/24 ...
 
 | 표시 | 뜻 |
 |---|---|
-| `S` · `O` · `C` | static · OSPF · connected (직접 연결) |
+| `S` · `O` · `B` · `C` | static · OSPF · BGP · connected (직접 연결) |
 | `>` | 선택된 경로입니다. 이 표시가 없으면 쓰이지 않습니다 |
 | `*` | 실제 전달에 쓰는 표(FIB)에 올라갔습니다 |
 
@@ -88,6 +90,7 @@ IOS 에는 `>` 가 없습니다. `show ip route` 에 선택된 경로만 나옵�
 | static route | `ip route {{ zone['site-b'] }} {{ p2p['r1-r2'].addresses.r2 }}` |
 | 기본 경로 | `ip route 0.0.0.0/0 <다음 홉>` |
 | OSPF 켜기 | `router ospf` → `network <대역> area 0` |
+| BGP 켜기 | `router bgp <내 AS>` → `neighbor <주소> remote-as <상대 AS>` |
 | cost 바꾸기 | `interface eth2` → `ip ospf cost 10` |
 | 저장 | `write memory` |
 

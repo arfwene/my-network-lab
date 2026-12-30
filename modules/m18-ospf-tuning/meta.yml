@@ -1,0 +1,13 @@
+id: m18
+title: "OSPF 경로 조정 — 주 경로와 백업 경로 정하기"
+stage: m4
+start: ospf-basic     # OSPF 는 켜져 있고 cost · passive · network type 은 기본값이다
+duration: "3시간"
+competencies: [D5, D6]
+summary: "「OSPF 기초」에서 켠 OSPF 를 실무처럼 다듬습니다. network type, passive, cost 를 하나씩 바꾸며 화면이 어떻게 달라지는지 보고, 링크를 꺼서 경로가 저절로 바뀌는 것을 확인합니다."
+objectives:
+  - "라우터 둘만 쓰는 링크를 point-to-point 로 바꾸고 DR 을 뽑지 않는 것을 확인할 수 있습니다"
+  - "사용자망과 서버망을 passive 로 두는 이유를 설명하고 설정할 수 있습니다"
+  - "cost 로 주 경로와 백업 경로를 정하고, 한쪽만 바꾸면 오가는 길이 달라지는 것을 설명할 수 있습니다"
+  - "장애 뒤에 경로가 바뀌는 과정(convergence)과 걸리는 시간을 설명할 수 있습니다"
+  - "Control plane 과 data plane 의 차이를 설명할 수 있습니다"

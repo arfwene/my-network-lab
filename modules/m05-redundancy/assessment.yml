@@ -6,7 +6,7 @@ quiz:
       see: "2.1"
       type: single
       text: |
-        「OSPF」에서 Site-A ↔ Site-B 경로를 둘로 만들었습니다. 그런데도 `r1` 을 끄면
+        「OSPF 경로 조정」에서 Site-A ↔ Site-B 경로를 둘로 만들었습니다. 그런데도 `r1` 을 끄면
         `pc1` 은 다른 대역과 통신하지 못합니다. 왜인가요?
       choices:
         - "OSPF 가 경로를 다시 계산하는 동안에만 잠시 끊깁니다"

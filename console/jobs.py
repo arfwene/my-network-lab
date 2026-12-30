@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import docs
 import labdesign as L
 import pve
 
@@ -116,6 +117,23 @@ def _prev_stage(stage):
     return L.STAGES[i - 1] if i > 0 else stage
 
 
+def _start_args(stage, module):
+    """[시작 상태로 맞추기] 가 올릴 설정. 단원의 meta.yml 에 start 가 있으면 그것을 따른다.
+
+      start: m3           단계 m3 의 완성된 설정
+      start: ospf-basic   OSPF 를 최소 설정으로만 켠 m4 (cost · passive · network type 이 없다)
+    없으면 직접 만드는 단계는 한 단계 앞의 설정, 나머지는 그 단계의 설정이다.
+    """
+    start = (docs.get(module) or {}).get("start") if module else None
+    if start == "ospf-basic":
+        return ["--config-stage", "m4", "--ospf-basic"]
+    if start:
+        if start not in L.ALL_STAGES:
+            raise ValueError(f"{module} 의 start 를 해석할 수 없다: {start}")
+        return ["--config-stage", start]
+    return ["--config-stage", _prev_stage(stage)] if stage in BUILD_STAGES else []
+
+
 def build_steps(action, lab_id, stage, module=None, vms=None):
     """(작업 디렉토리, argv) 목록. 셸을 거치지 않는다. vms = 이 범위의 장비만 만든다."""
     if action not in ACTIONS:
@@ -124,11 +142,8 @@ def build_steps(action, lab_id, stage, module=None, vms=None):
         raise ValueError(f"허용되지 않은 단계: {stage}")
     inv = f"inventory/lab{lab_id}"
     gen = (L.ROOT, [PY, "tools/gen-inventory.py", "--lab", str(lab_id), "--stage", stage])
-    # 직접 만드는 단계에서는 [시작 상태로 맞추기] 가 **한 단계 앞의 설정**을 올린다.
-    #   장비·링크·주소는 이 단계 그대로 두고, 그 단원에서 배울 것만 비운다.
-    gen_base = (L.ROOT, [PY, "tools/gen-inventory.py", "--lab", str(lab_id),
-                         "--stage", stage, "--config-stage", _prev_stage(stage)]) \
-        if stage in BUILD_STAGES else gen
+    # 장비·링크·주소는 이 단계 그대로 두고, 그 단원에서 배울 것만 비운다.
+    gen_base = (L.ROOT, gen[1] + _start_args(stage, module))
     if vms is not None and not all(r in L.ALL_STAGES for r in vms.split("+")):
         raise ValueError(f"허용되지 않은 단계: {vms}")
     gen_tf = (L.ROOT, [PY, "tools/gen-tfvars.py", "--lab", str(lab_id)] + (["--vms", vms] if vms else []))

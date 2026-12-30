@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Cisco IOS 형식의 라우터 명령창.
 
-라우팅(정적 경로 · OSPF · VRRP)은 FRR 이 한다. 이 프로그램은 뒤에 vtysh 를 하나 띄워 두고
+라우팅(정적 경로 · OSPF · BGP · VRRP)은 FRR 이 한다. 이 프로그램은 뒤에 vtysh 를 하나 띄워 두고
 친 줄을 넘긴다. FRR 에 없는 것은 여기서 처리한다.
 
   encapsulation dot1Q      VLAN 서브인터페이스를 만든다
@@ -39,6 +39,7 @@ NETPLAN = "/etc/netplan/50-lab.yaml"
 FRR_CONF = "/etc/frr/frr.conf"
 VTYSH = os.environ.get("LAB_VTYSH", "/usr/bin/vtysh")
 INVALID = "% Invalid input detected."
+IOS_BGP = "no bgp ebgp-requires-policy"
 
 
 class Lost(CliError):
@@ -400,6 +401,9 @@ class Cli:
         if v and (v[1] or " ip " in f" {line} "):
             return self.vrrp(line, bool(v[1]), int(v[2]), v[3])
         self.pass_on(line if not (exec_ and self.mode) else "do " + line)
+        if self.mode == "config-router" and re.match(r"router\s+bgp\s+\d", line):
+            # FRR 은 eBGP 에 route-map 이 없으면 경로를 주고받지 않는다. IOS 는 그냥 주고받는다.
+            self.vt.run(IOS_BGP)
 
     def pass_on(self, line):
         before = self.mode
@@ -504,7 +508,8 @@ class Cli:
         if a and (not one or len(a) > 1):
             raise CliError(INVALID)
         text = self.vt.run(("do " if self.mode else "") + "show running-config")
-        lines = [x for x in text.splitlines() if not re.match(r"(Building|Current) configuration", x)]
+        lines = [x for x in text.splitlines()
+                 if not re.match(r"(Building|Current) configuration", x) and x.strip() != IOS_BGP]
         head, tail, have, cur = [], [], {}, None
         for x in lines:
             m = re.match(r"interface (\S+)$", x)
@@ -516,7 +521,8 @@ class Cli:
                 cur = None if x == "!" else cur
             else:
                 cur = None
-                (tail if have else head).append(x)
+                # 포트에 FRR 설정이 하나도 없으면 interface 줄이 없다. 그때도 포트보다 뒤에 적을 것을 가른다.
+                (tail if have or tail or re.match(r"(router|route-map|line|end)\b", x) else head).append(x)
         # 주소와 VLAN 은 커널에서 읽어 같은 자리에 적는다.
         out = []
         lk = links()

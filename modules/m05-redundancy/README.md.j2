@@ -4,7 +4,7 @@
 
 > **소요 시간** {{ meta.duration }} · **랩 단계** `{{ stage }}` · **역량** {{ meta.competencies | join(', ') }}
 
-「OSPF」에서 경로를 둘로 만들었지만 PC 의 default gateway 는 아직 `r1` 하나입니다. `r1` 이 꺼지면 뒤쪽 경로가 몇 개든 쓸 수 없습니다.
+「OSPF 경로 조정」에서 경로를 둘로 만들었지만 PC 의 default gateway 는 아직 `r1` 하나입니다. `r1` 이 꺼지면 뒤쪽 경로가 몇 개든 쓸 수 없습니다.
 이번에는 두 라우터가 게이트웨이 주소 하나를 함께 맡게 만듭니다. 이런 프로토콜을 FHRP 라고 하고, 그중 VRRP 를 씁니다.
 
 다 만든 뒤에는 게이트웨이 역할을 `r1` 에서 `r5` 로 옮겨 보고, PC 에서 달라지는 것이 있는지 확인합니다.
@@ -15,13 +15,13 @@
 {{ loop.index }}. {{ o }}
 {% endfor %}
 
-## 사전 지식 체크 (「IP 주소」 · 「OSPF」 복습)
+## 사전 지식 체크 (「IP 주소」 · 「OSPF 경로 조정」 복습)
 
 먼저 떠올려 보고 답을 펴서 맞춰 보세요. 기억나지 않아도 답을 읽고 넘어가면 됩니다.
 
 - PC 는 다른 대역으로 보낼 때 목적지 MAC 을 무엇으로 적는가?
 - 그 MAC 은 어떻게 알아내고, 어디에 남겨 두는가?
-- 「OSPF」에서 경로 하나가 끊기면 누가 다른 경로를 고르는가?
+- 「OSPF 경로 조정」에서 경로 하나가 끊기면 누가 다른 경로를 고르는가?
 
 <details><summary>답 보기</summary>
 
@@ -105,7 +105,7 @@ rows:
   - [ { shape: start, title: "pc1" } ]
   - [ { title: "sw1", lines: ["한 대뿐"] } ]
   - [ { title: "r1 (게이트웨이)", lines: ["이번에 r5 를 더합니다"], tone: warn } ]
-  - [ { title: "r2", lines: ["주 경로 (「OSPF」)"], tone: ok }, { title: "r3", lines: ["백업 경로 (「OSPF」)"], tone: ok } ]
+  - [ { title: "r2", lines: ["주 경로 (「OSPF 경로 조정」)"], tone: ok }, { title: "r3", lines: ["백업 경로 (「OSPF 경로 조정」)"], tone: ok } ]
   - [ { title: "r4", lines: ["한 대뿐"] } ]
   - [ { shape: end, title: "web", lines: ["한 대뿐"] } ]
 ```
@@ -464,7 +464,7 @@ cases:
     tone: ok
 ```
 
-사용자망에는 라우터가 없으므로 passive 로 둡니다 (「OSPF」).
+사용자망에는 라우터가 없으므로 passive 로 둡니다 (「OSPF 경로 조정」).
 
 ```
 # r5
