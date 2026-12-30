@@ -1,6 +1,5 @@
 <!-- 자동 생성. 원본: modules/m09-application/README.md.j2  ·  생성: make modules -->
 
-{% set ftp_pub = public.nat_pool.dnat | selectattr('node','equalto','ftp') | map(attribute='public') | first %}
 {% set pasv = services.ftp.passive_range.split('-') %}
 # DNS 와 HTTP — 이름, 웹, 파일 전송
 
@@ -36,21 +35,21 @@
 
 ## 1. 이 단원에서 만들 것
 
-DNS 서버와 FTP 서버를 올리고, PC 가 이름으로 접속하게 만듭니다.
+PC 에 DNS 서버를 알려 주어 이름으로 접속하게 만듭니다. 그다음 DNS · HTTP · FTP 가 주고받는 내용을 직접 봅니다.
 
 ### 1.1 지금 랩에 있는 장비
 
-**[시작 상태로 맞추기]** 를 누르면 라우팅까지 끝난 상태에 서버 두 대(`dns` · `ftp`)가 더해집니다. 두 서버에는 아직 서비스가 없습니다.
+**[시작 상태로 맞추기]** 를 누르면 라우팅까지 끝난 상태에 서버 두 대(`dns` · `ftp`)가 더해집니다. 서버 세 대는 모두 설정이 끝나 있고 이미 실행 중입니다.
 
 ```mermaid
 {{ topology }}
 ```
 
-| 노드 | 주소 | 올릴 서비스 | 포트 |
+| 노드 | 주소 | 하는 일 | 포트 |
 |---|---|---|---|
-| `web` | `{{ ip.web }}` | nginx (「정적 라우팅」부터 실행 중) | {{ services.web.tcp[0] }} |
-| `dns` | `{{ ip.dns }}` | bind9 | {{ services.dns.udp | join(', ') }} (UDP) · {{ services.dns.tcp | join(', ') }} (TCP) |
-| `ftp` | `{{ ip.ftp }}` | vsftpd | {{ services.ftp.tcp | join(', ') }} + passive `{{ services.ftp.passive_range }}` |
+| `web` | `{{ ip.web }}` | 웹 서버 (HTTP) | {{ services.web.tcp[0] }} |
+| `dns` | `{{ ip.dns }}` | DNS 서버 | {{ services.dns.udp | join(', ') }} (UDP) · {{ services.dns.tcp | join(', ') }} (TCP) |
+| `ftp` | `{{ ip.ftp }}` | FTP 서버 | {{ services.ftp.tcp | join(', ') }} + passive `{{ services.ftp.passive_range }}` |
 
 ### 1.2 할 일
 
@@ -66,7 +65,7 @@ cases:
   - title: "지금 — 이름으로는 안 됩니다"
     hops:
       - { from: pc1, stop: pc1, label: "" }
-    result: "이름을 물어볼 서버가 없어 출발하지 못합니다"
+    result: "어느 서버에 물어볼지 몰라 출발하지 못합니다"
     tone: warn
   - title: "마친 뒤 — 이름으로도 됩니다"
     hops:
@@ -78,10 +77,11 @@ cases:
 
 | 순서 | 할 일 | 어디서 |
 |---|---|---|
-| ① | DNS 서버에 이름과 주소를 등록합니다 | `dns` |
+| ① | DNS 서버에 직접 물어보고, 등록된 이름을 봅니다 | `pc1` |
 | ② | PC 에 DNS 서버의 주소를 알려 줍니다 | `pc1` `pc2` |
-| ③ | FTP 서버를 올리고 passive 포트 범위를 정합니다 | `ftp` |
+| ③ | 이름을 물어보는 패킷을 캡처합니다 | `pc1` |
 | ④ | HTTP 요청과 응답을 봅니다 | `pc1` |
+| ⑤ | FTP 로 파일을 받고 데이터 채널의 포트를 찾습니다 | `pc1` |
 
 ### 1.3 쓸 값
 
@@ -89,17 +89,16 @@ cases:
 |---|---|
 | 도메인 | `{{ dns.zone }}` |
 | DNS 서버 | `{{ ip.dns }}` (`dns.{{ dns.zone }}`) |
-| 존 파일 | `/etc/bind/db.{{ dns.zone }}` |
 | FTP passive 범위 | `{{ services.ftp.passive_range }}` |
 
-DNS 에 등록할 이름은 이렇습니다.
+DNS 서버에는 이런 이름이 등록되어 있습니다.
 
 | 이름 | 타입 | 값 |
 |---|---|---|
 {% for r in dns.records %}| `{{ r.name }}.{{ dns.zone }}` | {{ r.type }} | `{{ r.value }}`{% if r.type == 'CNAME' %} (별칭){% endif %} |
 {% endfor %}
 
-관리망(`{{ mgmt_if }}`) 주소는 등록하지 않습니다.
+관리망(`{{ mgmt_if }}`) 주소는 등록되어 있지 않습니다.
 
 ---
 
@@ -454,12 +453,12 @@ NAT(사설 주소를 공인 주소로 바꾸는 기능)가 있어도 Active 는 
 |---|---|---|
 | 데이터 채널 방향 | 서버 → 클라이언트 | 클라이언트 → 서버 |
 | 클라이언트가 NAT 뒤에 있으면 | 실패 | 성공 |
-| 서버가 NAT 뒤에 있으면 | 성공 | 서버에 `pasv_address` 설정이 필요합니다 |
+| 서버가 NAT 뒤에 있으면 | 성공 | 서버가 공인 주소를 알려 주게 설정해야 합니다 |
 | 방화벽에서 열어야 할 것 | 클라이언트 쪽으로 들어오는 연결 | 서버의 데이터 포트 범위 |
 
 그래서 대부분 Passive 를 씁니다. 서버는 데이터 포트로 쓸 범위를 정해 두어야 합니다.
 정하지 않으면 매번 다른 포트를 써서 방화벽 규칙을 만들 수 없습니다.
-이 랩은 `{{ services.ftp.passive_range }}` 로 정하고, 「NAT 와 방화벽」의 방화벽 규칙에도 같은 범위를 씁니다.
+이 랩의 `ftp` 는 `{{ services.ftp.passive_range }}` 를 쓰고, 「NAT 와 방화벽」의 방화벽 규칙에도 같은 범위를 넣습니다.
 
 ### 2.8 `curl` 한 번에 일어나는 일
 
@@ -520,14 +519,11 @@ cases:
 
 ---
 
-## 3. 직접 만든다 — DNS 와 FTP 올리기
+## 3. 직접 해 본다 — 이름으로 접속하기
 
 ### 3.0 준비
 
-터미널을 네 개 엽니다 — `pc1` `pc2` `dns` `ftp`.
-
-서버 설정은 교재가 주는 블록을 통째로 복사해 붙이면 됩니다. 서버 명령의 문법은 몰라도 됩니다.
-각 블록이 네트워크에서 무엇을 바꾸는지만 보세요.
+터미널을 두 개 엽니다 — `pc1` `pc2`.
 잘못 붙였으면 같은 블록을 다시 붙이거나 **[시작 상태로 맞추기]** 를 누르고 3.1 부터 다시 합니다.
 
 ### 3.1 시작 상태 확인하기
@@ -536,83 +532,32 @@ cases:
 
 ```bash
 # pc1
-ping -c 2 {{ ip.web }}      # 됩니다
-ping -c 2 web.{{ dns.zone }}   # 안 됩니다
+ping -c 2 {{ ip.web }}
+ping -c 2 web.{{ dns.zone }}
 ```
 
-이름을 물어볼 DNS 서버가 아직 없습니다. `dns` 에 직접 물어봐도 답이 없습니다.
+주소로는 응답이 오고, 이름으로는 이렇게 끝납니다.
+
+```
+ping: web.{{ dns.zone }}: Temporary failure in name resolution
+```
+
+이름을 주소로 바꾸지 못했습니다. 보낼 주소를 모르니 `web` 으로는 패킷이 하나도 나가지 않았습니다.
+
+### 3.2 1단계 — DNS 서버에 직접 물어보기 (할 일 ①)
+
+`dig` 는 DNS 서버에 물어보는 명령입니다. `@` 뒤에 물어볼 서버를 적습니다.
 
 ```bash
 # pc1
-ping -c 2 {{ ip.dns }}
-dig +short @{{ ip.dns }} web.{{ dns.zone }} A
-```
-
-`dig` 는 DNS 서버에 직접 물어보는 명령이고, `@` 뒤가 물어볼 서버입니다.
-
-```
-;; communications error to {{ ip.dns }}#53: connection refused
-```
-
-`ping` 은 되고 `dig` 는 `connection refused` 입니다. `dns` 까지는 갔지만 53번 포트가 닫혀 있습니다.
-
-### 3.2 1단계 — 이름과 주소 등록하기 (할 일 ①)
-
-`dns` 를 `{{ dns.zone }}` 존의 authoritative server 로 만듭니다. 이 존을 맡는다고 먼저 등록합니다.
-
-```bash
-# dns
-sudo tee /etc/bind/named.conf.local > /dev/null <<'EOF'
-zone "{{ dns.zone }}" {
-    type master;
-    file "/etc/bind/db.{{ dns.zone }}";
-};
-EOF
-```
-
-이름과 주소를 적은 존 파일을 만듭니다.
-
-```bash
-# dns
-sudo tee /etc/bind/db.{{ dns.zone }} > /dev/null <<'EOF'
-$TTL 300
-@   IN  SOA dns.{{ dns.zone }}. admin.{{ dns.zone }}. (
-            1 ; serial
-            300 60 604800 300 )
-@   IN  NS  dns.{{ dns.zone }}.
-{%- for r in dns.records %}
-{{ "%-8s"|format(r.name) }} IN  {{ "%-6s"|format(r.type) }} {{ r.value }}
-{%- endfor %}
-EOF
-```
-
-| 줄 | 뜻 |
-|---|---|
-| `$TTL 300` | 답을 300초 동안 캐시해도 됩니다 |
-| `SOA` | 존의 기본 정보. 존마다 하나 있습니다 |
-| `NS` | 이 존을 맡은 DNS 서버 |
-| `A` · `AAAA` | 이름 → IPv4 · IPv6 |
-| `CNAME` | 이름 → 다른 이름 |
-
-DNS 서버를 다시 시작해 새 설정을 읽게 합니다.
-
-```bash
-# dns
-sudo systemctl restart named
-```
-
-`pc1` 에서 다시 물어봅니다.
-
-```bash
-# pc1
-dig +short @{{ ip.dns }} web.{{ dns.zone }} A
+dig +short @{{ ip.dns }} web.{{ dns.zone }}
 ```
 
 ```
 {{ ip.web }}
 ```
 
-이제 `dns` 는 답합니다. 하지만 `pc1` 은 아직 `dns` 에 물어볼 줄 모릅니다.
+`dns` 는 이미 답하고 있습니다. 3.1 에서 실패한 이유는 `pc1` 이 이 서버를 모르기 때문입니다.
 
 ```labdiagram
 kind: path
@@ -629,6 +574,35 @@ cases:
     result: "PC 에 DNS 서버 주소가 설정되어 있지 않습니다"
     tone: warn
 ```
+
+다른 이름도 물어봅니다. 1.3 의 표와 비교해 보세요.
+
+```bash
+# pc1
+dig +short @{{ ip.dns }} ftp.{{ dns.zone }}
+dig +short @{{ ip.dns }} www.{{ dns.zone }}
+```
+
+```
+{{ ip.ftp }}
+web.{{ dns.zone }}.
+{{ ip.web }}
+```
+
+`www` 는 답이 두 줄입니다. CNAME 이라 가리키는 이름(`web`)과 그 이름의 주소가 차례로 나옵니다.
+
+등록되지 않은 이름은 어떻게 답하는지 봅니다.
+
+```bash
+# pc1
+dig @{{ ip.dns }} printer.{{ dns.zone }} | grep status
+```
+
+```
+;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 40211
+```
+
+`NXDOMAIN` 은 그런 이름이 없다는 답입니다. 답이 왔으므로 DNS 서버와 그곳까지의 길은 정상입니다 (2.2).
 
 ### 3.3 2단계 — PC 에 DNS 서버 알려 주기 (할 일 ②)
 
@@ -680,78 +654,43 @@ rows:
 
 응답한 주소가 `{{ ip6.web }}` 처럼 IPv6 로 나올 수 있습니다. IPv4 와 IPv6 주소가 둘 다 있으면 IPv6 를 먼저 쓰기 때문이며, 정상입니다.
 
-### 3.4 3단계 — FTP 서버 올리기 (할 일 ③)
+### 3.4 3단계 — 이름을 물어보는 패킷 보기 (할 일 ③)
 
-파일을 받을 수 있게 FTP 서버를 엽니다. Passive 데이터 채널이 쓸 포트 범위도 함께 정합니다.
+이름으로 접속하면 DNS 질의가 먼저 나가는지 확인합니다. `pc1` 터미널을 하나 더 열어 창 1 에서 캡처를 켜 둡니다.
 
-```labdiagram
-kind: path
-nodes: [pc1, ftp]
-cases:
-  - hops:
-      - { from: pc1, to: ftp, label: "제어 채널 → 21" }
-      - { from: pc1, to: ftp, label: "데이터 채널 → {{ services.ftp.passive_range }}", tone: ok }
+```bash
+# pc1 — 창 1. 다 보면 Ctrl-C 로 끝냅니다
+sudo tcpdump -i eth1 -nn 'host {{ ip.dns }} or icmp'
 ```
 
 ```bash
-# ftp
-sudo tee /etc/vsftpd.conf > /dev/null <<'EOF'
-listen=YES
-listen_ipv6=NO
-anonymous_enable=NO
-local_enable=YES
-write_enable=YES
-chroot_local_user=YES
-allow_writeable_chroot=YES
-seccomp_sandbox=NO
-pasv_enable=YES
-pasv_min_port={{ pasv[0] }}
-pasv_max_port={{ pasv[1] }}
-pasv_address={{ ftp_pub }}
-port_enable=YES
-connect_from_port_20=YES
-EOF
+# pc1 — 창 2
+ping -4 -n -c 1 web
 ```
 
-네트워크와 관계있는 줄은 넷입니다.
+창 1 에서 시간과 뒤쪽 숫자를 빼면 이런 순서입니다.
 
-| 줄 | 뜻 |
-|---|---|
-| `pasv_enable=YES` | Passive 를 씁니다 |
-| `pasv_min_port` · `pasv_max_port` | 데이터 채널이 쓸 포트의 처음과 끝 |
-| `pasv_address` | `227` 응답에 넣을 주소. 「NAT 와 방화벽」에서 쓸 공인 주소를 미리 적습니다 |
-| `port_enable` · `connect_from_port_20` | Active 도 받고, 그때 20번 포트에서 연결합니다 |
+```
+{{ ip.pc1 }}.59366 > {{ ip.dns }}.53: A? web.{{ dns.zone }}.        ← 질문
+{{ ip.pc1 }}.59366 > {{ ip.dns }}.53: AAAA? web.{{ dns.zone }}.
+{{ ip.dns }}.53 > {{ ip.pc1 }}.59366: A {{ ip.web }}            ← 답
+{{ ip.dns }}.53 > {{ ip.pc1 }}.59366: AAAA {{ ip6.web }}
+{{ ip.pc1 }} > {{ ip.web }}: ICMP echo request                 ← 이제 web 으로
+{{ ip.web }} > {{ ip.pc1 }}: ICMP echo reply
+```
 
-로그인할 계정과 받아 볼 파일을 만들고 FTP 서버를 다시 시작합니다.
+`dns` 에 먼저 다녀온 다음 받은 주소로 `ping` 을 보냅니다. PC 는 IPv4 주소(`A`)와 IPv6 주소(`AAAA`)를 함께 묻습니다.
+`web` 만 쳤는데 질문에는 `web.{{ dns.zone }}` 이 적혀 있습니다. `search` 의 도메인이 붙은 결과입니다.
+
+이번에는 주소로 보냅니다.
 
 ```bash
-# ftp
-sudo useradd -m -d /srv/ftp -s /usr/sbin/nologin {{ services.ftp.test_user }}
-echo '{{ services.ftp.test_user }}:{{ services.ftp.test_password }}' | sudo chpasswd
-echo '/usr/sbin/nologin' | sudo tee -a /etc/shells
-echo 'my-network-lab FTP test file' | sudo tee /srv/ftp/hello.txt
-sudo chown {{ services.ftp.test_user }} /srv/ftp/hello.txt
+# pc1 — 창 2
+ping -n -c 1 {{ ip.web }}
 ```
 
-```bash
-# ftp
-sudo systemctl restart vsftpd
-```
-
-`useradd` 가 `the home directory /srv/ftp already exists` 라고 알려도 괜찮습니다.
-
-`pc1` 에서 파일을 받아 봅니다. `-u` 뒤는 `계정:비밀번호` 입니다.
-
-```bash
-# pc1
-curl -sS -m 5 -u {{ services.ftp.test_user }}:{{ services.ftp.test_password }} ftp://ftp.{{ dns.zone }}/hello.txt
-```
-
-```
-my-network-lab FTP test file
-```
-
-파일 내용이 나오면 제어 채널과 데이터 채널이 모두 연결된 것입니다.
+53번 포트로 가는 패킷이 없습니다. 주소를 이미 알고 있어서 DNS 를 거치지 않습니다.
+그래서 IP 로 접속해 보면 DNS 문제인지 가릴 수 있습니다 (2.2).
 
 ### 3.5 4단계 — HTTP 요청과 응답 보기 (할 일 ④)
 
@@ -788,6 +727,41 @@ curl -i http://web.{{ dns.zone }}/no-such-page
 
 첫 줄에 `404 Not Found` 가 나옵니다. 서버가 답한 것이므로 네트워크는 정상입니다.
 
+### 3.6 5단계 — FTP 로 파일 받기 (할 일 ⑤)
+
+`ftp` 에서 파일을 하나 받습니다. `-u` 뒤는 `계정:비밀번호` 입니다.
+
+```bash
+# pc1
+curl -sS -m 5 -u {{ services.ftp.test_user }}:{{ services.ftp.test_password }} ftp://ftp.{{ dns.zone }}/hello.txt
+```
+
+```
+my-network-lab FTP test file
+```
+
+파일 내용이 나왔으니 제어 채널과 데이터 채널이 모두 연결됐습니다. 데이터 채널이 어느 포트를 썼는지 찾아봅니다.
+`--disable-epsv` 는 2.6 에서 본 `227` 응답을 쓰게 하는 옵션입니다.
+
+```bash
+# pc1
+curl -sS -v --disable-epsv -u {{ services.ftp.test_user }}:{{ services.ftp.test_password }} ftp://{{ ip.ftp }}/hello.txt 2>&1 | grep -E '^[<>] (USER|PASV|227|RETR|226)'
+```
+
+```
+> USER {{ services.ftp.test_user }}
+> PASV
+< 227 Entering Passive Mode ({{ (public.nat_pool.dnat | selectattr('node','equalto','ftp') | first).public.replace('.', ',') }},195,155).
+> RETR hello.txt
+< 226 Transfer complete.
+```
+
+`227` 줄의 마지막 두 숫자가 포트입니다. 위 예에서는 `195 × 256 + 155` = `50075` 입니다.
+숫자는 할 때마다 다르지만 늘 `{{ services.ftp.passive_range }}` 안에 있습니다. 나온 숫자로 직접 계산해 보세요.
+
+앞의 네 숫자는 `ftp` 의 공인 주소입니다. 인터넷에서 오는 사람에게 알려 줄 주소를 미리 넣어 두었습니다 (「NAT 와 방화벽」).
+`curl` 은 이 주소 대신 처음 접속한 주소로 데이터 채널을 연결하므로 지금도 파일을 받을 수 있습니다.
+
 ---
 
 ## 4. 확인한다
@@ -820,7 +794,7 @@ kind: flow
 title: 이름으로 접속이 안 될 때
 rows:
   - [ { shape: decision, title: "주소로 ping 이 되나" } ]
-  - [ { label: 예, title: "DNS 를 봅니다", lines: ["3.2 · 3.3 의 블록을", "다시 붙입니다"] },
+  - [ { label: 예, title: "DNS 를 봅니다", lines: ["3.3 의 블록을", "다시 붙입니다"] },
       { label: 아니오, title: "경로를 봅니다", lines: ["[시작 상태로 맞추기] 후", "3장부터 다시"] } ]
 ```
 
@@ -828,7 +802,7 @@ rows:
 
 ## 5. 더 살펴보기
 
-설정은 바꾸지 않습니다. `pc1` 터미널을 하나 더 열어 창 1 과 창 2 로 씁니다.
+설정은 바꾸지 않습니다. 3.4 처럼 `pc1` 터미널 두 개를 창 1 과 창 2 로 씁니다.
 캡처 명령은 그대로 붙여 넣고, 끝낼 때 `Ctrl`+`C` 를 누릅니다.
 
 ### 5.1 DNS 응답 읽기
@@ -921,11 +895,10 @@ curl -sS -u {{ services.ftp.test_user }}:{{ services.ftp.test_password }} ftp://
 | 증상 | 이유 | 할 일 |
 |---|---|---|
 | `dig @{{ ip.dns }}` 는 되는데 이름으로는 안 됩니다 | PC 에 DNS 서버가 설정되지 않았습니다 | 3.3 의 블록을 다시 붙입니다 |
-| `SERVFAIL` 이 옵니다 | 존 파일을 읽지 못했습니다 | 3.2 의 두 블록을 다시 붙이고 `named` 를 다시 시작합니다 |
-| `NXDOMAIN` 이 옵니다 | 존에 그 이름이 없습니다 | 이름에 오타가 있는지 봅니다. 맞으면 3.2 의 존 파일을 다시 붙입니다 |
-| `useradd: user '{{ services.ftp.test_user }}' already exists` | 이미 만든 계정입니다 | 그대로 진행합니다 |
-| FTP 가 `530` 으로 거부합니다 | 계정이나 비밀번호가 다릅니다 | 3.4 의 계정 블록을 다시 붙입니다 |
-| FTP 로그인은 되는데 파일이 안 옵니다 | 데이터 채널을 연결하지 못했습니다 | 3.4 의 설정 블록을 다시 붙이고 `vsftpd` 를 다시 시작합니다 |
+| `dig @{{ ip.dns }}` 도 답이 없습니다 | `dns` 까지 가지 못했거나 서버가 멈췄습니다 | `ping -c 2 {{ ip.dns }}` 가 안 되면 경로 문제입니다. **[시작 상태로 맞추기]** 를 누르고 3.1 부터 다시 합니다 |
+| `NXDOMAIN` 이 옵니다 | DNS 서버에 그 이름이 없습니다 | 1.3 의 표와 비교해 이름에 오타가 있는지 봅니다 |
+| FTP 가 `530` 으로 거부합니다 | 계정이나 비밀번호가 다릅니다 | 3.6 의 명령을 그대로 복사해 다시 칩니다 |
+| 캡처에 아무것도 안 나옵니다 | 창 1 의 캡처보다 명령을 먼저 쳤습니다 | 캡처를 켜 둔 채 창 2 에서 다시 칩니다 |
 
 ---
 
@@ -978,9 +951,9 @@ curl -sS -u {{ services.ftp.test_user }}:{{ services.ftp.test_password }} ftp://
 교재는 여기까지입니다. 두 가지만 더 하면 이 단원을 마칩니다.
 
 1. **퀴즈** — 화면 위의 [퀴즈] 를 눌러 개념을 확인합니다. 틀린 문항에는 다시 읽을 교재 위치가 함께 나옵니다.
-2. **검증** — [검증] 을 누르면 따라 만든 설정이 맞게 들어갔는지 콘솔이 랩을 확인합니다. 안 맞는 항목에는 다시 볼 교재 위치가 나옵니다.
+2. **검증** — [검증] 을 누르면 PC 의 설정과 이름 · 웹 · FTP 접속이 되는지 콘솔이 랩을 확인합니다. 안 맞는 항목에는 다시 볼 교재 위치가 나옵니다.
 
 둘 다 몇 번이든 다시 할 수 있습니다.
 
 「NAT 와 방화벽」 코스에서는 `edge` 에 NAT 와 방화벽을 설정해 이 랩을 인터넷과 연결합니다.
-이번에 정한 FTP 포트 범위도 다시 씁니다.
+이번에 본 FTP 데이터 채널의 포트 범위도 방화벽 규칙에 넣습니다.

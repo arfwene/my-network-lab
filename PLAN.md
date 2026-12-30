@@ -233,7 +233,7 @@ M0 부터 M11 까지 모든 단원의 퀴즈와 검증을 통과하면 수료다
 - 실습: 여러 노드에서 동시 캡처 → 패킷이 사라지는 구간 특정 (**"어디까지 갔나" 추적법**)
 - pcap 파일로 저장 → Wireshark로 열어 Follow TCP Stream / IO Graph
 
-### M9. 응용 계층 — HTTP / DNS / FTP (4h)  → F1~F5, G4
+### M9. 응용 계층 — HTTP / DNS / FTP (3h)  → F1~F5, G4
 - **DNS**: 이름 해석 과정, A/AAAA/CNAME, `dig`로 단계별 확인, "DNS 문제인지 네트워크 문제인지" 구분법
 - **HTTP**: 요청/응답 구조, 메서드, 상태 코드, 헤더, Keep-Alive, telnet으로 HTTP 수동 요청 보내기(가장 교육 효과 높음), curl -v 해석, HTTPS와의 차이(TLS handshake 캡처)
 - **telnet vs SSH**: 같은 로그인을 두 방식으로 하고 캡처 비교 → 평문 노출 확인. **telnet은 앞으로 "포트 진단 도구"로만 쓴다**는 실무 규범 확립

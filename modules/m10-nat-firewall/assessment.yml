@@ -248,7 +248,7 @@ checks:
       expect: "my-network-lab"
       hint: |
         21번은 되는데 파일만 안 오면 두 가지를 봅니다.
-          ① FTP 서버가 공인 주소를 알려 주는가 (「DNS 와 HTTP」 3.4 의 pasv_address)
+          ① FTP 서버가 공인 주소를 알려 주는가 (교재 2.5 의 pasv_address)
           ② 데이터 포트 범위({{ services.ftp.passive_range }})가 DNAT 와 방화벽 규칙에 있는가 (교재 3.6)
 
     # --- 막혀야 하는 통신이 막히는가 ---
@@ -314,4 +314,4 @@ checks:
       expect: "1"
       hint: |
         `pasv_address` 가 없으면 `227` 응답에 사설 IP 가 들어가 외부에서 파일을 받을 수 없습니다.
-        「DNS 와 HTTP」 3.4 의 설정 블록을 ftp 에 다시 붙이고 sudo systemctl restart vsftpd 를 칩니다.
+        이 설정은 미리 들어 있습니다. ftp 를 고친 적이 있다면 [시작 상태로 맞추기] 로 되돌립니다.

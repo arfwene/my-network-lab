@@ -209,8 +209,8 @@ checks:
       run: "dig +short @{{ dns.server }} web.{{ dns.zone }} A"
       expect: "{{ ip.web }}"
       hint: |
-        답이 없으면 DNS 서버의 설정, 다른 값이면 A 레코드가 틀린 것입니다.
-        교재 3.2 의 두 블록을 다시 붙이고 dns 에서 sudo systemctl restart named 를 칩니다.
+        DNS 서버는 미리 설정되어 있습니다. 답이 없으면 dns 까지 ping 이 되는지 먼저 봅니다.
+        ping 은 되는데 답이 없으면 [시작 상태로 맞추기] 를 누르고 교재 3.3 부터 다시 합니다.
 
     - id: dns-via-resolver
       see: "3.3"
@@ -235,7 +235,7 @@ checks:
       expect: "{{ ip.web }}"
       hint: |
         www 는 web 을 가리키는 CNAME 입니다.
-        안 나오면 교재 3.2 의 존 파일 블록을 다시 붙이고 DNS 서버를 다시 시작합니다.
+        다른 이름은 되는데 www 만 안 되면 [시작 상태로 맞추기] 를 누르고 교재 3.3 부터 다시 합니다.
 
     - id: http-by-name
       see: "3.3"
@@ -246,26 +246,26 @@ checks:
       expect_all: ["200", "X-Lab-Node: web", "ok"]
       hint: |
         curl http://{{ ip.web }}/health 는 되는데 이것만 안 되면 DNS 문제입니다 (교재 2.2).
-        3.2 와 3.3 을 다시 봅니다.
+        3.3 을 다시 봅니다.
 
     - id: ftp-banner
-      see: "3.4"
+      see: "3.6"
       kind: connectivity
       title: "FTP 제어 채널(21번)에 연결되는가"
       host: pc1
       run: "timeout 5 nc {{ ip.ftp }} 21 | head -1"
       expect: "220"
       hint: |
-        220 은 FTP 서버가 연결을 받았다는 응답입니다. 오지 않으면 FTP 서버가 실행되지 않은 것입니다.
-        교재 3.4 의 설정 블록을 다시 붙이고 ftp 에서 sudo systemctl restart vsftpd 를 칩니다.
+        220 은 FTP 서버가 연결을 받았다는 응답입니다. FTP 서버는 미리 설정되어 있습니다.
+        오지 않으면 ftp 까지 ping 이 되는지 보고, ping 만 되면 [시작 상태로 맞추기] 를 누릅니다.
 
     - id: ftp-passive-transfer
-      see: "3.4"
+      see: "3.6"
       kind: connectivity
       title: "FTP Passive 로 파일을 받을 수 있는가"
       host: pc1
       run: "curl -sS -m10 -u {{ services.ftp.test_user }}:{{ services.ftp.test_password }} ftp://{{ ip.ftp }}/hello.txt"
       expect: "my-network-lab"
       hint: |
-        21번은 되는데 이것만 안 되면 데이터 채널 문제입니다. Passive 포트 범위({{ services.ftp.passive_range }}) 설정을 봅니다.
-        530 이 나오면 계정 문제입니다. 둘 다 교재 3.4 의 블록을 다시 붙이면 됩니다.
+        21번은 되는데 이것만 안 되면 데이터 채널 문제입니다. 데이터 채널은 {{ services.ftp.passive_range }} 포트를 씁니다.
+        ftp 의 설정을 바꿨다면 [시작 상태로 맞추기] 로 되돌립니다.

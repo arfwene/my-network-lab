@@ -1,24 +1,8 @@
 ---
-- name: 어떤 서비스를 올릴지 결정
-  ansible.builtin.set_fact:
-    svc_active: "{{ stages.index(config_stage | default(lab_stage)) >= stages.index(stage) }}"
-
-# ---------------------------------------------------------------------------
-#  nginx 만 config_stage 를 안 본다 (node_active).
+# 서버는 랩이 미리 올려 둔다. 교육생은 서버를 만들지 않고, 서버와 주고받는 통신을 본다.
 #
-#  교재 어디에도 nginx 를 올리라는 할 일이 없다. `web` 의 nginx 는 M3 의 목적지고,
-#  `inet` 의 nginx 는 "남의 사이트"다 — 둘 다 교육생이 만드는 것이 아니라
-#  **랩이 깔아 주는 배경**이다. 그런데 직접 만드는 단계에서는 [시작 상태로 맞추기] 가
-#  config_stage 를 한 칸 낮춰 올리므로, 그 배경이 자기 단계에 도달하지 못한다.
-#
-#    M3  config_stage=m2 < web 의 m3   → web 의 nginx 가 안 뜬다
-#    M10 config_stage=m9 < inet 의 m10 → 외부 사이트가 안 뜬다
-#
-#  M10 3.5 는 `curl http://<외부 사이트>/` 가 200 이 되는 것으로 SNAT 를 증명하는데,
-#  듣는 쪽이 없으면 RST 가 돌아온다. 검사 snat-outbound 도 같이 떨어진다.
-#  높은 단계까지 갔던 랩을 되돌리면 nginx 가 살아 있어 안 보이던 것이라,
-#  **새로 만든 랩에서만** 드러났다.
-# ---------------------------------------------------------------------------
+#  그래서 단원의 시작 설정(config_stage)을 보지 않고 장비가 등장하는 단계(node_active)만 본다.
+#  「DNS 와 HTTP」의 시작 상태에서는 PC 의 DNS 설정만 비어 있고 dns · ftp 는 이미 답한다.
 - block:
     # ---------------- nginx (web, inet) ----------------
     - name: nginx 사이트 설정
@@ -88,7 +72,7 @@
 
     - name: vsftpd 활성화
       ansible.builtin.systemd: {name: vsftpd, enabled: true, state: started}
-  when: "'vsftpd' in services and svc_active"
+  when: "'vsftpd' in services and node_active"
 
 - block:
     # ---------------- bind9 (dns) ----------------
@@ -115,19 +99,12 @@
 
     - name: bind9 활성화
       ansible.builtin.systemd: {name: named, enabled: true, state: started}
-  when: "'bind9' in services and svc_active"
+  when: "'bind9' in services and node_active"
 
 # ---------------------------------------------------------------------------
-#  단계를 내려갈 때는 **내려야 한다.**
+#  그 단계에 아직 없는 서버는 내린다.
 #
-#  위 블록들은 `svc_active`(= 그 단계 이상)일 때만 올린다. 내리는 갈래가 없으면,
-#  한 번 M9·M10 까지 갔던 랩을 앞으로 되돌려도 서비스가 그대로 살아 있다.
-#  M9 를 처음 여는 교육생이 이런 화면을 본다:
-#
-#      $ dig +short @10.10.40.13 web.lab.local A
-#      10.10.40.11          <- 3장에서 만들 것이 이미 다 되어 있다
-#
-#  그러면 그 모듈이 통째로 사라진다. 랩을 물려받는 다음 기수도 같다.
+#  뒤 단원까지 갔던 랩을 앞 단원으로 되돌려도 서비스가 살아 있으면, 교재에 없는 서버가 답한다.
 #  파일까지 지우는 이유 — 서비스만 멈추면 [시작 상태로 맞추기] 한 번에 되살아난다.
 # ---------------------------------------------------------------------------
 - block:
@@ -147,4 +124,4 @@
       {{ (['/etc/vsftpd.conf'] if 'vsftpd' in services else [])
        + (['/etc/bind/named.conf.local', '/etc/bind/db.' ~ dns.zone]
           if 'bind9' in services else []) }}
-  when: not svc_active and (svc_units | length) > 0
+  when: not node_active and (svc_units | length) > 0

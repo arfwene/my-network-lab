@@ -399,7 +399,7 @@ cases:
     tone: ok
 ```
 
-「DNS 와 HTTP」에서 넣은 `pasv_address` 가 공인 주소를 알려 주게 하는 설정입니다.
+이 랩의 `ftp` 에는 공인 주소를 알려 주는 설정(`pasv_address`)이 미리 들어 있습니다.
 데이터 포트 범위 `{{ services.ftp.passive_range }}` 도 NAT 와 방화벽 규칙에 함께 넣어야 합니다.
 
 FTP 내용의 주소까지 고쳐 주는 ALG(Application Layer Gateway) 기능을 가진 장비도 있습니다. 암호화된 FTPS 에서는 쓸 수 없습니다.
@@ -855,7 +855,7 @@ curl -v --disable-epsv -u {{ services.ftp.test_user }}:{{ services.ftp.test_pass
 227 Entering Passive Mode ({{ dftp.public.replace('.', ',') }},195,133).
 ```
 
-서버의 실제 주소는 `{{ dftp.private }}` 인데 공인 주소를 알려 줍니다. 「DNS 와 HTTP」에서 `pasv_address` 를 넣어 두었습니다 (2.5).
+서버의 실제 주소는 `{{ dftp.private }}` 인데 공인 주소를 알려 줍니다. `ftp` 에 미리 넣어 둔 `pasv_address` 때문입니다 (2.5).
 
 ---
 
