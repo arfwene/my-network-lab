@@ -1005,7 +1005,7 @@ def preflight(lab_id, cfg=None):
         else:
             c_mg.set("ok", f"{mgb} (VLAN-aware) · 이 랩 = VLAN {vlan}")
 
-        want = [b["name"] for s in ("m11", L.SWITCHING[-1]) for b in L.all_bridges(lab_id, s)]
+        want = [b["name"] for s in L.LAST_STAGES for b in L.all_bridges(lab_id, s)]
         taken = []
         for name in want:
             i = by_name.get(name)

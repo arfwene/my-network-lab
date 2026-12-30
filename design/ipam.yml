@@ -77,7 +77,7 @@ segments:
     gateway_offset: 254        # 게이트웨이는 대역 끝에서 두 번째 (실무 관례)
     gateway_node: r1
     desc: "영업부"
-    hosts: {pc1: 11, pc3: 13, pc5: 15}
+    hosts: {pc1: 11, pc3: 13, pc5: 15, pc6: 16}
     dhcp_pool: {start: 100, end: 199}
     ipv6_subnet_id: "0010"
     ipv6_gateway_suffix: "254"
@@ -100,7 +100,7 @@ segments:
     gateway_offset: 254
     gateway_node: r1
     desc: "개발부"
-    hosts: {pc2: 11, pc4: 14}
+    hosts: {pc2: 11, pc4: 14, pc7: 17}
     dhcp_pool: {start: 100, end: 199}
     ipv6_subnet_id: "0020"
     ipv6_gateway_suffix: "254"
@@ -120,7 +120,7 @@ segments:
     gateway_offset: 254
     gateway_node: r4
     desc: "DC 서버망 (고정 IP 만 사용, DHCP 없음 — 서버는 주소가 바뀌면 안 된다)"
-    hosts: {web: 11, ftp: 12, dns: 13}
+    hosts: {web: 11, ftp: 12, dns: 13, srv: 14}
     ipv6_subnet_id: "0040"
     ipv6_gateway_suffix: "254"
     ipv6_host_suffix: {web: "11", ftp: "12", dns: "13"}
@@ -262,11 +262,14 @@ management:
     pc3: 13
     pc4: 14
     pc5: 15
+    pc6: 16
+    pc7: 17
     sw1: 21
     sw2: 22
     sw3: 23
     sw4: 24
     sw5: 25
+    sw6: 26
     r1:  31
     r2:  32
     r3:  33
@@ -275,9 +278,11 @@ management:
     # 관리망 주소가 통째로 바뀌므로 뒤에 붙인다.
     r5:  36
     edge: 35
+    fw:  37
     web: 41
     ftp: 42
     dns: 43
+    srv: 44
     inet: 51
 
 # =============================================================================

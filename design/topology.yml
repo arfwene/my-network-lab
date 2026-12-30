@@ -83,6 +83,12 @@ bridges:
   - {id: "316", alias: sw4-sw5-b, zone: site-c, stage: s1, rate: 12, desc: "sw4 ↔ sw5  (802.1Q trunk, 둘째 케이블)"}
   - {id: "317", alias: sw4-pc5,   zone: site-c, stage: s1, desc: "sw4 ↔ pc5  (access VLAN10)"}
 
+  # 방화벽 VLAN 의 구역. 여기도 다른 구역과 이어지지 않는다.
+  - {id: "321", alias: pc6-sw6,   zone: site-d, stage: f1, desc: "pc6 ↔ sw6  (access VLAN10)"}
+  - {id: "322", alias: pc7-sw6,   zone: site-d, stage: f1, desc: "pc7 ↔ sw6  (access VLAN20)"}
+  - {id: "323", alias: srv-sw6,   zone: site-d, stage: f1, desc: "srv ↔ sw6  (access VLAN40)"}
+  - {id: "324", alias: sw6-fw,    zone: site-d, stage: f1, desc: "sw6 ↔ fw   (802.1Q trunk)"}
+
   - {id: "401", alias: r4-edge,   zone: edge,   stage: m10, desc: "r4 ↔ edge  (내부 ↔ 경계)"}
   - {id: "402", alias: edge-inet, zone: edge,   stage: m10, desc: "edge ↔ inet (공인 구간)"}
 
@@ -362,6 +368,64 @@ nodes:
       - {name: eth2, bridge: "315", peer: sw4, mac: "52:54:00:25:00:02", vlan: [10, 20], mode: trunk, native: 999}
       - {name: eth3, bridge: "316", peer: sw4, mac: "52:54:00:25:00:03", vlan: [10, 20], mode: trunk, native: 999, off_until: s3}
 
+  # ---------------- Site-D : 지점 (방화벽 VLAN) ----------------
+  #   라우터가 없다. 방화벽 fw 가 VLAN 마다 게이트웨이를 맡는다.
+  - name: pc6
+    id: 0x16
+    role: host
+    zone: site-d
+    stage: f1
+    pos: [0, 0]
+    desc: "영업부 PC (VLAN10)"
+    interfaces:
+      - {name: eth1, bridge: "321", peer: sw6, mac: "52:54:00:16:00:01", vlan: 10, mode: access}
+
+  - name: pc7
+    id: 0x17
+    role: host
+    zone: site-d
+    stage: f1
+    pos: [0, 1]
+    desc: "개발부 PC (VLAN20)"
+    interfaces:
+      - {name: eth1, bridge: "322", peer: sw6, mac: "52:54:00:17:00:01", vlan: 20, mode: access}
+
+  - name: srv
+    id: 0x44
+    role: server
+    zone: site-d
+    stage: f1
+    pos: [2, 1]
+    services: [nginx]
+    desc: "사내 서버 (VLAN40)"
+    interfaces:
+      - {name: eth1, bridge: "323", peer: sw6, mac: "52:54:00:44:00:01", vlan: 40, mode: access}
+
+  - name: sw6
+    id: 0x26
+    role: switch
+    zone: site-d
+    stage: f1
+    pos: [1, 0.5]
+    desc: "지점 스위치"
+    bridge_name: br0
+    interfaces:
+      - {name: eth1, bridge: "321", peer: pc6, mac: "52:54:00:26:00:01", vlan: 10, mode: access}
+      - {name: eth2, bridge: "322", peer: pc7, mac: "52:54:00:26:00:02", vlan: 20, mode: access}
+      - {name: eth3, bridge: "323", peer: srv, mac: "52:54:00:26:00:03", vlan: 40, mode: access}
+      - {name: eth4, bridge: "324", peer: fw,  mac: "52:54:00:26:00:04", vlan: [10, 20, 40], mode: trunk, native: 999}
+
+  - name: fw
+    id: 0x37
+    role: edge
+    zone: site-d
+    stage: f1
+    pos: [2, 0]
+    memory: 1024
+    desc: "방화벽(OPNsense). VLAN 의 게이트웨이."
+    interfaces:
+      - {name: vtnet1, bridge: "324", peer: sw6, mac: "52:54:00:37:00:01", vlan: [10, 20, 40], mode: trunk, native: 999}
+
 # -----------------------------------------------------------------------------
 # 모듈별 성장 단계 — topolayout.py 가 이 정보로 단계별 구성도를 그린다
 # -----------------------------------------------------------------------------
@@ -381,3 +445,6 @@ stages:
   s1: {nodes: [pc3, pc4, pc5, sw3, sw4, sw5], desc: "STP — 스위치 셋을 삼각형으로 잇는다"}
   s2: {nodes: [],               desc: "EtherChannel — STP 까지 설정된 상태에서 시작한다"}
   s3: {nodes: [],               desc: "Port security — EtherChannel 까지 설정된 상태에서 시작한다"}
+  # 방화벽 VLAN. f1 은 서버용 VLAN 40 만 연결된 시작 상태, f2 는 VLAN 10 · 20 과 규칙까지 넣은 상태다.
+  f1: {nodes: [pc6, pc7, srv, sw6, fw], desc: "방화벽 VLAN — 시작 상태"}
+  f2: {nodes: [],               desc: "방화벽 VLAN — 방화벽이 VLAN 사이를 잇고 통제한다"}

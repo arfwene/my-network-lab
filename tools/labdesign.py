@@ -21,7 +21,17 @@ ROOT = Path(__file__).resolve().parent.parent
 STAGES = [f"m{i}" for i in range(1, 12)]
 #  스위칭 코스의 단계. m 단계와 장비가 하나도 겹치지 않는 별도의 줄기다.
 SWITCHING = ["s1", "s2", "s3"]
-ALL_STAGES = SWITCHING + STAGES
+#  방화벽 VLAN 의 단계. 이것도 따로 떨어진 줄기다.
+FIREWALL_VLAN = ["f1", "f2"]
+ALL_STAGES = SWITCHING + FIREWALL_VLAN + STAGES
+#  줄기마다 마지막 단계. 그 줄기의 장비가 모두 있는 상태다.
+LAST_STAGES = [STAGES[-1], SWITCHING[-1], FIREWALL_VLAN[-1]]
+
+
+def prev_stage(stage):
+    """같은 줄기에서 한 단계 앞. 첫 단계면 그대로."""
+    line = next(x for x in (STAGES, SWITCHING, FIREWALL_VLAN) if stage in x)
+    return line[max(0, line.index(stage) - 1)]
 
 
 # ----------------------------------------------------------------- 설정 로딩
@@ -308,7 +318,7 @@ def module_name(module_id):
 
 def stage_name(stage):
     """단계(m4)를 그 단계의 모듈 이름으로."""
-    if stage in SWITCHING:
+    if stage not in STAGES:
         for f in sorted((ROOT / "modules").glob("m*/meta.yml")):
             m = yaml.safe_load(f.read_text(encoding="utf-8"))
             if m["stage"] == stage:
@@ -689,7 +699,7 @@ def edge_routes(node):
 
 # ------------------------------------------------------------------ 다이어그램
 ZONE_LABEL = {"site-a": "Site-A · 지사", "core": "Core · 백본",
-              "site-b": "Site-B · 데이터센터", "edge": "Edge · 인터넷 경계", "site-c": "Site-C · 본사",
+              "site-b": "Site-B · 데이터센터", "edge": "Edge · 인터넷 경계", "site-c": "Site-C · 본사", "site-d": "Site-D · 지점",
               "mgmt": "관리망"}
 SHAPE = {"host": ("([", "])"), "switch": ("[", "]"), "router": ("((", "))"),
          "server": ("[(", ")]"), "edge": ("{{", "}}")}
@@ -725,7 +735,7 @@ def mermaid(lab_id=1, stage="m11", show_bridge=True):
     #  주는데, 짐작이 빗나가 둘 다 지금 모습으로 그려졌다. mermaid 주석이라
     #  그대로 흘러가도 그림에는 영향이 없다.
     lines = [f"%% lab-stage: {stage}", "graph LR"]
-    for zone in ["site-a", "core", "site-b", "edge", "site-c"]:
+    for zone in ["site-a", "core", "site-b", "edge", "site-c", "site-d"]:
         if zone not in by_zone:
             continue
         lines.append(f'  subgraph z_{zone.replace("-", "_")}["{ZONE_LABEL[zone]}"]')
@@ -852,6 +862,7 @@ def doc_context(lab_id=1, stage="m11"):
         "build": stage in set(SITE.get("console", {}).get("build_stages") or []),
         #  부록의 주소표가 함께 보여 줄, 스위칭 코스의 장비
         "switching_nodes": all_nodes(lab_id, SWITCHING[-1]),
+        "fwvlan_nodes": all_nodes(lab_id, FIREWALL_VLAN[-1]),
         "nodes": nodes, "ifs": ifs, "port": port, "end": end, "ip_at": ip_at,
         "netmask": netmask,
         "ip": ip, "ipc": ipc, "mac": mac,

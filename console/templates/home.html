@@ -45,7 +45,7 @@
         <span class="body"><b>{{ c.title }}</b><span class="sum">{{ c.summary }}</span>
           <span class="foot">{% if not c.modules %}준비 중입니다
             {% elif c.done == c.total %}<span class="badge ok">완료</span>
-            {% else %}<span class="pbar" aria-hidden="true"><i style="width:{{ (c.done * 100 / c.total) | round }}%"></i></span>{{ c.total }}개 단원 중 {{ c.done }}개 완료{% if c.before and not c.done %}<span class="before">먼저 배우면 좋은 내용: {{ c.before }}</span>{% endif %}{% endif %}</span></span>
+            {% else %}<span class="pbar" aria-hidden="true"><i style="width:{{ (c.done * 100 / c.total) | round }}%"></i></span>{{ c.total }}개 단원 중 {{ c.done }}개 완료{% endif %}</span></span>
       {% if c.modules %}</a>{% else %}</div>{% endif %}
     </li>
     {% endfor %}

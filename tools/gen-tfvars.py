@@ -21,7 +21,7 @@ import labdesign as L
 def main(lab_id, stage, vms=None, on=None):
     # 배선은 늘 전체다. 장비를 나중에 더 켜도 이미 있는 장비의 포트가 바뀌지 않는다.
     vms = vms or stage
-    ends = [s for s in (stage, L.SWITCHING[-1]) if any(r[0] == s[0] for r in vms.split("+"))]
+    ends = [s for s in (stage, *L.LAST_STAGES[1:]) if any(r[0] == s[0] for r in vms.split("+"))]
     keep = {n["name"] for n in L.TOPO["nodes"] if L.reach_has(vms, n["stage"])}
     nodes = [c for s in ends for c in L.all_nodes(lab_id, s) if c["node"] in keep]
     bridges = [b for s in ends for b in L.all_bridges(lab_id, s)]

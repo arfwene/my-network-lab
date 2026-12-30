@@ -32,11 +32,12 @@ import devices
 
 # --------------------------------------------------------------------- 구역
 ZONE_LABEL = {"site-a": "Site-A · 지사", "core": "Core · 백본",
-              "site-b": "Site-B · 데이터센터", "edge": "Edge · 인터넷 경계", "site-c": "Site-C · 본사"}
+              "site-b": "Site-B · 데이터센터", "edge": "Edge · 인터넷 경계", "site-c": "Site-C · 본사",
+              "site-d": "Site-D · 지점"}
 # 구역 요약 대역 (ipam 의 계층 배분). 교재 C2 가 설명하는 값이라 그림에 적는다.
 ZONE_CIDR_KEY = {"site-a": "site-a", "core": "core-p2p", "site-b": "site-b"}
 
-MAIN_ROW = ["site-a", "core", "site-b", "site-c"]   # 왼쪽(사용자) -> 오른쪽(서버)
+MAIN_ROW = ["site-a", "core", "site-b", "site-c", "site-d"]   # 왼쪽(사용자) -> 오른쪽(서버)
 UPPER_ROW = {"edge": "site-b"}            # 이 구역 위에 얹고 오른쪽을 맞춘다
 #  인터넷 경계를 위로 올리는 것은 실무 구성도의 관례이기도 하지만, 여기서는
 #  r4 가 site-b 의 맨 왼쪽이라 오른쪽에 붙이면 링크가 구역을 가로지르기 때문이다.

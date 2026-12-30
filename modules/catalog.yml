@@ -60,6 +60,12 @@ tracks:
         art: edge
         requires: [m18, services]
         modules: [m10]
+      - id: firewall-vlan
+        title: 방화벽 VLAN
+        summary: 방화벽이 부서마다 게이트웨이를 맡고, 부서 사이의 통신을 규칙으로 허용하거나 막습니다.
+        art: edge
+        requires: [firewall]
+        modules: [m20]
       - id: acl
         title: ACL
         summary: 출발지, 목적지, 포트로 통신을 허용하거나 막습니다.

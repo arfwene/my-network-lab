@@ -1,0 +1,46 @@
+{# 방화벽 VLAN 의 fw. VLAN 마다 인터페이스를 하나씩 두고 게이트웨이를 맡는다. #}
+{# 시작 상태(f1)에는 서버용 VLAN 40 만 있다. 10 · 20 과 규칙은 교육생이 만든다. #}
+{% macro uid(x) %}{{ ('fw.' ~ x) | to_uuid }}{% endmacro %}
+{% set done = (config_stage | default(lab_stage)) == 'f2' %}
+{% set port = lab_interfaces | selectattr('mode', 'equalto', 'trunk') | first %}
+{% set seg = ipv4.segments %}
+{% set nets = [('opt1', 'SERVER', seg.vlan40)] + ([('opt2', 'SALES', seg.vlan10), ('opt3', 'DEV', seg.vlan20)] if done else []) %}
+<?xml version="1.0"?>
+<opnsense>
+  <system><hostname>{{ node }}</hostname></system>
+  <vlans version="1.0.0" replace="1">
+{% for o, name, s in nets %}
+    <vlan uuid="{{ uid('vlan' ~ s.vlan) }}"><if>{{ port.name }}</if><tag>{{ s.vlan }}</tag><pcp>0</pcp><proto/><descr>{{ name }}</descr><vlanif>vlan0.{{ s.vlan }}</vlanif></vlan>
+{% endfor %}
+  </vlans>
+  <interfaces>
+{% for o, name, s in nets %}
+    <{{ o }} replace="1">
+      <enable>1</enable><descr>{{ name }}</descr><if>vlan0.{{ s.vlan }}</if>
+      <ipaddr>{{ s.gateway }}</ipaddr><subnet>{{ s.cidr | split('/') | last }}</subnet>
+    </{{ o }}>
+{% endfor %}
+  </interfaces>
+{% if done %}
+  <OPNsense>
+    <Firewall replace="1">
+      <Filter>
+        <rules>
+          <rule uuid="{{ uid('rule.sales') }}">
+            <enabled>1</enabled><statetype>keep</statetype><sequence>100</sequence><action>pass</action><quick>1</quick>
+            <interface>opt2</interface><direction>in</direction><ipprotocol>inet</ipprotocol><protocol>TCP</protocol>
+            <source_net>{{ seg.vlan10.cidr }}</source_net><destination_net>{{ seg.vlan40.hosts.srv }}</destination_net><destination_port>80</destination_port>
+            <log>1</log><description>영업부에서 서버 웹으로</description>
+          </rule>
+          <rule uuid="{{ uid('rule.dev') }}">
+            <enabled>1</enabled><statetype>keep</statetype><sequence>200</sequence><action>pass</action><quick>1</quick>
+            <interface>opt3</interface><direction>in</direction><ipprotocol>inet</ipprotocol><protocol>any</protocol>
+            <source_net>{{ seg.vlan20.cidr }}</source_net><destination_net>{{ seg.vlan40.cidr }}</destination_net>
+            <log>1</log><description>개발부에서 서버망으로</description>
+          </rule>
+        </rules>
+      </Filter>
+    </Firewall>
+  </OPNsense>
+{% endif %}
+</opnsense>

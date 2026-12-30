@@ -23,7 +23,7 @@
   when: "'reboot' in fw_apply.stdout"
 
 - name: 정책이 올라올 때까지 기다리기
-  ansible.builtin.shell: pfctl -sr | grep -q vtnet2 && sockstat -4l | grep -q ':443'
+  ansible.builtin.shell: pfctl -sr | grep -qE 'vtnet2|vlan0' && sockstat -4l | grep -q ':443'
   register: fw_up
   until: fw_up.rc == 0
   retries: 60

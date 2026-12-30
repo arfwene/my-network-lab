@@ -32,6 +32,12 @@
       changed_when: false
       when: inventory_hostname == 'pc3' and lab_stage[0] == 's'
 
+    # ---- 방화벽 VLAN : 방화벽을 지나 서버로 ----
+    - name: "[F2] VLAN 이 다른 서버의 웹 (방화벽 경유)"
+      ansible.builtin.command: curl -sS -m5 -o /dev/null http://{{ ipv4.segments.vlan40.hosts.srv }}/health
+      changed_when: false
+      when: inventory_hostname in ['pc6', 'pc7'] and config_stage | default(lab_stage) == 'f2'
+
     # ---- M1 : 같은 대역 L2 통신 ----
     - name: "[M1] pc1 -> pc2 (같은 대역, L2)"
       ansible.builtin.command: >-

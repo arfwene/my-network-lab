@@ -99,8 +99,7 @@ async def _room(stage, lab=None):
 
 async def _firewall(stage, have=""):
     """방화벽이 필요한 코스인데 그 템플릿이 아직 없으면 여기서 멈춘다."""
-    at = next(n["stage"] for n in L.TOPO["nodes"] if n["name"] == fw.NODE)
-    if L.reach_has(stage, at) and not L.reach_has(have, at) \
+    if any(L.reach_has(stage, at) and not L.reach_has(have, at) for at in fw.NODES.values()) \
             and await asyncio.to_thread(pve.firewall_template) is False:
         raise Busy("방화벽 이미지가 아직 준비되지 않아 이 코스를 시작할 수 없습니다. 교육 담당자에게 알려 주세요")
 
@@ -316,8 +315,7 @@ def view(runner, user):
     if le["status"] == "ready" or le["ready_at"]:
         out["nodes"] = nodes
     # 방화벽 화면은 방화벽을 쓰는 단계에서만 연다. 그 전에는 켜져 있어도 비어 있다.
-    at = next(n["stage"] for n in L.TOPO["nodes"] if n["name"] == fw.NODE)
-    out["fw"] = le["status"] == "ready" and fw.NODE in nodes and st.get("stage") in L.ALL_STAGES and L.stage_le(at, st["stage"])
+    out["fw"] = le["status"] == "ready" and fw.node_at(st.get("stage")) in nodes
     if le["status"] == "creating":
         j = runner.jobs.get(runner.active.get(lab_id))
         out["step"] = _step.get(lab_id) or ("config" if L.reach_add(le["built"], le["vms"]) == le["built"] else "make")

@@ -907,6 +907,7 @@ async def firewall(request: Request, to: str = fw.HOME):
 @app.api_route("/ui/{path:path}", methods=["GET", "POST"])
 @app.api_route("/api/{path:path}", methods=["GET", "POST"])
 @app.api_route("/{path}.php", methods=["GET", "POST"])
+@app.get("/javascript/{path:path}")
 async def firewall_page(request: Request, path: str):
     here = request.url.path
     if here == "/index.php":                    # 방화벽의 로그인 · 로그아웃 화면. 콘솔이 대신한다

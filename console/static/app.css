@@ -602,7 +602,6 @@ table.users td b,table.users td strong{color:var(--ink)}
 .bycourse .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
 .steps-key i:first-child{margin-left:0}
 .ahead{margin:0 0 16px;padding:10px 14px;border-radius:var(--r-md);background:var(--sunken);font-size:14px;line-height:22px;word-break:keep-all}
-.course .before{display:block;margin-top:4px}
 
 /* 왼쪽 — 어디까지 왔고 지금 어디인지 */
 .modules .mcourse{display:flex;font-weight:600;justify-content:space-between;margin:18px 0 4px;padding:0 8px;color:var(--ink);font-size:13px}

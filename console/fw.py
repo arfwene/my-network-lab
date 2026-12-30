@@ -5,7 +5,7 @@
 모아서 주면 안 된다.
 
 로그인은 콘솔이 대신 한다. 방화벽의 세션 쿠키는 여기에만 두고 브라우저에 주지 않는다.
-주소는 방화벽이 쓰는 그대로다 (/ui/… · /api/… · /….php). 콘솔은 이 이름을 쓰지 않는다.
+주소는 방화벽이 쓰는 그대로다 (/ui/… · /api/… · /javascript/… · /….php). 콘솔은 이 이름을 쓰지 않는다.
 """
 import asyncio
 import html
@@ -15,8 +15,9 @@ from urllib.parse import urlencode
 
 import db
 import labdesign as L
+import state
 
-NODE = "edge"
+NODES = {n["name"]: n["stage"] for n in L.TOPO["nodes"] if n["role"] == "edge"}
 HOME = "/ui/firewall/filter/"
 LIMIT = 8 << 20                         # 넘겨받을 요청 본문의 최대 크기
 # 이 연결에만 뜻이 있거나, 콘솔 주소에 붙으면 안 되는 것
@@ -26,8 +27,17 @@ SEND = {"accept", "accept-language", "content-type", "x-csrftoken", "x-requested
         "if-none-match", "if-modified-since", "range", "last-event-id"}
 
 _tls = ssl._create_unverified_context()         # 랩마다 새로 만들어지는 자체 서명 인증서다
-_cookie: dict = {}                              # 랩 번호 -> 방화벽 세션 쿠키
+_cookie: dict = {}                              # 방화벽 주소 -> 세션 쿠키
 _lock: dict = {}
+
+
+def node_at(stage):
+    """이 단계의 랩이 쓰는 방화벽. 없으면 None."""
+    return next((n for n, at in NODES.items() if stage in L.ALL_STAGES and L.stage_le(at, stage)), None)
+
+
+def _ip(lab_id):
+    return L.mgmt_ip(lab_id, node_at(state.load(lab_id).get("stage")) or "edge")
 
 
 class Down(RuntimeError):
@@ -69,7 +79,7 @@ class Reply:
 
 
 async def _ask(lab_id, method, path, headers=(), body=b"", cookie=""):
-    ip = L.mgmt_ip(lab_id, NODE)
+    ip = _ip(lab_id)
     try:
         r, w = await asyncio.wait_for(asyncio.open_connection(ip, 443, ssl=_tls, limit=1 << 18), 6)
     except (OSError, asyncio.TimeoutError):
@@ -118,7 +128,7 @@ async def _login(lab_id):
     await done.text()
     if done.status not in (302, 303):
         raise Down("방화벽에 로그인하지 못했습니다. [시작 상태로 맞추기] 를 누른 뒤 다시 열어 주세요")
-    _cookie[lab_id] = jar
+    _cookie[_ip(lab_id)] = jar
 
 
 def _out(reply):
@@ -129,9 +139,9 @@ def _out(reply):
 async def session(lab_id, stale=None):
     """로그인된 쿠키. 여러 요청이 한꺼번에 와도 로그인은 한 번만 한다."""
     async with _lock.setdefault(lab_id, asyncio.Lock()):
-        if _cookie.get(lab_id) in (None, stale):
+        if _cookie.get(_ip(lab_id)) in (None, stale):
             await _login(lab_id)
-        return _cookie[lab_id]
+        return _cookie[_ip(lab_id)]
 
 
 async def ready(lab_id):
@@ -152,7 +162,7 @@ async def forward(lab_id, method, path, headers, body):
         await r.text()
         r = await _ask(lab_id, method, path, keep, body, await session(lab_id, jar))
     out = [(k, v) for k, v in r.headers if k not in DROP]
-    ip = L.mgmt_ip(lab_id, NODE)
+    ip = _ip(lab_id)
     out = [(k, v.replace(f"https://{ip}", "") if k == "location" else v) for k, v in out]
     if (n := r.get("content-length")) and "chunked" not in r.get("transfer-encoding"):
         out.append(("content-length", n))
@@ -160,4 +170,5 @@ async def forward(lab_id, method, path, headers, body):
 
 
 def forget(lab_id):
-    _cookie.pop(lab_id, None)
+    for n in NODES:
+        _cookie.pop(L.mgmt_ip(lab_id, n), None)

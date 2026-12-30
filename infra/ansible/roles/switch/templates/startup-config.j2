@@ -42,7 +42,8 @@ interface {{ i.name }}
  switchport mode access
 {%   elif vf and i.mode == 'trunk' %}
  switchport trunk native vlan {{ i.native }}
- switchport trunk allowed vlan {{ (i.vlan + [i.native]) | join(',') }}
+{#    방화벽 VLAN 의 시작 상태(f1). 서버용 VLAN 40 만 통과하고, 10 · 20 은 교육생이 더한다. #}
+ switchport trunk allowed vlan {{ ((i.vlan if cs != 'f1' else [40]) + [i.native]) | join(',') }}
  switchport mode trunk
 {%   endif %}
 {%   if bundle and i.name in ['eth2', 'eth3'] %}

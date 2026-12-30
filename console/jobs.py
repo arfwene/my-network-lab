@@ -110,13 +110,6 @@ class NotReady(RuntimeError):
 BUILD_STAGES = set(L.SITE.get("console", {}).get("build_stages") or [])
 
 
-def _prev_stage(stage):
-    if stage not in L.STAGES:          # 스위칭 코스는 단계마다 시작 설정을 그대로 올린다
-        return stage
-    i = L.STAGES.index(stage)
-    return L.STAGES[i - 1] if i > 0 else stage
-
-
 def _start_args(stage, module):
     """[시작 상태로 맞추기] 가 올릴 설정. 단원의 meta.yml 에 start 가 있으면 그것을 따른다.
 
@@ -131,7 +124,7 @@ def _start_args(stage, module):
         if start not in L.ALL_STAGES:
             raise ValueError(f"{module} 의 start 를 해석할 수 없다: {start}")
         return ["--config-stage", start]
-    return ["--config-stage", _prev_stage(stage)] if stage in BUILD_STAGES else []
+    return ["--config-stage", L.prev_stage(stage)] if stage in BUILD_STAGES else []
 
 
 def build_steps(action, lab_id, stage, module=None, vms=None, on=None):

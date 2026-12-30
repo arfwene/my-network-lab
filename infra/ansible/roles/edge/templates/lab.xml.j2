@@ -1,8 +1,11 @@
+{% macro uuid(x) %}{{ ('edge.' ~ x) | to_uuid }}{% endmacro %}
+{% macro yes(tag) %}<{{ tag }}>1</{{ tag }}>{% endmacro %}
+{% if lab_stage[0] == 'f' %}
+{% include 'vlan.xml.j2' %}
+{% else %}
 {% set wan = lab_interfaces | selectattr('peer', 'equalto', 'inet') | first %}
 {% set lan = lab_interfaces | selectattr('peer', 'equalto', 'r4') | first %}
 {% set done = stages.index(config_stage | default(lab_stage)) >= stages.index('m10') %}
-{% macro uuid(x) %}{{ ('edge.' ~ x) | to_uuid }}{% endmacro %}
-{% macro yes(tag) %}<{{ tag }}>1</{{ tag }}>{% endmacro %}
 <?xml version="1.0"?>
 <opnsense>
   <interfaces>
@@ -82,3 +85,4 @@
     </Firewall>
   </OPNsense>
 </opnsense>
+{% endif %}

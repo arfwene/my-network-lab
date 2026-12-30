@@ -1,0 +1,552 @@
+<!-- 자동 생성. 원본: modules/m20-firewall-vlan/README.md.j2  ·  생성: make modules -->
+<!-- 문장 규칙: docs/STYLE.md -->
+{% set A = vlans[10].id %}{% set B = vlans[20].id %}{% set C = vlans[40].id %}{% set N = vlans[999].id %}
+{% set tk = port.sw6.fw %}{% set par = port.fw.sw6 %}
+
+# 방화벽 VLAN — 부서 사이를 방화벽으로 나누기
+
+> **소요 시간** {{ meta.duration }} · **랩 단계** `{{ stage }}` · **역량** {{ meta.competencies | join(', ') }}
+
+방화벽이 VLAN 마다 게이트웨이를 맡게 합니다. 부서 사이의 통신이 모두 방화벽을 지나므로, 무엇을 허용할지 규칙으로 정할 수 있습니다.
+
+## 학습 목표
+
+{% for o in meta.objectives %}
+{{ loop.index }}. {{ o }}
+{% endfor %}
+
+## 사전 지식 체크 (「VLAN 과 트렁크」 · 「NAT 와 방화벽」 복습)
+
+먼저 떠올려 보고 답을 펴서 맞춰 보세요.
+
+- 트렁크 포트를 지나는 프레임에는 무엇이 붙어 있는가?
+- 방화벽에 규칙이 하나도 없으면 패킷은 어떻게 되는가?
+
+<details><summary>답 보기</summary>
+
+- 어느 VLAN 의 프레임인지 알려 주는 태그가 붙어 있습니다.
+- 버려집니다. 목록 끝에 implicit deny 가 있습니다.
+
+</details>
+
+---
+
+## 1. 이 단원에서 만들 것
+
+### 1.1 지금 랩에 있는 장비
+
+작은 지점의 네트워크입니다. 라우터가 없고, 방화벽 `fw` 가 스위치에 케이블 하나로 연결되어 있습니다.
+
+```mermaid
+{{ topology }}
+```
+
+| 장비 | 역할 | 주소 |
+|---|---|---|
+| `pc6` | 영업부 PC (VLAN {{ A }}) | `{{ ipc.pc6 }}` |
+| `pc7` | 개발부 PC (VLAN {{ B }}) | `{{ ipc.pc7 }}` |
+| `srv` | 사내 서버 (VLAN {{ C }}) | `{{ ipc.srv }}` |
+| `sw6` | 스위치 | — |
+| `fw` | 방화벽. 화면은 「NAT 와 방화벽」에서 쓴 OPNsense 입니다 | `{{ gw.vlan40 }}` |
+
+PC 와 서버의 주소, 기본 경로는 넣어 두었습니다. 스위치의 access port 도 나눠 두었습니다.
+방화벽에는 서버용 VLAN {{ C }} 만 연결되어 있습니다. VLAN {{ A }} 과 {{ B }} 은 직접 연결합니다.
+
+### 1.2 할 일
+
+```labdiagram
+kind: topo
+stage: {{ stage }}
+title: 마친 뒤 — 두 부서가 서버를 쓰는 길
+flows:
+  - { path: [pc6, sw6, fw], tone: va, labels: ["태그 없음", "VLAN {{ A }}"] }
+  - { path: [fw, sw6, srv], tone: ok, labels: ["VLAN {{ C }}", "태그 없음"] }
+notes: ["pc6 이 게이트웨이로 보냅니다", "sw6 이 태그 {{ A }} 을 붙여 fw 로 보냅니다", "fw 가 규칙을 보고, 허용하면 태그 {{ C }} 으로 보냅니다", "sw6 이 태그를 떼고 srv 로 보냅니다"]
+```
+
+| 순서 | 할 일 | 설정하는 곳 |
+|---|---|---|
+| ① | VLAN {{ A }} · {{ B }} 인터페이스를 만들고 게이트웨이 주소를 줍니다 | `fw` |
+| ② | 트렁크에 VLAN {{ A }} · {{ B }} 을 더합니다 | `sw6` |
+| ③ | 부서마다 허용할 통신을 규칙으로 넣습니다 | `fw` |
+
+### 1.3 허용할 통신
+
+| 출발 | `srv` 의 웹 (TCP 80) | `srv` 의 나머지 | 다른 부서의 PC |
+|---|---|---|---|
+| 영업부 | 허용 | 막음 | 막음 |
+| 개발부 | 허용 | 허용 | 막음 |
+
+---
+
+## 2. 개념
+
+### 2.1 라우터로 이을 때와 방화벽으로 이을 때
+
+「IP 주소」에서는 라우터가 VLAN 사이를 이었습니다. 라우터 자리에 방화벽을 놓아도 패킷이 지나가는 길은 같습니다. 달라지는 것은 처음 상태입니다.
+
+```labdiagram
+kind: path
+nodes: [영업부, 게이트웨이, 개발부]
+shapes: { 영업부: host, 게이트웨이: router, 개발부: host }
+cases:
+  - title: "라우터가 게이트웨이일 때"
+    hops:
+      - { from: 영업부, to: 게이트웨이, label: "패킷" }
+      - { from: 게이트웨이, to: 개발부, label: "그대로 넘김" }
+    result: "주소만 넣으면 모든 통신이 됩니다"
+    tone: ok
+  - title: "방화벽이 게이트웨이일 때"
+    hops:
+      - { from: 영업부, to: 게이트웨이, label: "패킷" }
+      - { from: 게이트웨이, stop: 개발부, label: "규칙 없음" }
+    result: "허용한 통신만 됩니다"
+    tone: warn
+```
+
+라우터에서도 ACL 로 막을 수 있습니다. 방화벽은 연결을 기억하고, 지나간 통신과 막힌 통신을 로그로 남긴다는 점이 다릅니다.
+
+> 실무 — VLAN 사이의 통신이 많은 회사는 L3 스위치가 게이트웨이를 맡고, 서버망처럼 통제가 필요한 VLAN 만 방화벽에 연결하기도 합니다.
+
+### 2.2 포트 하나로 여러 게이트웨이를 맡는 방법
+
+방화벽의 물리 포트는 하나인데 게이트웨이 주소는 VLAN 마다 필요합니다. 포트 하나를 태그 번호로 나눠 **VLAN 인터페이스**를 만듭니다.
+
+```labdiagram
+kind: flow
+title: fw 가 태그를 보고 나누는 방법
+rows:
+  - [ { title: "fw 의 {{ par }}", lines: ["태그 붙은 프레임이 들어옵니다"] } ]
+  - [ { label: "태그 {{ A }}", title: "SALES", lines: ["{{ gw.vlan10 }}"], tone: ok },
+      { label: "태그 {{ B }}", title: "DEV", lines: ["{{ gw.vlan20 }}"], tone: ok },
+      { label: "태그 {{ C }}", title: "SERVER", lines: ["{{ gw.vlan40 }}"], tone: ok } ]
+```
+
+라우터에서 만든 서브인터페이스와 같은 것입니다. 이름만 다릅니다.
+
+| 정하는 것 | Cisco 라우터 | OPNsense |
+|---|---|---|
+| 어느 물리 포트에 | `interface Gi0/1.{{ A }}` 의 `Gi0/1` | Parent |
+| 어떤 태그를 받을지 | `encapsulation dot1Q {{ A }}` | VLAN tag |
+| 게이트웨이 주소 | `ip address …` | IPv4 address |
+
+### 2.3 스위치와 방화벽은 짝을 맞춥니다
+
+케이블 하나의 양 끝을 따로 설정합니다. 한쪽에만 있는 VLAN 은 통신이 되지 않습니다.
+
+```labdiagram
+kind: path
+nodes: [sw6, fw]
+cases:
+  - title: "양쪽에 모두 있는 VLAN"
+    hops:
+      - { from: sw6, to: fw, label: "태그 {{ C }}" }
+    result: "SERVER 인터페이스가 받습니다"
+    tone: ok
+  - title: "방화벽에만 있는 VLAN"
+    hops:
+      - { from: sw6, stop: sw6, label: "" }
+    result: "트렁크의 allowed VLAN 에 없어 스위치가 보내지 않습니다"
+    tone: warn
+  - title: "스위치에만 있는 VLAN"
+    hops:
+      - { from: sw6, stop: fw, label: "태그 {{ A }}" }
+    result: "받을 인터페이스가 없어 방화벽이 버립니다"
+    tone: warn
+```
+
+### 2.4 규칙은 패킷이 들어오는 인터페이스에 씁니다
+
+VLAN 마다 인터페이스가 있으므로 규칙도 VLAN 마다 따로 씁니다. **패킷을 처음 보낸 쪽의 인터페이스**를 고르면 됩니다.
+
+```labdiagram
+kind: topo
+stage: {{ stage }}
+title: pc6 이 srv 의 웹에 접속할 때
+flows:
+  - { path: [pc6, sw6, fw], tone: va }
+  - { path: [fw, sw6, srv], tone: ok }
+notes: ["①② SALES 로 들어옵니다. 여기의 규칙을 봅니다", "③④ SERVER 로 나갑니다. 규칙을 따로 쓰지 않습니다"]
+```
+
+`srv` 의 응답은 방화벽이 기억한 연결이라 자동으로 통과합니다. SERVER 인터페이스에는 규칙이 필요 없습니다.
+
+반대로 `srv` 가 먼저 `pc6` 에 접속하려고 하면 SERVER 인터페이스로 들어옵니다. 그쪽에 규칙이 없으니 막힙니다.
+
+### 2.5 방화벽을 지나지 않는 통신
+
+방화벽은 자기를 지나가는 패킷만 막을 수 있습니다. 같은 VLAN 안의 통신은 스위치가 바로 전달합니다.
+
+```labdiagram
+kind: path
+nodes: [영업1, 스위치, 영업2, 방화벽]
+shapes: { 영업1: host, 스위치: switch, 영업2: host, 방화벽: edge }
+cases:
+  - title: "같은 VLAN 끼리"
+    hops:
+      - { from: 영업1, to: 스위치, label: "프레임" }
+      - { from: 스위치, to: 영업2, label: "바로 전달" }
+    result: "방화벽에는 로그도 남지 않습니다"
+```
+
+그래서 서로 통제해야 하는 장비는 VLAN 부터 나눕니다. 서버를 PC 와 다른 VLAN 에 두는 이유입니다.
+
+---
+
+## 3. 직접 만든다 — 방화벽에 VLAN 연결하기
+
+### 3.0 준비
+
+터미널을 세 개 엽니다 — `pc6` `pc7` `sw6`.
+방화벽 화면은 [내 랩] 의 **[방화벽 화면 열기]** 로 엽니다.
+
+메뉴는 `Interfaces` 와 `Firewall` 두 곳을 씁니다. 잘못 만들었으면 **[시작 상태로 맞추기]** 를 누르고 3.1 부터 다시 합니다.
+
+### 3.1 시작 상태 확인하기
+
+`pc6` 이 게이트웨이를 찾는지 봅니다.
+
+```bash
+# pc6
+ping -c 2 {{ gw.vlan10 }}
+ip neigh show dev eth1
+```
+
+```
+{{ gw.vlan10 }} INCOMPLETE
+```
+
+`INCOMPLETE` 는 ARP 를 보냈는데 답이 없다는 뜻입니다. 게이트웨이 주소를 가진 장비가 아직 없습니다.
+
+방화벽 화면에서 `Interfaces` → `Devices` → `VLAN` 을 엽니다. VLAN {{ C }} 하나만 있습니다. 이 줄과 같은 것을 둘 더 만듭니다.
+
+### 3.2 1단계 — 방화벽에 VLAN 인터페이스 만들기 (할 일 ①)
+
+세 화면을 차례로 지나갑니다.
+
+```labdiagram
+kind: flow
+rows:
+  - [ { title: "Devices → VLAN", lines: ["태그 번호를 정합니다"] } ]
+  - [ { title: "Assignments", lines: ["방화벽이 쓸 이름을 붙입니다"] } ]
+  - [ { title: "[SALES] · [DEV]", lines: ["켜고 게이트웨이 주소를 넣습니다"] } ]
+```
+
+#### VLAN 만들기
+
+`Interfaces` → `Devices` → `VLAN` 에서 표 아래의 **+** 버튼을 누르고, 표시한 칸을 채웁니다.
+
+![VLAN {{ A }} 을 만드는 화면](/static/doc/fw-vlan-add.png)
+
+| 칸 | 첫 번째 | 두 번째 |
+|---|---|---|
+| Device | `vlan0.{{ A }}` | `vlan0.{{ B }}` |
+| Parent | `{{ par }}` | `{{ par }}` |
+| VLAN tag | `{{ A }}` | `{{ B }}` |
+| Description | `{{ vlans[10].name }}` | `{{ vlans[20].name }}` |
+
+**Save** 를 누르고 두 번째도 만듭니다. 둘 다 만들었으면 **Apply** 를 누릅니다.
+
+> 주의 — Parent 는 처음에 `vtnet0` 으로 되어 있습니다. 관리용 포트이므로 꼭 `{{ par }}` 로 바꿉니다.
+
+#### 이름 붙이기
+
+`Interfaces` → `Assignments` 에서 **+** 버튼을 누릅니다.
+
+![VLAN {{ A }} 에 SALES 라는 이름을 붙이는 화면](/static/doc/fw-vlan-assign.png)
+
+| 칸 | 첫 번째 | 두 번째 |
+|---|---|---|
+| Description | `{{ vlans[10].name }}` | `{{ vlans[20].name }}` |
+| Device | `vlan0.{{ A }}` | `vlan0.{{ B }}` |
+
+둘 다 **Save** 한 뒤 **Apply** 를 누릅니다. 왼쪽 메뉴의 `Interfaces` 아래에 `[SALES]` 와 `[DEV]` 가 생깁니다. 안 보이면 새로고침합니다.
+
+#### 게이트웨이 주소 넣기
+
+`Interfaces` → `[SALES]` 를 엽니다.
+
+![SALES 인터페이스를 켜고 주소를 넣는 화면](/static/doc/fw-vlan-ip.png)
+
+| 칸 | `[SALES]` | `[DEV]` |
+|---|---|---|
+| Enable | 체크 | 체크 |
+| IPv4 Configuration Type | `Static IPv4` | `Static IPv4` |
+| IPv4 address | `{{ gw.vlan10 }}` · `24` | `{{ gw.vlan20 }}` · `24` |
+
+**Save** 를 누르면 위쪽에 안내가 나옵니다. 거기에서 **Apply changes** 를 누릅니다. `[DEV]` 도 똑같이 합니다.
+
+주소 옆의 숫자는 처음에 `32` 입니다. `24` 로 바꾸지 않으면 방화벽은 이 대역에 PC 가 있다는 것을 모릅니다.
+
+**확인**
+
+```bash
+# pc6
+ping -c 2 {{ gw.vlan10 }}
+ip neigh show dev eth1
+```
+
+아직 `INCOMPLETE` 이거나 `FAILED` 입니다. 방화벽은 준비됐지만 스위치가 VLAN {{ A }} 을 보내지 않습니다.
+
+### 3.3 2단계 — 트렁크에 VLAN 더하기 (할 일 ②)
+
+```
+# sw6
+sw6> enable
+sw6# show interfaces trunk
+```
+
+```
+Port        Vlans allowed on trunk
+{{ tk }}        {{ C }},{{ N }}
+```
+
+VLAN {{ A }} 과 {{ B }} 을 더합니다.
+
+```
+# sw6
+sw6# configure terminal
+sw6(config)# interface {{ tk }}
+sw6(config-if)# switchport trunk allowed vlan add {{ A }},{{ B }}
+sw6(config-if)# end
+sw6# show interfaces trunk
+```
+
+```
+Port        Vlans allowed on trunk
+{{ tk }}        {{ A }},{{ B }},{{ C }},{{ N }}
+```
+
+> 주의 — `add` 를 빠뜨리면 목록이 `{{ A }},{{ B }}` 로 바뀌어 서버의 VLAN {{ C }} 이 끊깁니다.
+
+`pc6` 에서 다시 봅니다.
+
+```bash
+# pc6
+ping -c 2 {{ gw.vlan10 }}
+ip neigh show dev eth1
+```
+
+```
+2 packets transmitted, 0 received, 100% packet loss, time 1032ms
+{{ gw.vlan10 }} lladdr {{ mac.fw }} REACHABLE
+```
+
+`ping` 은 여전히 안 되지만 게이트웨이의 MAC 주소를 배웠습니다. VLAN 연결은 끝났습니다. `ping` 은 방화벽 규칙이 막고 있습니다.
+
+```labdiagram
+kind: path
+nodes: [pc6, fw]
+cases:
+  - title: "ARP — L2"
+    hops:
+      - { from: pc6, to: fw, label: "{{ gw.vlan10 }} 은 누구?" }
+      - { from: fw, to: pc6, label: "MAC 주소" }
+    result: "규칙과 관계없이 답합니다"
+    tone: ok
+  - title: "ping — L3"
+    hops:
+      - { from: pc6, stop: fw, label: "ICMP" }
+    result: "허용하는 규칙이 없어 버립니다"
+    tone: warn
+```
+
+방화벽이 게이트웨이인 곳에서는 `ping` 이 안 된다고 VLAN 설정이 틀린 것은 아닙니다. `ip neigh` 를 함께 봅니다.
+
+### 3.4 3단계 — 부서마다 규칙 넣기 (할 일 ③)
+
+#### 로그에서 막힌 통신 찾기
+
+`Firewall` → `Log Files` → `Live View` 를 열고 검색 칸(`Quick search`)에 `{{ ip.srv }}` 를 적습니다. 그대로 두고 접속합니다.
+
+```bash
+# pc6
+curl -sS -m 4 http://{{ ip.srv }}/health
+```
+
+```
+curl: (28) Connection timed out after 4002 milliseconds
+```
+
+![규칙이 없을 때의 로그](/static/doc/fw-vlan-block.png)
+
+`Interface` 가 `SALES` 입니다. 규칙을 써야 할 곳이 바로 여기입니다.
+
+#### 영업부 — 서버의 웹만
+
+`Firewall` → `Rules` 에서 추가 버튼을 누르고, 표시한 칸만 바꿉니다.
+
+![영업부에 웹만 허용하는 규칙](/static/doc/fw-vlan-rule-sales.png)
+
+| 칸 | 넣을 값 |
+|---|---|
+| Description | `영업부에서 서버 웹으로` |
+| Interface | `SALES` |
+| Protocol | `TCP` |
+| Destination | `Single host or Network` 를 고르고 `{{ ip.srv }}` |
+| Destination Port | `HTTP (80)` |
+| Log | 체크 |
+
+**Save** 와 **Apply** 를 누릅니다.
+
+#### 개발부 — 서버망 전체
+
+규칙을 하나 더 추가합니다.
+
+| 칸 | 넣을 값 |
+|---|---|
+| Description | `개발부에서 서버망으로` |
+| Interface | `DEV` |
+| Destination | `SERVER network` |
+| Log | 체크 |
+
+`SERVER network` 는 SERVER 인터페이스의 대역 전체(`{{ cidr.vlan40 }}`)입니다. Protocol 과 포트는 `any` 로 둡니다. **Save** 와 **Apply** 를 누릅니다.
+
+다른 부서로 가는 통신을 막는 규칙은 만들지 않습니다. 허용하지 않은 통신은 implicit deny 가 막습니다.
+
+---
+
+## 4. 확인한다
+
+1.3 의 표대로 되는지 봅니다. `Live View` 를 열어 둔 채로 합니다.
+
+```bash
+# pc6
+curl -sS -m 3 http://{{ ip.srv }}/health
+nc -vz -w 2 {{ ip.srv }} 22
+```
+
+```bash
+# pc7
+curl -sS -m 3 http://{{ ip.srv }}/health
+nc -vz -w 2 {{ ip.srv }} 22
+ping -c 2 -W 1 {{ ip.pc6 }}
+```
+
+| 보낸 곳 | 웹 | SSH (22번) | 다른 부서 |
+|---|---|---|---|
+| `pc6` | `ok` | `timed out` | — |
+| `pc7` | `ok` | `succeeded!` | `100% packet loss` |
+
+![두 부서의 통신이 기록된 로그](/static/doc/fw-vlan-pass.png)
+
+통과한 줄에는 규칙에 적은 Description 이, 막힌 줄에는 `Default deny` 가 나옵니다. 어느 부서의 통신인지는 `Interface` 로 압니다.
+
+결과가 다르면 이 순서로 봅니다.
+
+```labdiagram
+kind: flow
+title: 결과가 다를 때
+rows:
+  - [ { title: "ip neigh 에 게이트웨이의 MAC 이 있는가" } ]
+  - [ { label: "없음", title: "VLAN 을 봅니다", lines: ["태그 · Parent (3.2)", "allowed VLAN (3.3)"], tone: warn },
+      { label: "있음", title: "규칙을 봅니다", lines: ["Live View 의 block", "Interface · Apply (3.4)"], tone: ok } ]
+```
+
+---
+
+## 5. 더 살펴보기
+
+설정은 바꾸지 않습니다. 캡처를 끝낼 때는 `Ctrl`+`C` 를 누릅니다.
+
+### 5.1 트렁크에서 태그가 바뀌는 모습 보기
+
+스위치에서 방화벽 쪽 포트를 캡처합니다. 스위치 명령창에서 `exit` 를 치면 리눅스 명령창으로 나갑니다.
+
+```bash
+# sw6
+sudo tcpdump -i {{ tk }} -e -nn 'icmp or (vlan and icmp)'
+```
+
+```bash
+# pc7
+ping -c 1 {{ ip.srv }}
+```
+
+시간과 MAC 주소를 빼면 네 줄입니다.
+
+```
+vlan {{ B }}, {{ ip.pc7 }} > {{ ip.srv }}: ICMP echo request     ← pc7 이 보냄
+vlan {{ C }}, {{ ip.pc7 }} > {{ ip.srv }}: ICMP echo request     ← fw 를 지난 뒤
+vlan {{ C }}, {{ ip.srv }} > {{ ip.pc7 }}: ICMP echo reply       ← srv 의 응답
+vlan {{ B }}, {{ ip.srv }} > {{ ip.pc7 }}: ICMP echo reply       ← fw 를 지난 뒤
+```
+
+요청 하나가 같은 케이블을 두 번 지납니다. 갈 때는 태그 {{ B }}, 방화벽을 거친 뒤에는 태그 {{ C }} 입니다.
+
+```labdiagram
+kind: topo
+stage: {{ stage }}
+title: pc7 이 srv 로 보낼 때의 태그
+flows:
+  - { path: [pc7, sw6, fw], tone: vb, labels: ["태그 없음", "VLAN {{ B }}"] }
+  - { path: [fw, sw6, srv], tone: ok, labels: ["VLAN {{ C }}", "태그 없음"] }
+```
+
+### 5.2 방화벽도 한 홉입니다
+
+```bash
+# pc7
+traceroute -n {{ ip.srv }}
+```
+
+```
+ 1  {{ gw.vlan20 }}  0.391 ms
+ 2  {{ ip.srv }}  0.722 ms
+```
+
+첫 줄이 방화벽입니다. 라우터처럼 TTL 을 하나 줄이고 다음 대역으로 넘깁니다.
+
+---
+
+## 6. 따라 하다 막히면
+
+| 증상 | 이유 | 할 일 |
+|---|---|---|
+| `[SALES]` 메뉴가 안 보입니다 | 이름을 붙이고 화면을 새로 읽지 않았습니다 | 새로고침합니다. 그래도 없으면 Assignments 에서 **Apply** 를 누릅니다 |
+| Device 목록에 `vlan0.{{ A }}` 이 없습니다 | VLAN 을 만들고 적용하지 않았습니다 | `Devices` → `VLAN` 에서 **Apply** 를 누릅니다 |
+| `ip neigh` 가 계속 `INCOMPLETE` 나 `FAILED` 입니다 | 태그가 한쪽에만 있습니다 | Parent 가 `{{ par }}` 인지, 트렁크에 {{ A }} · {{ B }} 이 있는지 봅니다 |
+| `srv` 까지 갑자기 안 됩니다 | `add` 없이 트렁크를 바꿨습니다 | `switchport trunk allowed vlan add {{ C }},{{ N }}` 를 칩니다 |
+| MAC 은 배웠는데 `Live View` 에 안 나옵니다 | 검색 칸의 주소가 다릅니다 | 검색 칸을 지우고 다시 접속합니다 |
+| 규칙이 있는데 `block` 입니다 | Interface 를 잘못 골랐거나 적용하지 않았습니다 | 로그의 `Interface` 와 규칙의 Interface 를 비교하고 **Apply** 를 누릅니다 |
+| 어디가 틀렸는지 모르겠습니다 | | **[시작 상태로 맞추기]** 를 누르고 처음부터 다시 합니다 |
+
+---
+
+## 7. 정리
+
+| 용어 | 한 줄 설명 |
+|---|---|
+| VLAN 인터페이스 | 물리 포트 하나를 태그 번호로 나눈 논리 인터페이스입니다 |
+| Parent | VLAN 인터페이스를 올릴 물리 포트입니다 |
+| VLAN tag | 어떤 태그의 프레임을 받을지 정합니다. 스위치의 allowed VLAN 과 맞춥니다 |
+| Inter-VLAN routing | 서로 다른 VLAN 사이에서 패킷을 넘기는 일입니다. 라우터, L3 스위치, 방화벽이 합니다 |
+
+---
+
+## 8. 흔한 오해 · 실무 팁
+
+| 오해 | 사실 |
+|---|---|
+| "VLAN 을 나누면 보안은 끝났다" | 게이트웨이가 모두 통과시키면 부서끼리 통신이 됩니다. 규칙까지 있어야 합니다 |
+| "게이트웨이에 ping 이 안 되면 VLAN 이 틀렸다" | 방화벽이 막았을 수 있습니다. ARP 를 먼저 봅니다 |
+| "서버 쪽에도 응답을 허용하는 규칙이 필요하다" | 방화벽이 연결을 기억하므로 필요 없습니다 |
+| "방화벽이 있으니 같은 부서 PC 끼리도 막힌다" | 같은 VLAN 의 통신은 방화벽을 지나지 않습니다 |
+
+#### 실무 팁
+
+- VLAN 을 추가할 때는 스위치의 VLAN, 트렁크, 방화벽의 인터페이스, 규칙을 한 묶음으로 적어 두고 차례로 확인합니다.
+- 인터페이스 이름은 부서나 용도로 붙입니다. 규칙과 로그에 그 이름이 나옵니다.
+- 트렁크는 필요한 VLAN 만 허용합니다. 쓰지 않는 VLAN 까지 방화벽으로 보내지 않습니다.
+- 새 VLAN 의 규칙은 필요한 통신만 허용하는 것부터 시작합니다. 모자란 것은 로그를 보고 더합니다.
+
+---
+
+## 다음 — 퀴즈와 검증
+
+교재는 여기까지입니다. 두 가지만 더 하면 이 단원을 마칩니다.
+
+1. **퀴즈** — 화면 위의 [퀴즈] 를 눌러 개념을 확인합니다. 틀린 문항에는 다시 읽을 교재 위치가 함께 나옵니다.
+2. **검증** — [검증] 을 누르면 방화벽과 스위치의 설정, 두 부서의 통신을 콘솔이 확인합니다. 안 맞는 항목에는 다시 볼 교재 위치가 나옵니다.
+
+둘 다 몇 번이든 다시 할 수 있습니다.
