@@ -23,6 +23,14 @@
     content: "network: {config: disabled}\n"
     mode: "0644"
 
+# cloud-init 은 처음 만들 때만 필요하다. 다시 켤 때마다 돌면 /etc/hosts 의 자기 이름을 VM 이름(lab1-pc1)으로
+# 되돌린다. 그러면 sudo 가 자기 이름을 DNS 에 물어보고, DNS 에 닿지 않는 동안 10초 넘게 멈춘다.
+- name: 다시 켤 때 cloud-init 이 돌지 않게 하기
+  ansible.builtin.copy:
+    dest: /etc/cloud/cloud-init.disabled
+    content: ""
+    mode: "0644"
+
 - name: cloud-init 이 만든 netplan 제거
   ansible.builtin.file:
     path: /etc/netplan/50-cloud-init.yaml

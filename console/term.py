@@ -186,10 +186,11 @@ async def open_(user, lab_id, node, cols, rows):
     return t
 
 
-def close_where(user=None, lab_id=None):
-    """계정을 막거나 랩을 지울 때 그쪽 터미널을 모두 닫는다."""
+def close_where(user=None, lab_id=None, keep=()):
+    """계정을 막거나 랩을 지울 때 그쪽 터미널을 모두 닫는다. keep = 계속 켜 둘 장비."""
     for t in list(_all.values()):
-        if (user is None or t.user.lower() == user.lower()) and (lab_id is None or t.lab_id == lab_id):
+        if (user is None or t.user.lower() == user.lower()) and (lab_id is None or t.lab_id == lab_id) \
+                and t.node not in keep:
             t.close()
 
 

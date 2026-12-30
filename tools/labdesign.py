@@ -329,9 +329,10 @@ def built_file(lab_id):
 
 
 def built_nodes(lab_id):
-    """이 랩에 만들기로 한 장비 이름. 코스에 필요한 만큼만 만든 랩은 전체보다 적다."""
+    """이 랩에서 지금 쓰는 장비 이름. 만들어 두었어도 이 코스에 필요 없어 꺼 둔 것은 뺀다."""
     try:
-        return {n["name"] for n in json.loads(built_file(lab_id).read_text(encoding="utf-8"))["nodes"]}
+        return {n["name"] for n in json.loads(built_file(lab_id).read_text(encoding="utf-8"))["nodes"]
+                if n.get("on", True)}
     except (OSError, ValueError, KeyError):
         return {n["name"] for n in TOPO["nodes"]}
 

@@ -1,5 +1,7 @@
 """실습 랩. 실습을 시작할 때 만들고, 끝내거나 시간이 다 되면 지운다.
 
+장비는 그 코스에 필요한 것만 켜 둔다. 다른 코스로 옮기면 필요 없어진 장비를 끄고, 없는 것만 새로 만든다.
+
 관리자와 교육생이 같은 방법으로 쓴다. 비어 있는 랩 번호를 콘솔이 골라
 빌려주고(`leases` 표), 쓰는 사람은 번호를 볼 일이 없다.
 
@@ -32,6 +34,7 @@ RETRY = 120                     # 지우기에 실패했을 때 다시 해 보�
 
 _pick = asyncio.Lock()
 _task: dict = {}                # 랩 번호 -> 지금 도는 일
+_step: dict = {}                # 랩 번호 -> 준비하는 단계 (화면에 보여 줄 것)
 _later: dict = {}               # 랩 번호 -> 이 시각까지는 다시 지우지 않는다
 _left: list = []                # 빌린 사람이 없는데 VM 이 남아 있는 랩
 _left_at = 0.0
@@ -51,7 +54,7 @@ def slots():
 
 
 def course_stage(module):
-    """이 단원이 든 코스를 끝까지 하는 데 필요한 장비의 범위. 그만큼만 켠다."""
+    """이 단원이 든 코스를 끝까지 하는 데 필요한 장비의 범위. 그만큼만 켜 둔다."""
     out = module["stage"]
     for m in (catalog.course_of(module["id"]) or {"modules": []})["modules"]:
         out = L.reach_add(out, docs.get(m)["stage"])
@@ -72,12 +75,25 @@ async def _free():
     return None
 
 
-async def _room(stage, have=""):
-    """새로 켤 장비의 메모리가 Proxmox 에 남아 있는가. 같은 호스트에 회사 VM 이 함께 돈다."""
-    need = sum(L.node_config(1, n)["memory"] for n in L.TOPO["nodes"]
-               if L.reach_has(stage, n["stage"]) and not L.reach_has(have, n["stage"]))
+def _want(stage):
+    return {n["name"] for n in L.TOPO["nodes"] if L.reach_has(stage, n["stage"])}
+
+
+async def _room(stage, lab=None):
+    """새로 켤 장비의 메모리가 Proxmox 에 남아 있는가. 같은 호스트에 회사 VM 이 함께 돈다.
+
+    코스를 옮길 때는 앞 코스의 장비를 먼저 끄므로 그만큼은 돌려받는 것으로 센다.
+    """
+    want, on = _want(stage), set()
+    if lab:
+        try:
+            on = {n for n, up in (await asyncio.to_thread(pve.lab_vms, lab)).items() if up}
+        except Exception:                           # noqa: BLE001
+            pass                                    # 모르면 모두 새로 켜는 것으로 센다
+    mem = {n["name"]: L.node_config(1, n)["memory"] for n in L.TOPO["nodes"]}
+    need = sum(mem[n] for n in want - on) - sum(mem[n] for n in on - want)
     free = await asyncio.to_thread(pve.free_mb)
-    if need and free is not None and free < need + SPARE_MB:
+    if need > 0 and free is not None and free < need + SPARE_MB:
         raise Busy("서버 메모리가 모자라 실습 환경을 더 만들 수 없습니다. 교육 담당자에게 알려 주세요")
 
 
@@ -99,10 +115,10 @@ async def start(runner, user, module):
                 raise Busy("이미 준비하고 있습니다. 잠시만 기다려 주세요")
             if le["lab_id"] in _task or runner.busy(le["lab_id"]):
                 raise Busy("랩에서 다른 작업이 돌고 있습니다. 끝난 뒤 다시 눌러 주세요")
-            await _firewall(L.reach_add(le["vms"], need), le["built"])
-            await _room(L.reach_add(le["vms"], need), le["built"])
+            await _firewall(need, le["built"])
+            await _room(need, le["lab_id"])
             db.set_lease(le["lab_id"], status="creating", module=module["id"], note="",
-                         vms=L.reach_add(le["vms"], need),
+                         vms=need,
                          expires_at=max(le["expires_at"], now + 3600))
             lab = le["lab_id"]
         else:
@@ -123,6 +139,7 @@ def _spawn(lab, coro):
 
     def done(_t):
         _task.pop(lab, None)
+        _step.pop(lab, None)
         if not _t.cancelled() and _t.exception():
             _log(f"lab{lab}: {_t.exception()!r}")
     t.add_done_callback(done)
@@ -143,7 +160,22 @@ async def _job(runner, lab, action, stage, user, **kw):
         return False
     while j.status in ("queued", "running"):
         await asyncio.sleep(0.5)
+    if j.status != "ok":                            # 화면에는 쉬운 말만 나온다. 원인은 서버 기록에 남긴다
+        bad = [x for x in j.lines if x.startswith(("fatal:", "failed:", "Error:", "│ Error", "!!"))]
+        for x in bad[:6] or j.lines[-3:]:
+            _log(f"lab{lab} {action}: {x[:600]}")
     return j.status == "ok"
+
+
+async def _differs(lab, stage):
+    """켜고 끌 장비가 있는가. 지금 켜진 것과 이 코스에 필요한 것이 다르면 그렇다."""
+    if L.built_nodes(lab) != _want(stage):
+        return True
+    try:
+        now = await asyncio.to_thread(pve.lab_vms, lab)
+    except Exception:                               # noqa: BLE001
+        return False                                # 이어지는 작업이 연결부터 확인한다
+    return {n for n, up in now.items() if up} != _want(stage)
 
 
 async def _provision(runner, lab):
@@ -151,11 +183,20 @@ async def _provision(runner, lab):
     module, first = docs.get(le["module"]), not le["ready_at"]
     why = ""
     try:
-        if le["built"] != le["vms"]:
-            if await _job(runner, lab, "deploy", module["stage"], le["username"], vms=le["vms"]):
-                db.set_lease(lab, built=le["vms"])
+        # 만들어 둔 장비는 지우지 않는다. 이 코스에 필요 없는 것은 꺼 두었다가 돌아오면 다시 켠다.
+        term.close_where(lab_id=lab, keep=_want(le["vms"]))
+        made, stage, who = L.reach_add(le["built"], le["vms"]), module["stage"], le["username"]
+        if made != le["built"]:
+            _step[lab] = "make"
+            if await _job(runner, lab, "deploy", stage, who, vms=made, on=le["vms"]):
+                db.set_lease(lab, built=made)
             else:
                 why = "가상 장비를 만들지 못했습니다"
+        elif await _differs(lab, le["vms"]):
+            _step[lab] = "power"
+            if not await _job(runner, lab, "power", stage, who, vms=made, on=le["vms"]):
+                why = "가상 장비를 켜지 못했습니다"
+        _step[lab] = "config"
         if not why and (db.lease(lab) or {}).get("status") == "creating" \
                 and not await _job(runner, lab, "reset", module["stage"], le["username"], module=module["id"]):
             why = "장비에 설정을 올리지 못했습니다"
@@ -279,7 +320,7 @@ def view(runner, user):
     out["fw"] = le["status"] == "ready" and fw.NODE in nodes and st.get("stage") in L.ALL_STAGES and L.stage_le(at, st["stage"])
     if le["status"] == "creating":
         j = runner.jobs.get(runner.active.get(lab_id))
-        out["step"] = 2 if le["built"] == le["vms"] else 1
+        out["step"] = _step.get(lab_id) or ("config" if L.reach_add(le["built"], le["vms"]) == le["built"] else "make")
         if j and j.action == "deploy":
             out["pct"] = j.pct()
     return out

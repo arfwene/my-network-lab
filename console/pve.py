@@ -665,6 +665,24 @@ def vm_count(lab_id):
         return None
 
 
+def lab_vms(lab_id):
+    """이 랩의 VM. {장비 이름: 켜져 있는가}. 물어보지 못하면 예외.
+
+    번호와 이름이 모두 맞는 것만 준다. 같은 호스트에 회사 VM 이 함께 있어서,
+    번호만 보고 켜고 끄면 남의 것을 건드릴 수 있다.
+    """
+    want = {}
+    for n in L.TOPO["nodes"]:
+        c = L.node_config(lab_id, n)
+        want[c["vmid"]] = (c["vm_name"], n["name"])
+    out = {}
+    for r in _api(config(), "/api2/json/cluster/resources?type=vm") or []:
+        name, node = want.get(int(r.get("vmid", 0)), (None, None))
+        if name and r.get("name") == name:
+            out[node] = r.get("status") == "running"
+    return out
+
+
 def free_mb():
     """Proxmox 노드의 여유 메모리(MiB). 물어보지 못하면 None."""
     try:

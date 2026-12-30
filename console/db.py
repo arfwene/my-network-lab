@@ -42,8 +42,8 @@ CREATE TABLE IF NOT EXISTS leases (
     username   TEXT NOT NULL COLLATE NOCASE,
     module     TEXT NOT NULL,
     status     TEXT NOT NULL,
-    vms        TEXT NOT NULL,              -- 켜 둘 장비의 범위. 예: m3 · s1 · m3+s1
-    built      TEXT NOT NULL DEFAULT '',   -- 만들어 둔 것
+    vms        TEXT NOT NULL,              -- 지금 켜 둘 장비의 범위. 예: m6 · s3
+    built      TEXT NOT NULL DEFAULT '',   -- 만들어 둔 것 (꺼 둔 것도 든다). 예: m6+s3
     note       TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL,
     ready_at   REAL,

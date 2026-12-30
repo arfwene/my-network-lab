@@ -83,10 +83,10 @@
   }
 
   const doing = () => {
-    if (S.status === 'creating') return S.step === 2 ? '장비에 설정을 올리고 있습니다' : '가상 장비를 만들고 있습니다';
+    if (S.status === 'creating') return { config: '장비에 설정을 올리고 있습니다', power: '이 코스에 필요한 장비를 켜고 있습니다' }[S.step] || '가상 장비를 만들고 있습니다';
     return '';
   };
-  const bar = () => S.step === 2 ? '<span class="pbar go"><i></i></span>'
+  const bar = () => S.step !== 'make' ? '<span class="pbar go"><i></i></span>'
     : `<span class="pbar"><i style="width:${S.pct || 3}%"></i></span>`;
 
   function drawCard() {
@@ -119,7 +119,7 @@
       ready: ['장비를 이 단원에 맞춰 주세요', '지금은 다른 단원의 상태입니다. 맞추면 장비에 직접 넣은 설정은 지워집니다.', '시작 상태로 맞추기']
     }[S.status];
     if (H) put(el, `<div><b>${H[0]}</b><p>${H[1]}</p></div><button type="button" class="btn primary" data-lab="start">${H[2]}</button>`, 'prep');
-    else put(el, `<div class="wide"><b>${doing()}</b><p>${S.step === 2 ? '1분쯤 걸립니다.' : '몇 분 걸립니다.'} 다른 페이지로 가도 계속 진행됩니다.</p>${bar()}</div>`, 'prep');
+    else put(el, `<div class="wide"><b>${doing()}</b><p>${{ config: '1 ~ 3분 걸립니다.', power: '2 ~ 4분 걸립니다.' }[S.step] || '몇 분 걸립니다.'} 다른 페이지로 가도 계속 진행됩니다.</p>${bar()}</div>`, 'prep');
   }
 
   // ------------------------------------------------------------ 다른 탭을 보고 있을 때 부르기

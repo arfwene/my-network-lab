@@ -64,7 +64,7 @@ def tf_env(lab_id):
 #   저장소 경로를 찾아 명령을 외워야 한다는 뜻이었고, 그게 배포를 어렵게 만든 주범이다.
 SETUP_ACTIONS = {"setup-mgmt", "setup-mgmt-net", "setup-fw", "setup-docs"}
 SETUP_LAB = 0
-ACTIONS = {"deploy", "destroy", "apply", "verify", "reset",
+ACTIONS = {"deploy", "power", "destroy", "apply", "verify", "reset",
            "check"} | SETUP_ACTIONS
 # 문서·계정 파일 생성은 Proxmox 와 무관하다. 여기에 관문을 두면
 # "Proxmox 가 아직 안 되니 안내 문서도 못 만든다" 는 막다른 길이 생긴다.
@@ -134,8 +134,8 @@ def _start_args(stage, module):
     return ["--config-stage", _prev_stage(stage)] if stage in BUILD_STAGES else []
 
 
-def build_steps(action, lab_id, stage, module=None, vms=None):
-    """(작업 디렉토리, argv) 목록. 셸을 거치지 않는다. vms = 이 범위의 장비만 만든다."""
+def build_steps(action, lab_id, stage, module=None, vms=None, on=None):
+    """(작업 디렉토리, argv) 목록. 셸을 거치지 않는다. vms = 만들어 둘 장비, on = 그중 켜 둘 장비의 범위."""
     if action not in ACTIONS:
         raise ValueError(f"허용되지 않은 작업: {action}")
     if stage not in L.ALL_STAGES:
@@ -144,9 +144,14 @@ def build_steps(action, lab_id, stage, module=None, vms=None):
     gen = (L.ROOT, [PY, "tools/gen-inventory.py", "--lab", str(lab_id), "--stage", stage])
     # 장비·링크·주소는 이 단계 그대로 두고, 그 단원에서 배울 것만 비운다.
     gen_base = (L.ROOT, gen[1] + _start_args(stage, module))
-    if vms is not None and not all(r in L.ALL_STAGES for r in vms.split("+")):
-        raise ValueError(f"허용되지 않은 단계: {vms}")
-    gen_tf = (L.ROOT, [PY, "tools/gen-tfvars.py", "--lab", str(lab_id)] + (["--vms", vms] if vms else []))
+    for r in (vms, on):
+        if r is not None and not all(x in L.ALL_STAGES for x in r.split("+")):
+            raise ValueError(f"허용되지 않은 단계: {r}")
+    gen_tf = (L.ROOT, [PY, "tools/gen-tfvars.py", "--lab", str(lab_id)] + (["--vms", vms] if vms else [])
+              + (["--on", on] if on else []))
+    # 이미 있는 장비를 켜고 끈다. 끄는 것을 먼저 끝내 메모리를 비운다.
+    power = (L.ROOT, [PY, "tools/power.py", "--lab", str(lab_id)])
+    wait = (ANSIBLE, [APB, "-i", inv, "playbooks/wait.yml"])
 
     if action == "setup-docs":
         # dist/ 산출물. 콘솔 화면은 이것 없이도 돌지만, 관리자가 손에 쥐는 문서다.
@@ -174,14 +179,15 @@ def build_steps(action, lab_id, stage, module=None, vms=None):
         # 뜻이 아니다. 게스트는 그때부터 부팅한다. 여기서 기다리지 않으면 바로
         # 이어지는 [시작 상태로 맞추기] 가 아직 sshd 가 안 뜬 노드에서 UNREACHABLE 로
         # 떨어진다 — 어느 노드가 걸릴지는 매번 달라서 증상이 들쭉날쭉하다.
-        return [gen_tf,
+        return [gen_tf, power,
                 # VM 이 들어갈 풀을 먼저 만든다. Terraform 이 pool_id 로 넣는데
                 # 풀이 없으면 그 자리에서 실패한다. 이미 있으면 확인만 한다.
                 (L.ROOT, [PY, "tools/ensure-pool.py", "--lab", str(lab_id)]),
                 (tf_env(lab_id), tf_cmd("init")),
                 (tf_env(lab_id), tf_cmd("apply", "-auto-approve")),
-                gen,
-                (ANSIBLE, [APB, "-i", inv, "playbooks/wait.yml"])]
+                gen, wait]
+    if action == "power":
+        return [gen_tf, power, gen, wait]
     if action == "destroy":
         # -refresh=false: 지우기 전에 현재 상태를 다시 읽지 않는다.
         #   VM 자원은 QEMU 게스트 에이전트가 주소를 알려 줄 때까지 기다리는데,
@@ -308,10 +314,10 @@ class Runner:
         # 두 번째 요청이 통과한 뒤 큐에 쌓인다. 제출 시점에 동기적으로 표시한다.
         return lab_id in self.active
 
-    async def submit(self, lab_id, action, stage, user, on_done=None, module=None, vms=None):
+    async def submit(self, lab_id, action, stage, user, on_done=None, module=None, vms=None, on=None):
         if self.busy(lab_id):
             raise RuntimeError(f"lab{lab_id} 에서 다른 작업이 실행 중이다")
-        steps = build_steps(action, lab_id, stage, module, vms)   # 검증 먼저
+        steps = build_steps(action, lab_id, stage, module, vms, on)   # 검증 먼저
         # Proxmox 점검. 소켓을 쓰므로 이벤트 루프를 막지 않게 스레드로 돌린다.
         if action not in NO_PVE:
             ok, why, health = await asyncio.to_thread(

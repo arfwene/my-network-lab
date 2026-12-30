@@ -159,7 +159,7 @@ def save_ports(kept):
     conf = yaml.safe_load(was)
     net, lk = conf["network"], links()
     old = {**(net.get("vlans") or {})}
-    vlans = {n: {**old.get(n, {}), "id": vid(d), "link": n.split(".")[0]} for n, d in lk.items() if vid(d)}
+    vlans = {n: {"optional": True, **old.get(n, {}), "id": vid(d), "link": n.split(".")[0]} for n, d in lk.items() if vid(d)}
     for n, d in lk.items():
         at = vlans.get(n) or (net.get("ethernets") or {}).get(n) or (net.get("dummy-devices") or {}).get(n)
         if at is None:

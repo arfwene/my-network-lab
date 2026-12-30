@@ -64,9 +64,10 @@ variable "bridges" {
 variable "nodes" {
   type = list(object({
     name = string, vm_name = string, vmid = number, template_vmid = number, agent = bool, cores = number,
+    on = optional(bool, true),
     memory = number, disk = number, role = string, desc = string,
     mgmt_ip = string, mgmt_prefixlen = number, mgmt_mac = string,
-    nics = list(object({ bridge = string, mac = string, purpose = string, vlan_id = number }))
+    nics = list(object({ bridge = string, mac = string, purpose = string, vlan_id = number, rate = optional(number) }))
   }))
 }
 

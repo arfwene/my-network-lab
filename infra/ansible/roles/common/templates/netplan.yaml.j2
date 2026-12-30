@@ -29,6 +29,7 @@ network:
       match:
         macaddress: "{{ i.mac }}"
       set-name: {{ i.name }}
+      optional: true                    # 부팅이 이 포트를 기다리지 않는다. 꺼 둔 랩을 다시 켤 때 2분을 아낀다
       dhcp4: false
       dhcp6: false
       accept-ra: false
@@ -64,6 +65,7 @@ network:
     {{ i.name }}:                       # VLAN {{ i.vlan }} 게이트웨이
       id: {{ i.vlan }}
       link: {{ i.parent }}
+      optional: true
 {%     if i.ipv4 is defined %}
       addresses:
         - "{{ i.ipv4 }}"

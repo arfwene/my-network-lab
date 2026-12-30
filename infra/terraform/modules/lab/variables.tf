@@ -31,6 +31,7 @@ variable "nodes" {
     vmid           = number
     template_vmid  = number
     agent          = bool
+    on             = optional(bool, true) # 이 코스에 필요 없는 장비는 만들어 둔 채 꺼 놓는다
     cores          = number
     memory         = number
     disk           = number

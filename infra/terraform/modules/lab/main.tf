@@ -41,6 +41,7 @@ resource "proxmox_virtual_environment_vm" "node" {
   # 방화벽에는 QEMU 게스트 에이전트가 없다. 켜 두면 응답을 15분까지 기다린다.
   agent { enabled = each.value.agent }
   stop_on_destroy = !each.value.agent
+  started         = each.value.on
   cpu {
     cores = each.value.cores
     type  = "host"

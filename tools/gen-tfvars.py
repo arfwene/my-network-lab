@@ -2,9 +2,10 @@
 """
 설계 -> Terraform 변수(JSON) 생성.
 
-usage:  python3 tools/gen-tfvars.py --lab 1 [--stage m11] [--vms m3]
+usage:  python3 tools/gen-tfvars.py --lab 1 [--stage m11] [--vms m3+s1] [--on m3]
 
-  --vms   이 범위의 장비만 만든다 (없으면 m 단계 전부). 스위칭 코스까지 켜면 m3+s1
+  --vms   이 범위의 장비만 만든다 (없으면 m 단계 전부). 스위칭 코스까지 만들면 m3+s1
+  --on    그중 켜 둘 범위 (없으면 만든 것 모두). 나머지는 꺼진 채로 남는다
 
 출력:   infra/terraform/envs/lab<N>/lab.auto.tfvars.json
 
@@ -17,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import labdesign as L
 
 
-def main(lab_id, stage, vms=None):
+def main(lab_id, stage, vms=None, on=None):
     # 배선은 늘 전체다. 장비를 나중에 더 켜도 이미 있는 장비의 포트가 바뀌지 않는다.
     vms = vms or stage
     ends = [s for s in (stage, L.SWITCHING[-1]) if any(r[0] == s[0] for r in vms.split("+"))]
@@ -48,6 +49,7 @@ def main(lab_id, stage, vms=None):
         "nodes": [
             {
                 "name": c["node"],
+                "on": L.reach_has(on or vms, c["stage"]),
                 "vm_name": c["vm_name"],
                 "vmid": c["vmid"],
                 "template_vmid": L.template_vmid(c["node_role"]),
@@ -78,13 +80,14 @@ def main(lab_id, stage, vms=None):
     # 랩마다 같은 main.tf 를 쓴다. 손으로 복사하지 않도록 여기서 배치한다.
     shutil.copy2(L.ROOT / "infra/terraform/envs/_template/main.tf", out / "main.tf")
     (out / "lab.auto.tfvars.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    total_mem = sum(n["memory"] for n in data["nodes"])
+    total_mem = sum(n["memory"] for n in data["nodes"] if n["on"])
     print(f"generated {out}/lab.auto.tfvars.json  "
-          f"(nodes={len(data['nodes'])}, bridges={len(data['bridges'])}, RAM={total_mem}MB)")
+          f"(nodes={len(data['nodes'])}, on={sum(n['on'] for n in data['nodes'])}, bridges={len(data['bridges'])}, RAM={total_mem}MB)")
 
 
 if __name__ == "__main__":
     a = sys.argv
     main(int(a[a.index("--lab") + 1]) if "--lab" in a else 1,
          a[a.index("--stage") + 1] if "--stage" in a else "m11",
-         a[a.index("--vms") + 1] if "--vms" in a else None)
+         a[a.index("--vms") + 1] if "--vms" in a else None,
+         a[a.index("--on") + 1] if "--on" in a else None)
