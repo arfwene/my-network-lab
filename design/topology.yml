@@ -73,6 +73,16 @@ bridges:
   - {id: "303", alias: sw2-ftp,   zone: site-b, stage: m9, desc: "sw2 ↔ ftp"}
   - {id: "304", alias: sw2-dns,   zone: site-b, stage: m9, desc: "sw2 ↔ dns"}
 
+  # 스위칭 코스의 구역. 다른 구역과 이어지지 않는다. rate 는 초당 MB —
+  # 루프가 생겨도 Proxmox 호스트까지 느려지지 않게 스위치 사이를 묶어 둔다.
+  - {id: "311", alias: pc3-sw3,   zone: site-c, stage: s1, desc: "pc3 ↔ sw3  (access VLAN10)"}
+  - {id: "312", alias: pc4-sw3,   zone: site-c, stage: s1, desc: "pc4 ↔ sw3  (access VLAN20)"}
+  - {id: "313", alias: sw3-sw4,   zone: site-c, stage: s1, rate: 12, desc: "sw3 ↔ sw4  (802.1Q trunk)"}
+  - {id: "314", alias: sw3-sw5,   zone: site-c, stage: s1, rate: 12, desc: "sw3 ↔ sw5  (802.1Q trunk)"}
+  - {id: "315", alias: sw4-sw5-a, zone: site-c, stage: s1, rate: 12, desc: "sw4 ↔ sw5  (802.1Q trunk, 첫째 케이블)"}
+  - {id: "316", alias: sw4-sw5-b, zone: site-c, stage: s1, rate: 12, desc: "sw4 ↔ sw5  (802.1Q trunk, 둘째 케이블)"}
+  - {id: "317", alias: sw4-pc5,   zone: site-c, stage: s1, desc: "sw4 ↔ pc5  (access VLAN10)"}
+
   - {id: "401", alias: r4-edge,   zone: edge,   stage: m10, desc: "r4 ↔ edge  (내부 ↔ 경계)"}
   - {id: "402", alias: edge-inet, zone: edge,   stage: m10, desc: "edge ↔ inet (공인 구간)"}
 
@@ -275,6 +285,83 @@ nodes:
       - {name: eth1, bridge: "402", peer: edge, mac: "52:54:00:51:00:01"}
       - {name: lo0,  type: loopback, desc: "외부 웹사이트 흉내 (공인 IP)"}
 
+  # ---------------- Site-C : 본사 (스위칭 코스) ----------------
+  #   단계가 s 로 시작하는 장비는 m 단계의 랩에 나오지 않고, 그 반대도 같다.
+  #   VMID 가 목록 순서로 정해지므로 늘 맨 뒤에 붙인다.
+  #   pos 는 구성도에서 놓을 자리 [열, 행]. 삼각형은 홉 수만으로 배치할 수 없다.
+  #   off_until 은 그 단계 전까지 shutdown 으로 둘 포트다. 둘째 케이블은 「EtherChannel」에서 켠다.
+  #   sw3 의 MAC 이 가장 작다. STP 를 그대로 두면 액세스 스위치가 root bridge 가 된다.
+  - name: pc3
+    id: 0x13
+    role: host
+    zone: site-c
+    stage: s1
+    pos: [0, 0.5]
+    desc: "영업부 PC (VLAN10)"
+    interfaces:
+      - {name: eth1, bridge: "311", peer: sw3, mac: "52:54:00:13:00:01", vlan: 10, mode: access}
+
+  - name: pc4
+    id: 0x14
+    role: host
+    zone: site-c
+    stage: s1
+    pos: [0, 1.5]
+    desc: "개발부 PC (VLAN20)"
+    interfaces:
+      - {name: eth1, bridge: "312", peer: sw3, mac: "52:54:00:14:00:01", vlan: 20, mode: access}
+
+  - name: pc5
+    id: 0x15
+    role: host
+    zone: site-c
+    stage: s1
+    pos: [3, 0]
+    desc: "영업부 PC (VLAN10)"
+    interfaces:
+      - {name: eth1, bridge: "317", peer: sw4, mac: "52:54:00:15:00:01", vlan: 10, mode: access}
+
+  - name: sw3
+    id: 0x23
+    role: switch
+    zone: site-c
+    stage: s1
+    pos: [1, 1]
+    desc: "본사 액세스 스위치"
+    bridge_name: br0
+    interfaces:
+      - {name: eth1, bridge: "311", peer: pc3, mac: "52:54:00:23:00:01", vlan: 10,       mode: access}
+      - {name: eth2, bridge: "312", peer: pc4, mac: "52:54:00:23:00:02", vlan: 20,       mode: access}
+      - {name: eth3, bridge: "313", peer: sw4, mac: "52:54:00:23:00:03", vlan: [10, 20], mode: trunk, native: 999}
+      - {name: eth4, bridge: "314", peer: sw5, mac: "52:54:00:23:00:04", vlan: [10, 20], mode: trunk, native: 999}
+
+  - name: sw4
+    id: 0x24
+    role: switch
+    zone: site-c
+    stage: s1
+    pos: [2, 0]
+    desc: "본사 분배 스위치"
+    bridge_name: br0
+    interfaces:
+      - {name: eth1, bridge: "313", peer: sw3, mac: "52:54:00:24:00:01", vlan: [10, 20], mode: trunk, native: 999}
+      - {name: eth2, bridge: "315", peer: sw5, mac: "52:54:00:24:00:02", vlan: [10, 20], mode: trunk, native: 999}
+      - {name: eth3, bridge: "316", peer: sw5, mac: "52:54:00:24:00:03", vlan: [10, 20], mode: trunk, native: 999, off_until: s3}
+      - {name: eth4, bridge: "317", peer: pc5, mac: "52:54:00:24:00:04", vlan: 10,       mode: access}
+
+  - name: sw5
+    id: 0x25
+    role: switch
+    zone: site-c
+    stage: s1
+    pos: [2, 2]
+    desc: "본사 분배 스위치"
+    bridge_name: br0
+    interfaces:
+      - {name: eth1, bridge: "314", peer: sw3, mac: "52:54:00:25:00:01", vlan: [10, 20], mode: trunk, native: 999}
+      - {name: eth2, bridge: "315", peer: sw4, mac: "52:54:00:25:00:02", vlan: [10, 20], mode: trunk, native: 999}
+      - {name: eth3, bridge: "316", peer: sw4, mac: "52:54:00:25:00:03", vlan: [10, 20], mode: trunk, native: 999, off_until: s3}
+
 # -----------------------------------------------------------------------------
 # 모듈별 성장 단계 — topolayout.py 가 이 정보로 단계별 구성도를 그린다
 # -----------------------------------------------------------------------------
@@ -290,3 +377,7 @@ stages:
   m9: {nodes: [ftp, dns],       desc: "DNS / HTTP / FTP"}
   m10: {nodes: [edge, inet],     desc: "NAT · 방화벽 · 사설↔공인 경계"}
   m11: {nodes: [],              desc: "마무리 — 점검 순서 (전체 토폴로지)"}
+  # 스위칭 코스. 장비는 처음부터 다 있고, 단계마다 시작할 때의 설정이 다르다.
+  s1: {nodes: [pc3, pc4, pc5, sw3, sw4, sw5], desc: "STP — 스위치 셋을 삼각형으로 잇는다"}
+  s2: {nodes: [],               desc: "EtherChannel — STP 까지 설정된 상태에서 시작한다"}
+  s3: {nodes: [],               desc: "Port security — EtherChannel 까지 설정된 상태에서 시작한다"}

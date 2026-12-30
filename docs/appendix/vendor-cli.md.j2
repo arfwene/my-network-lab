@@ -14,7 +14,7 @@ Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적
 | Cisco | 이 랩 |
 |---|---|
 | 라우터의 IOS CLI | `r1` ~ `r5` 의 명령창 (IOS 형식) |
-| Catalyst 스위치의 IOS CLI | `sw1` · `sw2` 의 명령창 (IOS 형식) |
+| Catalyst 스위치의 IOS CLI | `sw1` ~ `sw5` 의 명령창 (IOS 형식) |
 | ACL · NAT · 방화벽 | `edge` 의 OPNsense 웹 화면 |
 | SPAN (포트 미러링)과 분석기 | `tcpdump` |
 
@@ -69,7 +69,7 @@ Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적
 
 ## 3. VLAN 과 스위치
 
-`sw1` 과 `sw2` 에서도 이 명령을 그대로 칩니다.
+이 랩의 스위치에서도 이 명령을 그대로 칩니다.
 
 | 하는 일 | Cisco IOS |
 |---|---|
@@ -79,6 +79,10 @@ Cisco 장비에서 쓰는 명령과 이 랩에서 쓰는 명령을 나란히 적
 | trunk | `switchport mode trunk` + `switchport trunk allowed vlan 10,20` |
 | native VLAN | `switchport trunk native vlan 999` |
 | VLAN 확인 | `show vlan brief` · `show interfaces trunk` |
+| STP 확인 | `show spanning-tree` · `show spanning-tree root` |
+| 포트 묶기 | `channel-group 1 mode active` · `show etherchannel summary` |
+| 연결할 장비 제한 | `switchport port-security` · `show port-security` |
+| 스위치가 끈 포트 | `show interfaces status err-disabled` |
 
 트렁크의 반대쪽은 장비마다 다릅니다.
 

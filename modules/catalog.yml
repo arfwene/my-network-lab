@@ -1,11 +1,11 @@
-# 카테고리 → 코스 → 모듈. 첫 화면이 이 순서대로 그려진다.
+# 카테고리 → 코스 → 단원. 첫 화면이 이 순서대로 그려진다.
 #
-#   modules   이 코스에서 배우는 모듈. 앞에서부터 하나씩 열린다. 비우면 「준비 중」 으로 나온다.
-#   requires  먼저 마쳐야 하는 코스나 모듈의 id. 없으면 처음부터 열려 있다.
+#   modules   이 코스에서 배우는 단원. 앞에서부터 하나씩 열린다. 비우면 「준비 중」 으로 나온다.
+#   requires  먼저 마쳐야 하는 코스나 단원의 id. 없으면 처음부터 열려 있다.
 #   closed    분야 전체를 회색으로 두고 누구도 열지 못하게 한다. 열 때는 이 줄을 지운다.
 #   art       카드에 그릴 장비 (tools/devices.py 의 역할: host switch router server edge cloud)
 #
-# 모든 모듈은 한 코스에만 들어간다. make check 가 빠지거나 겹친 것을 찾는다.
+# 모든 단원은 한 코스에만 들어간다. make check 가 빠지거나 겹친 것을 찾는다.
 tracks:
   - id: network
     title: 네트워크
@@ -23,7 +23,7 @@ tracks:
         summary: STP, EtherChannel, port security 로 끊기지 않는 스위치 구성을 만듭니다.
         art: switch
         requires: [basics]
-        modules: []
+        modules: [m13, m14, m15]
       - id: routing
         title: 라우팅
         summary: OSPF 로 경로를 자동으로 배우고, VRRP 로 게이트웨이를 이중화하고, IPv6 를 씁니다.

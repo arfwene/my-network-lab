@@ -480,10 +480,21 @@ def _fbox(it):
     return _boxw(it.get("title", ""), rows, 36, 120), (36 if not rows else 34 + LH * len(rows))
 
 
+def _fork(cells):
+    """여러 칸으로 이어지는 칸. 칸이 여럿인 행에서는 마름모가 하나여야 한다."""
+    if len(cells) == 1:
+        return cells[0]
+    ds = [c for c in cells if c["it"].get("shape") == "decision"]
+    if len(ds) != 1:
+        raise ValueError("flow: 칸이 여럿인 행이 이어지려면 그 행에 decision 이 하나 있어야 합니다")
+    return ds[0]
+
+
 def _flow(spec, S):
     """플로우차트. 행을 위에서 아래로 쌓고, 행과 행 사이는 저절로 이어진다.
 
     한 행에 칸이 여럿이면 **갈라진 것**이고, 그 다음 행이 한 칸이면 **합류**다.
+    다음 행도 여럿이면 이 행의 마름모 하나에서 다시 갈라지고, 나머지 칸은 거기서 끝난다.
     작성자는 무엇이 무엇 다음인지만 적는다 — 선은 여기서 긋는다.
 
     모양이 종류를 말한다 (색이 아니다).
@@ -502,6 +513,10 @@ def _flow(spec, S):
     for i, (row, size, rw) in enumerate(zip(rows, sizes, roww)):
         h = max(hh for _, hh in size)
         x = cx - rw / 2
+        if placed and len(placed[-1]) > 1 and len(row) > 1:
+            # 다시 갈라지는 마름모 아래로 옮긴다. 그림 폭은 넘지 않는다.
+            a = _fork(placed[-1])
+            x = min(max(a["x"] + a["w"] / 2 - rw / 2, PAD), PAD + max(roww) - rw)
         cells = []
         for c, (w, hh) in zip(row, size):
             cells.append({"it": c, "x": x, "y": y + (h - hh) / 2, "w": w, "h": hh})
@@ -521,8 +536,8 @@ def _flow(spec, S):
         if len(up) == 1 and len(dn) == 1:
             a, b = up[0], dn[0]
             S.line([(mid(a), a["y"] + a["h"]), (mid(b), b["y"])], arrow="end")
-        elif len(up) == 1:
-            a = up[0]
+        elif len(dn) > 1:
+            a = _fork(up)
             ax, ay, aw, ah = a["x"], a["y"], a["w"], a["h"]
             acy = ay + ah / 2
             vertex = (a["it"].get("shape") == "decision" and len(dn) <= 3
@@ -539,6 +554,8 @@ def _flow(spec, S):
                     # 꼭짓점을 못 쓰면 아래 변에 자리를 나눠 붙이고,
                     # 가로로 꺾이는 높이를 갈래마다 달리해 선끼리 겹치지 않게 한다.
                     sx = ax + aw * (k + 1) / (len(dn) + 1)
+                    if abs(sx - bx) < 10:        # 조금 어긋난 만큼 꺾지 않고 곧게 내린다
+                        sx = bx
                     bus = ay + ah + 14 + 9 * k
                     pts = [(sx, ay + ah), (sx, bus), (bx, bus), (bx, b["y"])]
                 S.line(pts, arrow="end")
@@ -703,15 +720,32 @@ def _topo(spec, S):
     notes: ["pc1 이 보냅니다", ...]                번호 순서대로 아래에 적는 설명.
                                                  여러 칸을 묶을 때는 "①~④ 말" 로 적는다
     down: [r1]          cut: [[r2, r4]]          멈춘 장비 · 끊긴 링크에 ✕ 를 그린다
+    block: [[sw3, eth4]]                         STP 가 막은 포트. 그 포트 앞의 선을 가로막는다
+    두 장비 사이에 케이블이 둘이면 나가는 포트를 적는다: path 는 "sw4/eth3", cut 은 [sw4, sw5, eth3]
     captions: { pc2: ["VLAN 20", "10.10.10.12/24"] }   장비 아래 글자를 이 그림에서만 바꾼다
     지나가지 않는 장비와 링크는 흐리게 둔다.
     """
     import topolayout as T
     d = T.layout(spec["stage"], spec.get("captions"))
     flows = spec.get("flows") or []
-    on = {n for f in flows for n in f["path"]}
-    used = {frozenset(p) for f in flows for p in zip(f["path"], f["path"][1:])}
-    hops_ = {p for f in flows for p in zip(f["path"], f["path"][1:])}
+    by_pair, by_port = {}, {}
+    for lk in d["links"]:
+        by_pair.setdefault(frozenset((lk["a"], lk["b"])), lk["bridge"])
+        by_port[lk["a"], lk["a_if"]] = by_port[lk["b"], lk["b_if"]] = lk["bridge"]
+
+    def link_of(a, b, port=None):
+        k = by_port.get((a, port)) if port else by_pair.get(frozenset((a, b)))
+        if k is None:
+            raise ValueError(f"{a} 와 {b} 는 이 단계의 구성도에서 직접 이어져 있지 않다")
+        return k
+
+    def hops_of(f):
+        """[(떠나는 장비, 닿는 장비, 링크)]"""
+        ns = [x.partition("/") for x in f["path"]]
+        return [(a, b, link_of(a, b, p)) for (a, _, p), (b, _, _) in zip(ns, ns[1:])]
+    on = {x.partition("/")[0] for f in flows for x in f["path"]}
+    used = {k for f in flows for _, _, k in hops_of(f)}
+    hops_ = {(a, b) for f in flows for a, b, _ in hops_of(f)}
     both = {frozenset(p) for p in hops_ if p[::-1] in hops_}
     taken = []
 
@@ -733,7 +767,7 @@ def _topo(spec, S):
             put(n["cx"], n["y"] + T.GLYPH_H + 28 + i * 12, c, "t m" + dim, "middle", 10.5)
     links, ifs = {}, []
     for lk in d["links"]:
-        k = frozenset((lk["a"], lk["b"]))
+        k = lk["bridge"]
         dim = "" if k in used or not flows else " dim"
         S.line(lk["points"], cls="l" + dim)
         #  points 의 앞쪽 끝이 어느 장비인지는 ends 의 첫 항목이 말한다.
@@ -754,19 +788,25 @@ def _topo(spec, S):
     at = {n["name"]: (n["cx"], n["cy"]) for n in d["nodes"]}
     for n in _lines(spec.get("down")):
         S.text(at[n][0], at[n][1] + 11, "✕", cls="t b warn", anchor="middle", size=32)
-    for a, b in spec.get("cut") or []:
-        pts = links[frozenset((a, b))][1]
+    for n, port in spec.get("block") or []:
+        first, pts = links[by_port[n, port]]
+        (px, py), (qx, qy) = (pts[0], pts[1]) if first == n else (pts[-1], pts[-2])
+        m = math.dist((px, py), (qx, qy)) or 1
+        ux, uy = (qx - px) / m, (qy - py) / m
+        x, y = px + ux * 13, py + uy * 13
+        for o in (-2.5, 2.5):
+            S.line([(x + ux * o - uy * 9, y + uy * o + ux * 9), (x + ux * o + uy * 9, y + uy * o - ux * 9)], cls="l flow warn block")
+        taken.append((x - 9, y - 9, x + 9, y + 9))
+    for a, b, *port in spec.get("cut") or []:
+        pts = links[link_of(a, b, *port)][1]
         x, y = (pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2
         taken.append((x - 10, y - 10, x + 10, y + 10))
         S.text(x, y + 7, "✕", cls="t b warn", anchor="middle", size=22)
 
     no, seen = 0, {}
     for f in flows:
-        tone, hops = f.get("tone", ""), list(zip(f["path"], f["path"][1:]))
-        for i, (a, b) in enumerate(hops):
-            k = frozenset((a, b))
-            if k not in links:
-                raise ValueError(f"{a} 와 {b} 는 이 단계의 구성도에서 직접 이어져 있지 않다")
+        tone, hops = f.get("tone", ""), hops_of(f)
+        for i, (a, b, k) in enumerate(hops):
             first, pts = links[k]
             pts = list(pts if first == a else reversed(pts))
             lane = seen[(a, b)] = seen.get((a, b), -1) + 1

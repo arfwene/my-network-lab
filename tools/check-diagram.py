@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-구성도가 겹치지 않는지 검사한다. 단계 m1~m11 을 전부 본다.
+구성도가 겹치지 않는지 검사한다. 모든 단계를 본다.
 
 ▸ 왜 필요한가
   구성도는 design/topology.yml 에서 자동으로 그려진다. 노드를 하나 더하거나
@@ -176,7 +176,7 @@ def main():
     found = []
     check_all = lambda s, m: found.append(f"[{s}] {m}")     # noqa: E731
     check_preset(check_all)
-    for stage in L.STAGES:
+    for stage in L.ALL_STAGES:
         check(stage, check_all)
     n = check_docs(lambda w, m: found.append(f"[{w}] {m}"))
     if found:
@@ -185,7 +185,7 @@ def main():
             print("  " + f)
         return 1
     sizes = ", ".join(f"{s} {T.layout(s)['w']}x{T.layout(s)['h']}" for s in ("m1", "m11"))
-    print(f"토폴로지 {len(L.STAGES)}단계 겹침 없음 ({sizes}) · 교재·부록 구성도 {n}개 겹침 없음")
+    print(f"토폴로지 {len(L.ALL_STAGES)}단계 겹침 없음 ({sizes}) · 교재·부록 구성도 {n}개 겹침 없음")
     return 0
 
 

@@ -12,6 +12,28 @@ vlan {{ v.id }}
 !
 {%   endfor %}
 {% endif %}
+{#  스위칭 코스: s1 은 기본 STP, s2 는 STP 까지, s3 은 EtherChannel 까지 설정한 상태다. #}
+{% set sw = lab_stage[0] == 's' %}
+{% set cs = config_stage | default(lab_stage) %}
+{% if sw %}
+spanning-tree mode {{ 'pvst' if cs == 's1' else 'rapid-pvst' }}
+{%   if cs != 's1' %}
+spanning-tree portfast bpduguard default
+{%     if node in ['sw4', 'sw5'] %}
+spanning-tree vlan 10,20 priority {{ 24576 if node == 'sw4' else 28672 }}
+{%     endif %}
+{%   endif %}
+!
+{% endif %}
+{% set bundle = sw and cs == 's3' and node in ['sw4', 'sw5'] %}
+{% if bundle %}
+{%   set i = ps | selectattr('name', 'equalto', 'eth2') | first %}
+interface Port-channel1
+ switchport trunk native vlan {{ i.native }}
+ switchport trunk allowed vlan {{ (i.vlan + [i.native]) | join(',') }}
+ switchport mode trunk
+!
+{% endif %}
 {% for i in ps %}
 interface {{ i.name }}
  description {{ i.peer }}
@@ -22,6 +44,15 @@ interface {{ i.name }}
  switchport trunk native vlan {{ i.native }}
  switchport trunk allowed vlan {{ (i.vlan + [i.native]) | join(',') }}
  switchport mode trunk
+{%   endif %}
+{%   if bundle and i.name in ['eth2', 'eth3'] %}
+ channel-group 1 mode active
+{%   endif %}
+{%   if sw and cs != 's1' and i.mode == 'access' %}
+ spanning-tree portfast
+{%   endif %}
+{%   if i.off | default(false) %}
+ shutdown
 {%   endif %}
 !
 {% endfor %}

@@ -1,0 +1,304 @@
+#!/usr/bin/python3
+"""STP 와 port security 를 맡는 데몬. 설정은 switch-cli 가 쓴 running-config 를 읽는다.
+
+  switchd           계속 돈다 (lab-switchd.service)
+  switchd --block   스위치끼리 이은 포트를 모두 막는다. 데몬이 멈출 때 돈다
+
+STP 의 계산은 labstp.py 가 하고, 여기서는 BPDU 를 주고받으며 포트의 상태를 바꾼다.
+지금 상태는 status.json 에 적어 명령창의 show 가 읽는다.
+"""
+import ctypes
+import fcntl
+import json
+import os
+import select
+import socket
+import struct
+import subprocess
+import sys
+import time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, "/usr/local/lib/lab-cli")
+import labstp  # noqa: E402
+
+_ld = SourceFileLoader("switchcli", "/usr/local/bin/switch-cli")
+C = module_from_spec(spec_from_loader("switchcli", _ld))
+_ld.exec_module(C)
+
+GROUP = b"\x01\x80\xc2\x00\x00\x00"
+NUMBER = {"BLK": "4", "LIS": "1", "LRN": "2", "FWD": "3"}
+OUTGOING = 4
+ALL_FRAMES = 0x0003
+
+
+def tap(port=None, only_bpdu=False):
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0 if port else socket.htons(ALL_FRAMES))
+    if only_bpdu:                                     # 목적지가 GROUP 인 프레임만 커널이 올려 준다
+        code = [(0x20, 0, 0, 0), (0x15, 0, 3, 0x0180C200), (0x28, 0, 0, 4), (0x15, 0, 1, 0), (6, 0, 0, 65535), (6, 0, 0, 0)]
+        buf = ctypes.create_string_buffer(b"".join(struct.pack("HBBI", *c) for c in code))
+        s.setsockopt(socket.SOL_SOCKET, 26, struct.pack("HL", len(code), ctypes.addressof(buf)))
+    s.setsockopt(263, 8, 1)                           # PACKET_AUXDATA: 커널이 떼어 낸 태그를 함께 받는다
+    if port:
+        s.bind((port, ALL_FRAMES))
+    s.setblocking(False)
+    return s
+
+
+def frames(s, size):
+    """(포트, VLAN 태그, 프레임). 내가 보낸 것은 뺀다."""
+    for _ in range(200):
+        try:
+            data, aux, _, addr = s.recvmsg(size, 64)
+        except OSError:
+            return
+        if addr[2] == OUTGOING:
+            continue
+        tag = None
+        for level, kind, v in aux:
+            if level == 263 and kind == 8 and len(v) >= 20:
+                status, _, _, _, _, tci, _ = struct.unpack("IIIHHHH", v[:20])
+                tag = tci & 4095 if status & 16 else None
+        yield addr[0], tag, data
+
+
+def read(path, default=""):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    except (OSError, ValueError):
+        return default
+
+
+class Daemon:
+    def __init__(self):
+        self.cfg, self.stamp, self.links = None, None, {}
+        self.l2 = {}
+        self.pending, self.dirty = [], set()
+        self.sock = tap(only_bpdu=True)
+        self.out = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0)
+        self.stp = labstp.Switch(bytes.fromhex(read("/sys/class/net/eth1/address").replace(":", "")), self, time.monotonic())
+        self.watch, self.secure, self.said, self.wrote = {}, {}, {}, ""
+
+    # ------------------------------------------------------------ STP 가 부르는 것
+    def send(self, port, vlan, bpdu):
+        self.commit()                                 # 막기로 한 포트를 먼저 막고 알린다
+        native = self.l2[port].access if self.l2[port].mode != "trunk" else self.l2[port].native
+        tag = b"" if vlan == native else struct.pack("!HH", 0x8100, 7 << 13 | vlan)
+        src = bytes.fromhex(read(f"/sys/class/net/{port}/address").replace(":", ""))
+        frame = GROUP + src + tag + struct.pack("!H", len(bpdu)) + bpdu
+        try:
+            self.out.sendto(frame.ljust(60, b"\0"), (port, 0))
+        except OSError:
+            pass                                      # 방금 내려간 포트다. 다음 차례에 알게 된다
+
+    def state(self, port, vlan, state):
+        if vlan in self.cfg.carried(self.l2.get(port) or C.Port()):
+            self.pending.append(f"vlan set dev {port} vid {vlan} state {NUMBER[state]}\n")
+
+    def flush(self, vlan, keep):
+        self.dirty |= {p for p in self.l2 if p != keep}
+
+    def guard(self, port):
+        self.log(f"%SPANTREE-2-BLOCK_BPDUGUARD: Received BPDU on port {C.shown(port)} with BPDU Guard enabled. Disabling port.")
+        self.disable(port, "bpduguard")
+
+    def commit(self):
+        if self.pending:
+            text, self.pending = "".join(self.pending), []
+            subprocess.run(["bridge", "-force", "-batch", "-"], input=text, text=True, capture_output=True)
+
+    # ------------------------------------------------------------ 기록
+    def log(self, text):
+        if text.startswith("%"):
+            with open(C.LOG, "a", encoding="utf-8") as f:
+                f.write(time.strftime("%b %e %H:%M:%S: ") + text + "\n")
+
+    def disable(self, port, why):
+        with C.locked():
+            off = C.errdisabled()
+            off[port] = why
+            C.write_file(C.ERRDIS, json.dumps(off))
+        C.sh("ip", "link", "set", port, "down", check=False)
+        self.log(f"%PM-4-ERR_DISABLE: {why} error detected on {C.shown(port)}, putting {C.shown(port)} in err-disable state")
+
+    # ------------------------------------------------------------ 설정과 케이블
+    def refresh(self):
+        try:
+            st = os.stat(C.RUNNING)
+        except FileNotFoundError:
+            return
+        stamp = (st.st_mtime_ns, st.st_ino)
+        fresh = stamp != self.stamp
+        if fresh:
+            with C.locked():                          # 명령창이 포트를 고치는 중이면 끝나기를 기다린다
+                st = os.stat(C.RUNNING)
+                self.stamp, self.cfg = (st.st_mtime_ns, st.st_ino), C.read_config(C.RUNNING)
+            self.l2 = self.cfg.l2()
+        up = {n: self.is_up(n) for n in self.l2}
+        width = {n: len(C.bundled(self.cfg, n)) for n in self.l2 if n[:2] == "po"}
+        if not fresh and (up, width) == self.links:
+            return
+        for n in self.l2:
+            was = self.links[0].get(n) if self.links else None
+            if was is not None and was != up[n]:
+                self.log(f"%LINEPROTO-5-UPDOWN: Line protocol on Interface {C.shown(n)}, changed state to {'up' if up[n] else 'down'}")
+        self.links = (up, width)
+        ports = {}
+        for n, p in self.l2.items():
+            if not self.cfg.stp:
+                break
+            num = int(n[3:]) if n[:3] == "eth" else 64 + int(n[2:])
+            cost = p.cost or (3 if width.get(n, 1) > 1 else 4)
+            edge = p.portfast and p.mode != "trunk"
+            ports[n] = dict(num=num, up=up[n], cost=cost, vcost=dict(p.vcost), prio=p.prio, edge=edge,
+                            guard=p.guard if p.guard is not None else edge and self.cfg.guard,
+                            vlans=frozenset(self.cfg.carried(p)))
+        self.stp.setup(ports, dict(self.cfg.prio), self.cfg.stp == "rapid-pvst")
+        if fresh:                                     # VLAN 을 다시 넣으면 커널의 상태가 처음으로 돌아간다
+            for v, t in self.stp.trees.items():
+                for n, leg in t.legs.items():
+                    self.state(n, v, leg.state)
+        self.commit()
+        self.port_security(up)
+
+    def is_up(self, n):
+        if n[:2] == "po" and not C.bundled(self.cfg, n):
+            return False
+        return read(f"/sys/class/net/{n}/carrier", "0") == "1"
+
+    # ------------------------------------------------------------ port security
+    def port_security(self, up):
+        for n in list(self.watch):
+            if n not in self.l2 or not self.l2[n].psec or not up[n]:
+                self.watch.pop(n).close()
+                self.release(n)
+        for n, p in self.l2.items():
+            if not p.psec:
+                self.secure.pop(n, None)
+                continue
+            s = self.secure.setdefault(n, {"macs": {}, "count": 0, "last": None})
+            kept = {m: "SecureConfigured" for m in p.macs} | {m: "SecureSticky" for m in p.stuck}
+            learned = {m for m, k in s["macs"].items() if k != "SecureConfigured"}
+            if up[n] and not p.sticky:
+                kept |= {m: "SecureDynamic" for m in learned if m not in kept}
+            s["macs"] = dict(list(kept.items())[:max(p.maximum, len(p.macs) + len(p.stuck))])
+            if up[n] and n not in self.watch:
+                s["count"] = 0
+                self.watch[n] = tap(n)
+            if up[n]:
+                self.enforce(n)
+
+    def enforce(self, n):
+        """등록이 다 차면 다른 MAC 의 프레임을 커널이 버리게 한다."""
+        p, s = self.l2[n], self.secure[n]
+        full = len(s["macs"]) >= p.maximum
+        C.sh("bridge", "fdb", "flush", "dev", n, check=False)
+        for m in s["macs"]:
+            C.sh("bridge", "fdb", "replace", m, "dev", n, "master", "static", "vlan", str(p.access), check=False)
+        C.sh("bridge", "link", "set", "dev", n, "locked", "on" if full else "off", "learning", "off" if full else "on", check=False)
+
+    def release(self, n):
+        if os.path.exists(f"/sys/class/net/{n}/brport"):
+            for m in self.secure.get(n, {}).get("macs", {}):
+                C.sh("bridge", "fdb", "del", m, "dev", n, "master", "vlan", str(C.pvid(n)), check=False)
+            C.sh("bridge", "link", "set", "dev", n, "locked", "off", "learning", "on", check=False)
+
+    def seen(self, n, data):
+        p, s = self.l2.get(n), self.secure.get(n)
+        mac = data[6:12].hex(":")
+        if not p or s is None or data[6] & 1:
+            return
+        if mac in s["macs"]:
+            s["last"] = mac
+            return
+        if len(s["macs"]) < p.maximum:
+            s["last"] = mac
+            s["macs"][mac] = "SecureSticky" if p.sticky else "SecureDynamic"
+            if p.sticky:
+                with C.locked():
+                    cfg = C.read_config(C.RUNNING)
+                    cfg.ports[n].stuck.append(mac)
+                    C.write_file(C.RUNNING, cfg.text())
+            self.enforce(n)
+            return
+        s["last"] = mac
+        if p.violation == "protect":
+            return
+        now = time.monotonic()
+        if p.violation == "restrict" and now - self.said.get((n, mac), -9) < 1:
+            return
+        self.said[n, mac] = now
+        s["count"] += 1
+        self.log(f"%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address {C.dotted(mac)} on port {C.shown(n)}.")
+        if p.violation == "shutdown":
+            self.watch.pop(n).close()
+            self.disable(n, "psecure-violation")
+
+    # ------------------------------------------------------------ 상태 파일
+    def save(self):
+        now, trees = time.monotonic(), {}
+        for v, t in sorted(self.stp.trees.items()):
+            if not t.root:
+                continue
+            trees[v] = {"root": [t.root[0], t.root[1].hex(":")], "cost": t.cost, "via": t.via.port.name if t.via else None,
+                        "me": [t.me[0], t.me[1].hex(":")], "prio": t.prio, "changes": t.changes,
+                        "changed": int(time.time() - (now - t.changed)) if t.changed else None,
+                        "legs": {n: {"role": x.role, "state": "BLK" if self.stp.rapid and x.state == "LIS" else x.state,
+                                     "cost": t.cost_of(x), "prio": x.port.prio, "num": x.port.num, "edge": x.edge}
+                                 for n, x in sorted(t.legs.items(), key=lambda i: i[1].port.num)}}
+        text = json.dumps({"seen": self.stamp[0] if self.stamp else 0, "stp": trees, "secure": self.secure})
+        if text != self.wrote:
+            self.wrote = text
+            C.write_file(C.STATUS, text)
+
+    def run(self):
+        next_look = next_save = 0
+        while True:
+            who = {self.sock: None} | {s: n for n, s in self.watch.items()}
+            ready = select.select(list(who), [], [], .05)[0]
+            now = self.stp.now = time.monotonic()
+            for s in ready:
+                if s is self.sock:
+                    for port, tag, data in frames(s, 128):
+                        p = self.l2.get(port)
+                        if p and data[:6] == GROUP:
+                            vlan = tag if tag is not None else p.native if p.mode == "trunk" else p.access
+                            self.stp.receive(port, vlan, data[14:])
+                elif who[s] in self.watch:
+                    for _, _, data in frames(s, 64):
+                        if who[s] not in self.watch:
+                            break
+                        self.seen(who[s], data)
+            if now >= next_look:
+                next_look = now + .1
+                was = self.stamp
+                self.refresh()
+                if self.stamp != was:
+                    next_save = 0                     # 명령창이 기다리고 있다
+            if self.cfg:
+                self.stp.tick(now)
+                self.commit()
+                for p in self.dirty:
+                    C.sh("ip", "link", "set", "dev", p, "type", "bridge_slave", "fdb_flush", check=False)
+                self.dirty = set()
+                if now >= next_save:
+                    next_save = now + .3
+                    self.save()
+
+
+def block():
+    """STP 를 맡을 데몬이 없는 동안 루프가 생기지 않게 한다. PC 가 연결된 포트는 두어도 된다."""
+    try:
+        cfg = C.read_config(C.RUNNING)
+    except FileNotFoundError:
+        return
+    for n, p in cfg.l2().items():
+        for v in cfg.carried(p) if cfg.stp and not p.portfast else ():
+            C.sh("bridge", "vlan", "set", "dev", n, "vid", str(v), "state", "4", check=False)
+
+
+if __name__ == "__main__":
+    block() if sys.argv[1:] == ["--block"] else Daemon().run()

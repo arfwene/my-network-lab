@@ -1,8 +1,8 @@
 """
 my-network-lab 웹 콘솔 (v1)
 
-  · 모듈 개요·목표·실습 내용을 브라우저에서 읽고
-  · 버튼으로 그 모듈을 랩에 적용·검증·초기화하고
+  · 단원 개요·목표·실습 내용을 브라우저에서 읽고
+  · 버튼으로 그 단원을 랩에 적용·검증·초기화하고
   · 토폴로지를 그 단계 기준으로 확인한다.
 
 설계 의도: CLI 를 **대체하지 않고 감싼다.** 학습 자체는 여전히 터미널에서 한다.
@@ -114,7 +114,7 @@ tpl.env.filters["labtext"] = _labtext
 #   휴대폰에는 강력 새로고침(Ctrl+F5)이 없다.
 tpl.env.globals["asset"] = lambda f: f"/static/{f}?v={int((HERE / 'static' / f).stat().st_mtime)}"
 tpl.env.globals["art"] = catalog.art
-# 모듈 id(m00)는 안에서만 쓴다. 화면에는 코스 안의 순서나 이름으로 보여 준다.
+# 단원 id(m00)는 안에서만 쓴다. 화면에는 코스 안의 순서나 이름으로 보여 준다.
 tpl.env.filters["mno"] = lambda s: catalog.number(s) if s else ""
 tpl.env.filters["mname"] = lambda s: catalog.name(s) if s else ""
 
@@ -333,7 +333,7 @@ def _course_view(c, ctx):
     mods = [by[m] for m in c["modules"]]
     done = {m["id"] for m in ctx["modules"] if m["progress"]["complete"]}
     need = catalog.missing(c, done)
-    # 코스 하나가 통째로 남았으면 코스 이름으로, 아니면 모듈 이름으로 알려 준다.
+    # 코스 하나가 통째로 남았으면 코스 이름으로, 아니면 단원 이름으로 알려 준다.
     names = []
     for x in catalog.courses():
         left = [m for m in x["modules"] if m in need]
@@ -348,7 +348,7 @@ def _course_view(c, ctx):
 
 
 def _resume(ctx):
-    """첫 화면의 「이어서 학습」. 마지막에 보던 모듈, 없으면 다음에 할 모듈."""
+    """첫 화면의 「이어서 학습」. 마지막에 보던 단원, 없으면 다음에 할 단원."""
     by = {m["id"]: m for m in ctx["modules"]}
     left = [by[m] for c in catalog.courses() for m in c["modules"]
             if by[m]["unlocked"] and not by[m]["progress"]["complete"]]
@@ -391,7 +391,7 @@ def _home(request, view, **pick):
 
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request, m: str | None = None):
-    if m:                               # 모듈을 바로 가리키는 주소
+    if m:                               # 단원을 바로 가리키는 주소
         return RedirectResponse("/learn?" + str(request.query_params), status_code=303)
     return _home(request, "home")
 
@@ -463,7 +463,7 @@ async def save_page(request: Request, module_id: str, page: str = Form(...),
         return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
     unlocked = assess.unlocked_modules(user["username"], auth.can(user, "lab.all"))
     if not docs.get(module_id) or not unlocked.get(module_id):
-        return JSONResponse({"error": "열려 있지 않은 모듈"}, status_code=404)
+        return JSONResponse({"error": "열려 있지 않은 단원"}, status_code=404)
     if len(page) > 300 or not 1 <= no <= total <= 500:
         return JSONResponse({"error": "잘못된 쪽"}, status_code=400)
     db.save_reading(user["username"], module_id, page, no, total)
@@ -479,7 +479,7 @@ async def module_view(request: Request, module_id: str,
     lab_id = my_lab(user)
     module = docs.get(module_id)
     if not module:
-        return HTMLResponse("없는 모듈", status_code=404)
+        return HTMLResponse("없는 단원", status_code=404)
     if kind == "answers" and not auth.can_see_answers(user):
         return HTMLResponse('<div class="notice">해설은 관리자만 볼 수 있습니다.</div>',
                             status_code=403)
@@ -496,8 +496,8 @@ async def module_view(request: Request, module_id: str,
     ctx = base_ctx(request, user)
     if not ctx["unlocked"].get(module_id, False):
         return HTMLResponse(
-            '<div class="notice">앞 모듈을 통과해야 열립니다. '
-            '앞 모듈의 퀴즈와 검증을 마쳐 주세요.</div>', status_code=403)
+            '<div class="notice">앞 단원을 통과해야 열립니다. '
+            '앞 단원의 퀴즈와 검증을 마쳐 주세요.</div>', status_code=403)
     ctx["module"] = module
     ctx["kind"] = kind
     # 퀴즈·검증 탭은 마크다운이 아니라 폼이다.
@@ -528,7 +528,7 @@ def _assess_ctx(user, lab_id, module):
         "mstate": assess.module_state(user["username"], module),
         "last_quiz": db.latest_attempt(user["username"], module["id"], "quiz"),
         "last_checks": db.latest_attempt(user["username"], module["id"], "checks"),
-        "next_module": docs.get(rest[0]) if rest else None,      # 이 코스의 다음 모듈
+        "next_module": docs.get(rest[0]) if rest else None,      # 이 코스의 다음 단원
     }
 
 
@@ -540,7 +540,7 @@ async def submit(request: Request, module_id: str):
         return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
     module = docs.get(module_id)
     if not module:
-        return JSONResponse({"error": "없는 모듈"}, status_code=404)
+        return JSONResponse({"error": "없는 단원"}, status_code=404)
     lab_id = my_lab(user)
     form = await request.form()
     # 어느 단계에서 낸 것인가. 퀴즈는 개념 확인이라 랩을 건드리지 않는다 —
@@ -620,7 +620,7 @@ async def topology(request: Request, stage: str = "m11"):
     user, redir = require(request)
     if redir:
         return redir
-    if stage not in L.STAGES:
+    if stage not in L.ALL_STAGES:
         stage = "m11"
     return HTMLResponse(topology_svg.render(stage, standalone=True),
                         media_type="image/svg+xml")
@@ -631,7 +631,7 @@ async def diagram_drawio(request: Request, module: str = "", n: int = 0):
     """교재 안의 구성도 하나를 draw.io 파일로 내려준다.
 
     화면에 뜬 SVG 와 같은 배치에서 나온다 (tools/diagram.py). 어느 그림인지는
-    모듈 + 그 안에서 몇 번째인가로 가리킨다 — 그림에 이름을 따로 붙이면
+    단원 + 그 안에서 몇 번째인가로 가리킨다 — 그림에 이름을 따로 붙이면
     교재를 고칠 때마다 이름도 맞춰야 한다.
     """
     user, redir = require(request)
@@ -639,7 +639,7 @@ async def diagram_drawio(request: Request, module: str = "", n: int = 0):
         return redir
     mod = docs.get(module)
     if not mod:
-        return PlainTextResponse("없는 모듈입니다", status_code=404)
+        return PlainTextResponse("없는 단원입니다", status_code=404)
     specs = docs.diagram_specs(mod, my_lab(user) or 1)
     if not 0 <= n < len(specs):
         return PlainTextResponse("없는 구성도입니다", status_code=404)
@@ -660,7 +660,7 @@ async def topology_drawio(request: Request, stage: str = "m11"):
     user, redir = require(request)
     if redir:
         return redir
-    if stage not in L.STAGES:
+    if stage not in L.ALL_STAGES:
         stage = "m11"
     return PlainTextResponse(
         topodrawio.drawio(stage), media_type="application/xml",
@@ -783,7 +783,7 @@ async def lab_op(request: Request, op: str, module: str = Form("")):
             mod = docs.get(module)
             if not mod or not assess.unlocked_modules(
                     user["username"], auth.can(user, "lab.all")).get(module):
-                return JSONResponse({"error": "열려 있지 않은 모듈입니다"}, status_code=404)
+                return JSONResponse({"error": "열려 있지 않은 단원입니다"}, status_code=404)
             await labs.start(runner, user, mod)
         elif op == "extend":
             labs.extend(user)
@@ -897,7 +897,7 @@ async def firewall(request: Request, to: str = fw.HOME):
     lab = _fw_lab(user)
     if lab is None:
         return _fw_note(request, user, "지금은 열 수 있는 방화벽이 없습니다. "
-                        "방화벽을 쓰는 모듈에서 [실습 시작] 을 누르고, 준비가 끝나면 다시 열어 주세요", 409)
+                        "방화벽을 쓰는 단원에서 [실습 시작] 을 누르고, 준비가 끝나면 다시 열어 주세요", 409)
     try:
         await fw.ready(lab)
     except fw.Down as e:
@@ -951,7 +951,7 @@ async def terminal(request: Request):
 async def appendix(request: Request, doc: str = ""):
     """치트시트 · 장비와 주소 · 플로우차트 · 용어집 · 벤더 CLI 매핑.
 
-    모듈과 달리 **게이팅이 없다.** 부록은 곁에 두고 보는 것이다.
+    단원과 달리 **게이팅이 없다.** 부록은 곁에 두고 보는 것이다.
     """
     user, redir = require(request)
     if redir:

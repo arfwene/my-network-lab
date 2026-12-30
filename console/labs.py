@@ -3,7 +3,7 @@
 관리자와 교육생이 같은 방법으로 쓴다. 비어 있는 랩 번호를 콘솔이 골라
 빌려주고(`leases` 표), 쓰는 사람은 번호를 볼 일이 없다.
 
-  creating  만드는 중 · 모듈에 맞추는 중
+  creating  만드는 중 · 단원에 맞추는 중
   ready     쓰는 중
   failed    만들지 못했다. 다시 시작하거나 시간이 지나면 지운다
   deleting  지우는 중. 다 지워야 번호가 다시 빈다
@@ -50,15 +50,11 @@ def slots():
     return range(lo, L.SITE["labs"]["default_count"] + 1)
 
 
-def _later_stage(a, b):
-    return a if L.STAGES.index(a) >= L.STAGES.index(b) else b
-
-
 def course_stage(module):
-    """이 모듈이 든 코스를 끝까지 하는 데 필요한 단계. 그만큼만 장비를 켠다."""
+    """이 단원이 든 코스를 끝까지 하는 데 필요한 장비의 범위. 그만큼만 켠다."""
     out = module["stage"]
     for m in (catalog.course_of(module["id"]) or {"modules": []})["modules"]:
-        out = _later_stage(out, docs.get(m)["stage"])
+        out = L.reach_add(out, docs.get(m)["stage"])
     return out
 
 
@@ -79,7 +75,7 @@ async def _free():
 async def _room(stage, have=""):
     """새로 켤 장비의 메모리가 Proxmox 에 남아 있는가. 같은 호스트에 회사 VM 이 함께 돈다."""
     need = sum(L.node_config(1, n)["memory"] for n in L.TOPO["nodes"]
-               if L.stage_le(n["stage"], stage) and not (have and L.stage_le(n["stage"], have)))
+               if L.reach_has(stage, n["stage"]) and not L.reach_has(have, n["stage"]))
     free = await asyncio.to_thread(pve.free_mb)
     if need and free is not None and free < need + SPARE_MB:
         raise Busy("서버 메모리가 모자라 실습 환경을 더 만들 수 없습니다. 교육 담당자에게 알려 주세요")
@@ -88,13 +84,13 @@ async def _room(stage, have=""):
 async def _firewall(stage, have=""):
     """방화벽이 필요한 코스인데 그 템플릿이 아직 없으면 여기서 멈춘다."""
     at = next(n["stage"] for n in L.TOPO["nodes"] if n["name"] == fw.NODE)
-    if L.stage_le(at, stage) and not (have and L.stage_le(at, have)) \
+    if L.reach_has(stage, at) and not L.reach_has(have, at) \
             and await asyncio.to_thread(pve.firewall_template) is False:
         raise Busy("방화벽 이미지가 아직 준비되지 않아 이 코스를 시작할 수 없습니다. 교육 담당자에게 알려 주세요")
 
 
 async def start(runner, user, module):
-    """실습을 시작하거나, 이미 있으면 이 모듈의 시작 상태로 맞춘다."""
+    """실습을 시작하거나, 이미 있으면 이 단원의 시작 상태로 맞춘다."""
     async with _pick:
         now, need = time.time(), course_stage(module)
         le = db.lease_of(user["username"])
@@ -103,10 +99,10 @@ async def start(runner, user, module):
                 raise Busy("이미 준비하고 있습니다. 잠시만 기다려 주세요")
             if le["lab_id"] in _task or runner.busy(le["lab_id"]):
                 raise Busy("랩에서 다른 작업이 돌고 있습니다. 끝난 뒤 다시 눌러 주세요")
-            await _firewall(_later_stage(le["vms"], need), le["built"])
-            await _room(_later_stage(le["vms"], need), le["built"])
+            await _firewall(L.reach_add(le["vms"], need), le["built"])
+            await _room(L.reach_add(le["vms"], need), le["built"])
             db.set_lease(le["lab_id"], status="creating", module=module["id"], note="",
-                         vms=_later_stage(le["vms"], need),
+                         vms=L.reach_add(le["vms"], need),
                          expires_at=max(le["expires_at"], now + 3600))
             lab = le["lab_id"]
         else:
@@ -280,7 +276,7 @@ def view(runner, user):
         out["nodes"] = nodes
     # 방화벽 화면은 방화벽을 쓰는 단계에서만 연다. 그 전에는 켜져 있어도 비어 있다.
     at = next(n["stage"] for n in L.TOPO["nodes"] if n["name"] == fw.NODE)
-    out["fw"] = le["status"] == "ready" and fw.NODE in nodes and st.get("stage") in L.STAGES and L.stage_le(at, st["stage"])
+    out["fw"] = le["status"] == "ready" and fw.NODE in nodes and st.get("stage") in L.ALL_STAGES and L.stage_le(at, st["stage"])
     if le["status"] == "creating":
         j = runner.jobs.get(runner.active.get(lab_id))
         out["step"] = 2 if le["built"] == le["vms"] else 1

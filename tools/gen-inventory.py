@@ -93,7 +93,7 @@ def main(lab_id, stage, config_stage=None):
         #   M4 의 초기 구성 = r3 는 있고(장비는 m4), OSPF 는 없다(설정은 m3).
         # 안 주면 지금까지와 똑같이 동작한다.
         "config_stage": config_stage or stage,
-        "stages": L.STAGES,
+        "stages": L.ALL_STAGES,
         "ansible_user": "lab",
         "ansible_python_interpreter": "/usr/bin/python3",
         # 랩 노드에는 운영 서버만 들어간다. 사람은 콘솔의 브라우저 터미널을 거친다.

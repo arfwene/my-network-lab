@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-모듈 교재 렌더링.  modules/<id>/*.j2  ->  dist/modules/<id>/*.md
+단원 교재 렌더링.  modules/<id>/*.j2  ->  dist/modules/<id>/*.md
 
 교재에도 주소를 하드코딩하지 않는다. config/site.yml 이 바뀌면 교재의 IP 도 따라 바뀐다.
 템플릿에서 쓸 수 있는 값은 tools/labdesign.py 의 doc_context() 참조.
@@ -63,16 +63,16 @@ def module_dirs():
 
 def render(lab_id=1, only=None):
     OUT.mkdir(parents=True, exist_ok=True)
-    # 없어진 모듈의 폴더를 치운다.
-    #   이 스크립트는 덮어쓰기만 한다. 모듈 번호가 바뀐 적이 있으면 옛 폴더가
+    # 없어진 단원의 폴더를 치운다.
+    #   이 스크립트는 덮어쓰기만 한다. 단원 번호가 바뀐 적이 있으면 옛 폴더가
     #   그대로 남아, `dist/` 를 통째로 교육생에게 주면 **같은 내용의 M5 가 두 개**
-    #   간다. 실제로 12개 모듈에 18개 폴더가 있었다.
+    #   간다. 실제로 12개 단원에 18개 폴더가 있었다.
     if not only:
         keep = {d.name for d in module_dirs()}
         for d in OUT.iterdir():
             if d.is_dir() and d.name not in keep:
                 shutil.rmtree(d)
-                print(f"  치움: dist/modules/{d.name} (없어진 모듈)")
+                print(f"  치움: dist/modules/{d.name} (없어진 단원)")
     index = []
     for d in module_dirs():
         meta = yaml.safe_load((d / "meta.yml").read_text(encoding="utf-8"))

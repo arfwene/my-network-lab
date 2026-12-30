@@ -20,6 +20,18 @@
     mode: "0755"
   notify: restart lab-switch
 
+- name: STP 와 port security 를 맡을 데몬 배포
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {src: labstp.py, dest: /usr/local/lib/lab-cli/labstp.py, mode: "0644"}
+    - {src: switchd, dest: /usr/local/bin/switchd, mode: "0755"}
+    - {src: lab-switchd.service, dest: /etc/systemd/system/lab-switchd.service, mode: "0644"}
+  loop_control: {label: "{{ item.dest }}"}
+  notify: restart lab-switch
+
 - name: 접속하면 명령창이 열리게 한다
   ansible.builtin.copy:
     src: switch-login.sh
@@ -48,9 +60,10 @@
 
 - name: 스위치 서비스 등록 (기동은 아래에서)
   ansible.builtin.systemd:
-    name: lab-switch
+    name: "{{ item }}"
     enabled: true
     daemon_reload: true
+  loop: [lab-switch, lab-switchd]
 
 # netplan 이 MAC 으로 인터페이스 이름을 바꾸는데(ens19 -> eth1), 그 handler 는
 # common 역할에 있고 **이 역할의 task 보다 뒤에** 돈다. 여기서 바로 기동하면
@@ -66,11 +79,12 @@
 - name: 시작 제한 카운터 지우기
   # 앞서 실패한 적이 있으면 systemd 가 재시작을 거부한다. 카운터는 크래시
   # 루프를 막으려는 것이지 사람이 고친 뒤의 기동을 막으려는 것이 아니다.
-  ansible.builtin.command: systemctl reset-failed lab-switch
+  ansible.builtin.command: systemctl reset-failed lab-switch lab-switchd
   changed_when: false
   failed_when: false
 
 - name: 스위치 기동 (이름이 바뀐 뒤)
   ansible.builtin.systemd:
-    name: lab-switch
+    name: "{{ item }}"
     state: started
+  loop: [lab-switch, lab-switchd]

@@ -1,0 +1,175 @@
+# 「EtherChannel」 평가 — 퀴즈(개념) + 검사(두 스위치가 실제로 묶였는가)
+quiz:
+  pass_score: 100
+  questions:
+    - id: q1
+      see: "2.1"
+      type: single
+      text: "두 스위치 사이에 1 Gbps 케이블을 하나 더 꽂고 다른 설정은 하지 않았습니다. 두 스위치 사이의 대역폭은 어떻게 되나요?"
+      choices:
+        - "1 Gbps 그대로입니다"
+        - "2 Gbps 로 늘어납니다"
+        - "500 Mbps 로 줄어듭니다"
+        - "통신이 끊깁니다"
+      answer: [0]
+      explain: |
+        STP 가 고리를 막으려고 한쪽 포트를 `BLK` 로 둡니다. 묶어야 둘 다 쓸 수 있습니다.
+
+    - id: q2
+      see: "2.2"
+      type: multi
+      text: "묶이는 조합을 **모두** 고르세요. (한쪽 스위치 — 반대쪽 스위치)"
+      choices:
+        - "active — active"
+        - "active — passive"
+        - "passive — passive"
+        - "active — on"
+      answer: [0, 1]
+      explain: |
+        LACP 는 한쪽이라도 active 여야 시작합니다. on 은 LACP 를 쓰지 않으므로 on 끼리만 묶입니다.
+
+    - id: q3
+      see: "2.2"
+      type: single
+      text: "`on` 대신 LACP 를 쓰는 이유로 알맞은 것은?"
+      choices:
+        - "프레임을 암호화해서 보냅니다"
+        - "케이블 하나의 속도가 빨라집니다"
+        - "반대쪽이 묶을 준비가 됐는지 확인합니다"
+        - "VLAN 을 설정하지 않아도 됩니다"
+      answer: [2]
+      explain: |
+        on 은 반대쪽을 확인하지 않고 묶습니다. 케이블을 잘못 꽂아도 모르고 고리가 생길 수 있습니다.
+
+    - id: q4
+      see: "2.3"
+      type: single
+      text: "1 Gbps 케이블 네 개를 묶었습니다. PC 한 대가 서버 한 대에서 큰 파일을 받을 때 두 스위치 사이에서 낼 수 있는 최대 속도는?"
+      choices:
+        - "250 Mbps"
+        - "1 Gbps"
+        - "2 Gbps"
+        - "4 Gbps"
+      answer: [1]
+      explain: |
+        같은 상대와의 통신은 늘 같은 케이블로 갑니다. 여러 대가 함께 쓸 때 네 케이블을 나눠 씁니다.
+
+    - id: q5
+      see: "3.2"
+      type: single
+      text: |
+        `show etherchannel summary` 가 이렇게 나옵니다. 가장 먼저 볼 곳은?
+        `1  Po1(SD)  LACP  eth2(s)  eth3(s)`
+      choices:
+        - "PC 에 넣은 IP 주소와 게이트웨이"
+        - "라우터의 라우팅 테이블과 경로"
+        - "두 포트의 케이블이 빠졌는지 여부"
+        - "반대쪽의 channel-group 설정"
+      answer: [3]
+      explain: |
+        `s` 는 포트는 켜져 있는데 반대쪽과 맞지 않는다는 뜻입니다. 케이블이 빠졌다면 `D` 로 나옵니다.
+
+    - id: q6
+      see: "3.2"
+      type: single
+      text: "두 포트를 묶은 뒤 `show spanning-tree` 에는 어떻게 나오나요?"
+      choices:
+        - "두 포트가 모두 `FWD` 로 나옵니다"
+        - "한 포트는 `FWD`, 한 포트는 `BLK` 입니다"
+        - "`Po1` 하나만 나옵니다"
+        - "아무것도 나오지 않습니다"
+      answer: [2]
+      explain: |
+        STP 는 port-channel 을 포트 하나로 봅니다. 그래서 막을 고리가 없습니다.
+
+    - id: q7
+      see: "2.4"
+      type: single
+      text: "묶어 둔 트렁크에 VLAN 30 을 추가하려고 합니다. 어디에서 설정해야 하나요?"
+      choices:
+        - "묶인 포트 중 번호가 작은 쪽"
+        - "`interface port-channel 1`"
+        - "묶음을 푼 다음 각 포트"
+        - "PC 가 연결된 access port"
+      answer: [1]
+      explain: |
+        port-channel 에서 바꾸면 묶인 포트에 모두 적용됩니다. 한 포트만 바꾸면 설정이 달라져 묶음에서 빠집니다.
+
+    - id: q8
+      see: "3.4"
+      type: single
+      text: "케이블 두 개를 묶어 쓰는데 하나가 빠졌습니다. 어떻게 되나요?"
+      choices:
+        - "묶음이 풀리고 통신이 끊깁니다"
+        - "STP 가 다시 계산할 때까지 30초 끊깁니다"
+        - "빠진 쪽으로 가던 통신만 계속 끊깁니다"
+        - "남은 케이블로 옮겨 가서 이어집니다"
+      answer: [3]
+      explain: |
+        port-channel 은 그대로 살아 있습니다. 대역폭만 줄어듭니다.
+
+checks:
+  required: true
+  items:
+    - id: bundle-sw4
+      see: "3.2"
+      kind: state
+      title: "sw4 의 두 포트가 LACP 로 묶여 있는가"
+      host: sw4
+      run: "sudo switch-cli -c 'show etherchannel summary' | grep 'Po1'"
+      expect_all: ["Po1(SU)", "LACP", "eth2(P)", "eth3(P)"]
+      hint: "`(D)` 면 꺼진 포트를 `no shutdown` 하고, `(s)` 면 sw5 의 `show etherchannel summary` 를 봅니다."
+
+    - id: bundle-sw5
+      see: "3.4"
+      kind: state
+      title: "sw5 의 두 포트가 LACP 로 묶여 있는가"
+      host: sw5
+      run: "sudo switch-cli -c 'show etherchannel summary' | grep 'Po1'"
+      expect_all: ["Po1(SU)", "LACP", "eth2(P)", "eth3(P)"]
+      hint: "3.4 에서 끈 포트를 다시 켰는지 봅니다. `interface range eth2-3` 에서 `no shutdown` 합니다."
+
+    - id: trunk-po1
+      see: "4"
+      kind: config
+      title: "Po1 이 VLAN {{ vlans[10].id }} 과 {{ vlans[20].id }} 을 보내는가"
+      host: sw4
+      run: "sudo switch-cli -c 'show interfaces trunk' | grep '^Po1'"
+      expect: "{{ vlans[10].id }},{{ vlans[20].id }}"
+      hint: "`show interfaces trunk` 에서 Po1 줄을 봅니다. 고칠 때는 `interface port-channel 1` 에서 합니다."
+
+    - id: stp-po1
+      see: "3.2"
+      kind: state
+      title: "sw5 의 STP 가 Po1 을 root port 로 쓰는가"
+      host: sw5
+      run: "sudo switch-cli -c 'show spanning-tree vlan {{ vlans[10].id }}' | grep '^Po1'"
+      expect: "Root FWD"
+      hint: "Po1 이 보이지 않으면 묶이지 않은 상태입니다. `show etherchannel summary` 부터 봅니다."
+
+    - id: sw3-restored
+      see: "3.4"
+      kind: state
+      title: "sw3 의 {{ port.sw3.sw4 }} 를 다시 켰는가"
+      host: sw3
+      run: "sudo switch-cli -c 'show interfaces status' | grep '^{{ port.sw3.sw4 }} '"
+      expect: " connected"
+      hint: "`sw3` 의 `interface {{ port.sw3.sw4 }}` 에서 `no shutdown` 합니다."
+
+    - id: reach
+      see: "3.4"
+      kind: connectivity
+      title: "pc3 → pc5 통신이 되는가"
+      host: pc3
+      run: "ping -c2 -W2 {{ ip.pc5 }} >/dev/null && echo REACHABLE"
+      expect: "REACHABLE"
+      hint: "`sw3` 에서 `show spanning-tree vlan {{ vlans[10].id }}` 를 보고 `Root` 포트가 `FWD` 인지 확인합니다."
+
+    - id: saved
+      see: "4"
+      kind: config
+      title: "sw4 의 설정을 저장했는가"
+      host: sw4
+      run: "sudo cat /etc/lab-switch/startup-config"
+      expect: "channel-group 1 mode active"
+      hint: "`copy running-config startup-config` 를 치고 `[OK]` 가 나오는지 봅니다."

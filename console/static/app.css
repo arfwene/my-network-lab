@@ -266,7 +266,8 @@ svg.dia .l.flow{stroke:var(--c);stroke-width:2.6;stroke-dasharray:8 5}
 svg.dia .fh{fill:var(--c);stroke:none}
 svg.dia .dbox.tag{fill:color-mix(in srgb,var(--c) 16%,var(--panel));stroke:var(--c);stroke-width:1.2}
 @keyframes flow{to{stroke-dashoffset:-26}}
-@media (prefers-reduced-motion:no-preference){svg.dia .l.flow{animation:flow 1.2s linear infinite}}
+svg.dia .l.flow.block{stroke-dasharray:none;stroke-width:4;animation:none}
+@media (prefers-reduced-motion:no-preference){svg.dia .l.flow:not(.block){animation:flow 1.2s linear infinite}}
 /* 플로우차트 — 갈래가 다시 만나는 점. 선과 같은 색이라야 이어져 보인다. */
 svg.dia .dbox.dot{fill:var(--topo-link);stroke:none}
 svg.dia .l{fill:none;stroke:var(--topo-link);stroke-width:1.5;
@@ -647,6 +648,9 @@ table.users td b,table.users td strong{color:var(--ink)}
 .doc{color:var(--ink);font-size:16px;line-height:1.75;word-break:keep-all;overflow-wrap:break-word}
 .doc img{max-width:100%;height:auto}
 .doc img.shot{display:block;max-width:min(100%,1080px);margin:16px 0;border:1px solid var(--line);border-radius:var(--r-md);background:#fff}
+.doc .anim{display:block;width:min(100%,540px);margin:16px 0}
+.doc .anim img.shot{margin:0}
+.animbtn{margin-top:8px;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:var(--r-md);background:transparent;color:inherit;font:inherit;font-size:14px;cursor:pointer}
 .doc h1{display:none}
 .doc h2{font-size:22px;line-height:32px;margin:56px 0 14px;padding-top:24px;border-top:1px solid var(--line)}
 .doc h3{font-size:18px;line-height:28px;margin:36px 0 10px;letter-spacing:-.3px}
@@ -966,9 +970,15 @@ a.track:hover,a.course:hover,.resume:hover{border-color:var(--muted);box-shadow:
 .tty[hidden]{display:none}
 .tscr{flex:1;min-height:0;margin:6px 4px 4px 12px}
 .tbar{display:none;flex:none;padding:3px 12px;background:#1c1c1c;color:#b0b0b0;font-size:13px;line-height:20px;cursor:default}
-.ttys:is([data-n="2"],[data-n="4"]) .tbar{display:block}
+.ttys:is([data-n="2"],[data-n="4"]) .tbar{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:grab}
+#term .tbar select{height:24px;padding:0 4px;border:0;border-radius:4px;background:none;color:inherit;font:inherit;cursor:pointer}
+#term .tbar select:hover{background:#ffffff1f}
+#term .tbar option{color:#111;background:#fff}
+.ttab i{display:inline-block;min-width:17px;margin-right:6px;border-radius:4px;background:#ffffff26;font-style:normal;font-size:12px;line-height:17px;text-align:center}
+.ttys .aim{outline:2px solid #6ea8fe;outline-offset:-2px}
 .tty.on .tbar{background:#1d3a63;color:#fff}
-.tcell{display:grid;place-content:center;justify-items:center;gap:10px;padding:10px;overflow:auto;background:#111;text-align:center}
+.tcell{display:grid;place-content:safe center;justify-items:center;gap:10px;padding:10px;overflow:auto;background:#111;text-align:center}
+.tcell b{font-size:14px;color:#fff}
 .tcell p{margin:0;font-size:14px;color:#d0d0d0}
 .tsplit{display:flex;flex:none;align-items:center;gap:2px;margin-right:6px;color:#b0b0b0;font-size:13px}
 .tsplit span{margin-right:6px}

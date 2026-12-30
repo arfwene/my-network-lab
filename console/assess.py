@@ -23,7 +23,7 @@ _rc = importlib.util.module_from_spec(_rc_spec)
 _rc_spec.loader.exec_module(_rc)
 
 
-# 퀴즈 통과 기준. 모듈이 assessment.yml 에 적어 두면 그 값이 이긴다.
+# 퀴즈 통과 기준. 단원이 assessment.yml 에 적어 두면 그 값이 이긴다.
 #   100 = 다 맞혀야 넘어간다. 개념 확인 문항이라 "대충 알면 통과" 를 두지 않는다.
 PASS_SCORE = 100
 
@@ -49,8 +49,8 @@ def has_quiz(module):
 
 
 def has_checks(module):
-    # 마무리 모듈은 자기 항목 없이 **앞 모듈의 검사를 가져오기만** 한다 (run-checks 의 include).
-    # items 만 보면 그런 모듈이 "검사 없음" 으로 취급되어 통과 게이팅이 통째로 빠진다.
+    # 마무리 단원은 자기 항목 없이 **앞 단원의 검사를 가져오기만** 한다 (run-checks 의 include).
+    # items 만 보면 그런 단원이 "검사 없음" 으로 취급되어 통과 게이팅이 통째로 빠진다.
     blk = spec(module).get("checks") or {}
     return bool(blk.get("items") or blk.get("include"))
 
@@ -288,7 +288,7 @@ def quiz_answers_md(module, lab_id):
 
 
 def module_state(username, module):
-    """모듈 하나의 진행 상태. 통과 조건은 퀴즈와 검증 둘뿐이다."""
+    """단원 하나의 진행 상태. 통과 조건은 퀴즈와 검증 둘뿐이다."""
     pr = db.get_progress(username, module["id"]) or {}
     need_quiz, need_checks = has_quiz(module), has_checks(module)
     quiz_ok = bool(pr.get("quiz_passed")) or not need_quiz
@@ -305,9 +305,9 @@ def module_state(username, module):
 
 
 def unlocked_modules(username, is_admin=False):
-    """코스가 열려 있으면 그 안에서 앞 모듈을 통과할 때마다 다음 모듈이 열린다.
+    """코스가 열려 있으면 그 안에서 앞 단원을 통과할 때마다 다음 단원이 열린다.
 
-    한 번 통과한 모듈은 늘 열려 있다. 관리자는 전부 열려 있다.
+    한 번 통과한 단원은 늘 열려 있다. 관리자는 전부 열려 있다.
     닫아 둔 분야(catalog.yml 의 closed)는 관리자를 포함해 아무도 열 수 없다.
     """
     done = {m["id"] for m in docs.modules() if module_state(username, m)["complete"]}

@@ -2,7 +2,7 @@
 """교재 문장 규칙(docs/STYLE.md)을 기계가 잰다.
 
   python3 tools/check-style.py          전체
-  python3 tools/check-style.py m01      한 모듈
+  python3 tools/check-style.py m01      한 단원
 
 규칙을 다 잴 수는 없다. 사람이 읽어야 아는 것(논평인가 정보인가)은 못 센다.
 대신 **밀도**를 센다 — 굵게가 문장보다 많거나, 일곱 줄에 한 줄이 인용구면
@@ -23,7 +23,7 @@ TABLE_MAX = 18.0       # 본문 줄 대비 표 줄 %. 날카로운 규칙은 '�
                        # 이 비율은 '표가 많아 보인다' 는 신호일 뿐, 넘었다고 다 틀린 것은 아니다.
                        # M0 는 찾아보는 표(도구 10행·오류 대응 6행)만으로 16% 가 된다.
 PREFIX = ("실무", "주의", "**소요 시간**")   # 인용구에 허용된 머리말
-QUIZ_MAX = 12          # 모듈당 퀴즈 문항. 통과 기준이 100점이라 한 문항이 곧 재시험이다 —
+QUIZ_MAX = 12          # 단원당 퀴즈 문항. 통과 기준이 100점이라 한 문항이 곧 재시험이다 —
                        # 스물이 되면 아는 사람도 다섯 번씩 다시 풀게 된다.
                        # 이것만은 재기만 하지 않고 **막는다** (아래 main 의 exit code).
 
@@ -176,7 +176,7 @@ def ctx_missing(mod_dir):
 
 
 def quiz_count(mod_dir):
-    """그 모듈의 퀴즈 문항 수. assessment.yml 이 없으면 0."""
+    """그 단원의 퀴즈 문항 수. assessment.yml 이 없으면 0."""
     f = mod_dir / "assessment.yml"
     if not f.exists():
         return 0
@@ -184,7 +184,7 @@ def quiz_count(mod_dir):
     return len((d.get("quiz") or {}).get("questions") or [])
 
 
-#  교재는 존댓말로 쓴다 (docs/STYLE.md 1). 예전 모듈은 평서형(`~한다`)이라
+#  교재는 존댓말로 쓴다 (docs/STYLE.md 1). 예전 단원은 평서형(`~한다`)이라
 #  한 번에 다 못 바꾼다 — 막지 않고 **몇 문장 남았는지만** 센다. 0 이면 다 바뀐 것이다.
 #  제목과 도입부(첫 `---` 위)는 이름표에 가까우므로 세지 않는다.
 #
@@ -313,7 +313,7 @@ def main(only=None):
         files = [f for f in files if f.parent.name.startswith(only)]
     bad = 0
     over, leaks, mds, sudos, ctxs, fqs = [], [], [], [], [], []
-    print(f"{'모듈':<6}{'퀴즈':>6}{'모양누출':>9}{'코드속MD':>10}{'sudo빠짐':>10}"
+    print(f"{'단원':<6}{'퀴즈':>6}{'모양누출':>9}{'코드속MD':>10}{'sudo빠짐':>10}"
           f"{'라우터표시':>11}{'인용속코드':>11}{'굵게/문장':>10}{'인용/100줄':>11}{'표%':>7}"
           f"{'작은표':>7}{'머리말없는인용':>15}{'평서형':>8}")
     print("-" * 125)
@@ -374,7 +374,7 @@ def main(only=None):
     print("표% 와 평서형은 참고값이다 — 표는 찾아보는 문서면 높아도 맞고,")
     print("평서형은 교재에 존댓말이 아닌 문장이 몇 개인지를 센다 (0 이 목표).")
     if bad:
-        print(f"{Y}{bad}개 모듈이 기준을 넘는다 (docs/STYLE.md){N}")
+        print(f"{Y}{bad}개 단원이 기준을 넘는다 (docs/STYLE.md){N}")
     else:
         print(f"{G}전부 기준 안{N}")
     # 문장 밀도는 사람이 읽고 판단할 몫이라 재기만 한다. 퀴즈 문항 수는

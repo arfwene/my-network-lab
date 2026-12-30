@@ -58,6 +58,8 @@ resource "proxmox_virtual_environment_vm" "node" {
       # 관리망만 태그가 있다. 랩 링크는 null → 태그 없음.
       # 태깅을 브리지가 하므로 게스트 안에서는 랩마다 설정이 똑같다.
       vlan_id = network_device.value.vlan_id
+      # 스위치 삼각형에 루프가 생겨도 호스트가 버티게 한다.
+      rate_limit = network_device.value.rate
     }
   }
 

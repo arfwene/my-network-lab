@@ -32,11 +32,11 @@ import devices
 
 # --------------------------------------------------------------------- 구역
 ZONE_LABEL = {"site-a": "Site-A · 지사", "core": "Core · 백본",
-              "site-b": "Site-B · 데이터센터", "edge": "Edge · 인터넷 경계"}
+              "site-b": "Site-B · 데이터센터", "edge": "Edge · 인터넷 경계", "site-c": "Site-C · 본사"}
 # 구역 요약 대역 (ipam 의 계층 배분). 교재 C2 가 설명하는 값이라 그림에 적는다.
 ZONE_CIDR_KEY = {"site-a": "site-a", "core": "core-p2p", "site-b": "site-b"}
 
-MAIN_ROW = ["site-a", "core", "site-b"]   # 왼쪽(사용자) -> 오른쪽(서버)
+MAIN_ROW = ["site-a", "core", "site-b", "site-c"]   # 왼쪽(사용자) -> 오른쪽(서버)
 UPPER_ROW = {"edge": "site-b"}            # 이 구역 위에 얹고 오른쪽을 맞춘다
 #  인터넷 경계를 위로 올리는 것은 실무 구성도의 관례이기도 하지만, 여기서는
 #  r4 가 site-b 의 맨 왼쪽이라 오른쪽에 붙이면 링크가 구역을 가로지르기 때문이다.
@@ -73,7 +73,7 @@ def _depth(nodes, links):
     born = {n["name"]: n["stage"] for n in nodes}
     adj = {n: set() for n in names}
     for br, (a, _), (b, _) in links:
-        later = max(born[a], born[b], key=lambda s: L.STAGES.index(s))
+        later = max(born[a], born[b], key=lambda s: L.ALL_STAGES.index(s))
         if not L.stage_le(br["stage"], later):
             continue
         adj[a].add(b)
@@ -277,19 +277,25 @@ def layout(stage="m11", captions=None):
     depth = _depth(nodes, links)
     # 링크 끝에 주소가 적히는 인터페이스 — 장비 밑에 또 적지 않기 위해 미리 모은다.
     on_link = {(a, ai) for _, (a, ai), _ in links} | {(b, bi) for _, _, (b, bi) in links}
-    has_l3 = L.stage_le("m2", stage)           # M1 은 아직 주소가 없다
+    has_l3 = stage != "m1"                     # M1 은 아직 주소가 없다
     segs, ctx = _seg_index(stage)
     zsum = ctx["zone"]
 
     # ---- 구역 안 격자: 열 = 구역 안에서 정규화한 홉 수, 행 = 등장 단계 · 이름
-    order = {s: i for i, s in enumerate(L.STAGES)}
+    order = {s: i for i, s in enumerate(L.ALL_STAGES)}
     grid, zorder = {}, []
     for z in MAIN_ROW + list(UPPER_ROW):
         members = [n for n in nodes if n["zone"] == z]
         if not members:
             continue
-        base = min(depth[n["name"]] for n in members)
         cols = {}
+        if members[0].get("pos"):                  # 자리를 설계가 정한 구역
+            for n in members:
+                cols.setdefault(n["pos"][0], []).append(n)
+            grid[z] = cols
+            zorder.append(z)
+            continue
+        base = min(depth[n["name"]] for n in members)
         for n in sorted(members, key=lambda n: (order.get(n["stage"], 99), n["name"])):
             cols.setdefault(depth[n["name"]] - base, []).append(n)
         grid[z] = cols
@@ -300,7 +306,7 @@ def layout(stage="m11", captions=None):
 
     def box_size(z):
         cols = grid[z]
-        nc, nr = max(cols) + 1, max(len(v) for v in cols.values())
+        nc, nr = max(cols) + 1, max(max(len(v), *(n.get("pos", [0, 0])[1] + 1 for n in v)) for v in cols.values())
         return ((nc - 1) * COL + CELL_W + Z_L + Z_R,
                 (nr - 1) * ROW + CELL_H + Z_TITLE + Z_PLAIN, nr,
                 Z_TITLE if z in upper else Z_PLAIN)
@@ -338,7 +344,7 @@ def layout(stage="m11", captions=None):
         for c, members in grid[z].items():
             off = (nr - len(members)) * ROW / 2      # 열마다 세로 가운데 정렬
             for i, n in enumerate(members):
-                nx, ny = bx + Z_L + c * COL, by + top_pad + off + i * ROW
+                nx, ny = bx + Z_L + c * COL, by + top_pad + (n["pos"][1] if n.get("pos") else off / ROW + i) * ROW
                 shape = n.get("shape") or ROLE_SHAPE[n["role"]]
                 gw, gh = GLYPH[shape]
                 d = {"name": n["name"], "role": n["role"], "shape": shape, "zone": z,

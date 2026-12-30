@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS leases (
     username   TEXT NOT NULL COLLATE NOCASE,
     module     TEXT NOT NULL,
     status     TEXT NOT NULL,
-    vms        TEXT NOT NULL,              -- 이 단계까지 나오는 장비를 만든다
+    vms        TEXT NOT NULL,              -- 켜 둘 장비의 범위. 예: m3 · s1 · m3+s1
     built      TEXT NOT NULL DEFAULT '',   -- 만들어 둔 것
     note       TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL,
@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS attempts (
 CREATE INDEX IF NOT EXISTS attempts_user_idx
     ON attempts(username, module_id, created_at DESC);
 
--- 모듈 안에서 어디까지 열어 봤는가. 교재 -> 퀴즈 -> 검증 순서를 지키게 한다.
+-- 단원 안에서 어디까지 열어 봤는가. 교재 -> 퀴즈 -> 검증 순서를 지키게 한다.
 CREATE TABLE IF NOT EXISTS tab_seen (
     username  TEXT NOT NULL COLLATE NOCASE,
     module_id TEXT NOT NULL,
@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS reading (
     PRIMARY KEY (username, module_id)
 );
 
--- 모듈 통과 현황. 다음 모듈로 넘어갈 수 있는지 판단에 쓴다.
+-- 단원 통과 현황. 다음 단원으로 넘어갈 수 있는지 판단에 쓴다.
 CREATE TABLE IF NOT EXISTS progress (
     username     TEXT    NOT NULL COLLATE NOCASE,
     module_id    TEXT    NOT NULL,
@@ -316,7 +316,7 @@ def save_reading(username, module_id, page, no, total):
 
 
 def get_reading(username):
-    """{모듈: 읽던 자리}. 가장 최근에 본 모듈이 맨 앞이다."""
+    """{단원: 읽던 자리}. 가장 최근에 본 단원이 맨 앞이다."""
     with connect() as con:
         return {r["module_id"]: dict(r) for r in con.execute(
             "SELECT * FROM reading WHERE username=? COLLATE NOCASE "

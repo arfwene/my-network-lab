@@ -3,7 +3,7 @@
 # 부록 ③ 트러블슈팅 플로우차트
 
 신고를 받은 뒤 원인을 찾아가는 순서입니다. 0번에서 시작해 `[A]` ~ `[F]` 로 넘어갑니다.
-제목 끝의 `→ M?` 는 그 내용을 다룬 모듈입니다.
+제목 끝의 `→` 뒤는 그 내용을 다룬 단원입니다.
 
 ---
 
@@ -47,7 +47,7 @@ title: "링크 점검 순서"
 rows:
   - [ { title: "① UP 이 붙어 있는가", lines: ["ip addr", "없으면 → 내가 꺼 둔 것입니다"] } ]
   - [ { title: "② NO-CARRIER 가 없는가", lines: ["ip addr", "있으면 → 케이블 · 상대 포트 · 상대 장비"] } ]
-  - [ { title: "③ 스위치 포트가 켜져 있는가", lines: ["show interfaces status", "disabled 면 → no shutdown"] } ]
+  - [ { title: "③ 스위치 포트가 켜져 있는가", lines: ["show interfaces status", "disabled 면 → no shutdown", "err-disabled 면 → 아래 표"] } ]
   - [ { title: "④ VLAN 이 맞는가", lines: ["show vlan brief", "show interfaces trunk", "다르면 → 그 VLAN 만 안 됩니다"] } ]
 ```
 
@@ -57,6 +57,7 @@ rows:
 |---|---|---|
 | ① 인터페이스가 꺼져 있다 | PC 는 `sudo ip link set <if> up`, 라우터는 `no shutdown` | `no shutdown` |
 | ③ 스위치 포트가 꺼져 있다 | 스위치에서 `no shutdown` | `no shutdown` |
+| ③ 포트가 `err-disabled` 다 | `show interfaces status err-disabled` 로 이유를 보고, 없앤 뒤 껐다 켭니다 | 같습니다 |
 | ④ VLAN 이나 native VLAN 이 다르다 | `show interfaces trunk` 를 양쪽에서 비교합니다 | `show interfaces trunk` 를 양쪽에서 비교합니다 |
 
 ---

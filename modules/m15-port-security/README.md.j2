@@ -1,0 +1,511 @@
+<!-- 자동 생성. 원본: modules/m15-port-security/README.md.j2  ·  생성: make modules -->
+<!-- 문장 규칙: docs/STYLE.md -->
+{% set A = vlans[10].id %}{% set L = '52:54:00:99:00:01' %}{% set LD = '5254.0099.0001' %}
+{% set lip = ip.pc3.rsplit('.', 1)[0] ~ '.99' %}{% set len = ipc.pc3.split('/')[1] %}
+
+# Port security — 허락한 장비만 연결
+
+> **소요 시간** {{ meta.duration }} · **랩 단계** `{{ stage }}` · **역량** {{ meta.competencies | join(', ') }}
+
+사무실 벽의 랜 포트에는 누구나 노트북을 꽂을 수 있습니다. 스위치가 MAC 주소를 보고 허락한 장비만 받게 만듭니다.
+허락하지 않은 장비가 나타났을 때 포트가 꺼지는 것을 보고, 다시 켜는 방법까지 해 봅니다.
+
+## 학습 목표
+
+{% for o in meta.objectives %}
+{{ loop.index }}. {{ o }}
+{% endfor %}
+
+## 사전 지식 체크 (「스위칭 기초」 · 「STP」 복습)
+
+먼저 떠올려 보고 답을 펴서 맞춰 보세요.
+
+- 스위치는 MAC address table 을 프레임의 어느 주소로 채우는가?
+- err-disabled 가 된 포트는 어떻게 다시 켜는가?
+
+<details><summary>답 보기</summary>
+
+- 출발지 MAC 주소입니다. 들어온 포트와 함께 적습니다.
+- 원인을 없애고 `shutdown`, `no shutdown` 을 칩니다.
+
+</details>
+
+---
+
+## 1. 이 단원에서 만들 것
+
+### 1.1 구성도와 포트
+
+`pc3` 이 연결된 `sw3` 의 `eth1` 을 다룹니다. 나머지는 「EtherChannel」을 마친 상태 그대로입니다.
+
+```labdiagram
+kind: topo
+stage: {{ stage }}
+flows:
+  - { path: [pc3, sw3, sw4, pc5], tone: va }
+```
+
+마친 뒤 `eth1` 은 `pc3` 의 프레임만 받습니다.
+
+```labdiagram
+kind: path
+title: 이 단원을 마친 sw3 의 eth1
+nodes: [장비, sw3]
+shapes: { 장비: host }
+cases:
+  - title: "pc3 — {{ dotted.pc3 }}"
+    hops: [ { from: 장비, to: sw3, label: "등록된 MAC" } ]
+    tone: ok
+  - title: "다른 노트북 — {{ LD }}"
+    hops: [ { from: 장비, stop: sw3, label: "모르는 MAC" } ]
+    result: "버리고 기록을 남깁니다"
+    tone: warn
+```
+
+### 1.2 할 일
+
+| # | 할 일 | 명령을 치는 곳 |
+|---|---|---|
+| ① | `eth1` 에 port security 를 켭니다 | `sw3` |
+| ② | 다른 노트북을 연결해 포트가 꺼지는 것을 봅니다 | `pc3` `sw3` |
+| ③ | 꺼진 포트를 다시 켭니다 | `sw3` |
+| ④ | 위반해도 포트를 끄지 않게 바꾸고, MAC 주소를 설정에 남깁니다 | `sw3` |
+
+---
+
+## 2. 개념
+
+### 2.1 포트에 MAC 주소를 등록합니다
+
+**Port security** 는 포트 하나에 연결할 수 있는 MAC 주소의 수를 정하고, 그 밖의 장비를 막는 기능입니다. PC 를 연결하는 access port 에 켭니다.
+
+```labdiagram
+kind: flow
+title: port security 를 켠 포트로 프레임이 들어오면
+rows:
+  - [ { shape: decision, title: "등록된 출발지 MAC 인가" } ]
+  - [ { label: 예, title: "받습니다", tone: ok },
+      { label: 아니오, shape: decision, title: "자리가 남았는가" } ]
+  - [ { label: 예, title: "등록하고 받습니다", tone: ok },
+      { label: 아니오, title: "위반", lines: ["violation"], tone: warn } ]
+```
+
+기본값은 **한 포트에 한 대**입니다. 켜고 나서 처음 보인 장비가 그 자리를 차지합니다.
+
+막을 수 있는 일은 이런 것들입니다.
+
+- 빈 자리의 랜 포트에 외부인이 노트북을 꽂는 일
+- 직원이 허락 없이 공유기나 스위치를 꽂아 여러 대를 쓰는 일
+- 가짜 MAC 주소를 수없이 보내 MAC address table 을 가득 채우는 공격 (MAC flooding)
+
+### 2.2 MAC 주소를 등록하는 세 가지 방법
+
+| 방법 | 설정 | 스위치를 다시 켜면 | 화면 표시 |
+|---|---|---|---|
+| Dynamic | 하지 않습니다. 처음 보인 장비를 배웁니다 | 사라집니다 | `SecureDynamic` |
+| Static | 관리자가 주소를 적습니다 | 남습니다 | `SecureConfigured` |
+| Sticky | 처음 보인 장비를 배워 설정에 적습니다 | 저장했다면 남습니다 | `SecureSticky` |
+
+```labdiagram
+kind: steps
+title: sticky — 배운 주소가 설정에 남기까지
+items:
+  - { title: 첫 프레임 }
+  - { title: MAC 을 배움 }
+  - { title: running-config, tone: ok }
+  - { title: 저장, tone: ok }
+```
+
+PC 가 수백 대면 주소를 하나씩 적기 어렵습니다. 그래서 실무에서는 sticky 를 많이 씁니다.
+
+### 2.3 위반했을 때 할 일
+
+등록되지 않은 장비가 보이면 세 가지 중 하나를 합니다. 셋 다 그 장비의 프레임은 버립니다.
+
+| 방식 | 포트를 끄는가 | 기록을 남기는가 |
+|---|---|---|
+| `shutdown` (기본값) | 끕니다. err-disabled 가 됩니다 | 남깁니다 |
+| `restrict` | 끄지 않습니다 | 남기고 횟수를 셉니다 |
+| `protect` | 끄지 않습니다 | 남기지 않습니다 |
+
+```labdiagram
+kind: path
+title: 회의실 허브에 등록된 PC 와 새 노트북이 함께 있을 때
+nodes: [PC, 노트북, 스위치]
+shapes: { PC: host, 노트북: host }
+cases:
+  - title: "shutdown"
+    hops:
+      - { from: 노트북, stop: 스위치 }
+      - { from: PC, stop: 스위치 }
+    result: "포트가 꺼져 PC 도 끊깁니다"
+    tone: warn
+  - title: "restrict · protect"
+    hops:
+      - { from: 노트북, stop: 스위치 }
+      - { from: PC, to: 스위치 }
+    result: "PC 는 계속 통신합니다"
+    tone: ok
+```
+
+`shutdown` 은 가장 안전하지만 관리자가 포트를 다시 켜 줘야 합니다. `protect` 는 기록이 없어서 왜 안 되는지 찾기 어렵습니다.
+
+### 2.4 MAC 주소만으로 충분하지는 않습니다
+
+MAC 주소는 프로그램으로 바꿀 수 있습니다. 허락된 PC 의 주소를 알아내 똑같이 바꾸면 통과합니다.
+
+```labdiagram
+kind: path
+title: 등록된 MAC 주소를 흉내 내면
+nodes: [노트북, 스위치]
+shapes: { 노트북: host }
+cases:
+  - title: "원래 주소로"
+    hops: [ { from: 노트북, stop: 스위치, label: "모르는 MAC" } ]
+    result: "막힙니다"
+    tone: ok
+  - title: "PC 의 주소로 바꿔서"
+    hops: [ { from: 노트북, to: 스위치, label: "등록된 MAC" } ]
+    result: "통과합니다"
+    tone: warn
+```
+
+그래서 port security 는 실수와 가벼운 시도를 막는 데 씁니다. 사용자를 제대로 확인해야 하는 곳은 아이디나 인증서로 로그인해야 포트를 여는 **802.1X** 를 씁니다.
+쓰지 않는 포트는 `shutdown` 으로 꺼 두는 것이 가장 확실합니다.
+
+---
+
+## 3. 직접 만든다
+
+**[시작 상태로 맞추기]** 를 누르고 `sw3` `pc3` 터미널을 엽니다.
+
+### 3.1 Port security 를 켭니다 (할 일 ①)
+
+```
+# sw3
+sw3> enable
+sw3# configure terminal
+sw3(config)# interface eth1
+sw3(config-if)# switchport port-security
+sw3(config-if)# end
+```
+
+access port 에만 켤 수 있습니다. `eth1` 은 이미 `switchport mode access` 입니다.
+
+`pc3` 이 프레임을 보내면 스위치가 MAC 주소를 배웁니다.
+
+```bash
+# pc3
+ping -c 2 {{ ip.pc5 }}
+```
+
+**확인**
+
+```
+# sw3
+sw3# show port-security interface eth1
+```
+
+```
+Port Security              : Enabled
+Port Status                : Secure-up
+Violation Mode             : Shutdown
+Maximum MAC Addresses      : 1
+Total MAC Addresses        : 1
+Configured MAC Addresses   : 0
+Sticky MAC Addresses       : 0
+Last Source Address:Vlan   : {{ dotted.pc3 }}:{{ A }}
+Security Violation Count   : 0
+```
+
+한 대까지 허용하는데(`Maximum`) 이미 한 대가 찼습니다(`Total`). 누구인지는 이렇게 봅니다.
+
+```
+# sw3
+sw3# show port-security address
+```
+
+```
+Vlan    Mac Address       Type                 Ports
+----    -----------       ----                 -----
+  {{ A }}    {{ dotted.pc3 }}    SecureDynamic        eth1
+```
+
+### 3.2 다른 노트북을 연결합니다 (할 일 ②)
+
+자리의 허브에 노트북을 하나 더 꽂은 상황을 만듭니다. `pc3` 안에 MAC 주소가 다른 랜카드 `laptop` 을 추가하면, 스위치에는 같은 포트에서 두 번째 장비가 나타난 것으로 보입니다.
+
+```bash
+# pc3
+sudo ip link add laptop link eth1 address {{ L }} type macvlan
+sudo ip addr add {{ lip }}/{{ len }} dev laptop
+sudo ip link set laptop up
+ping -c 3 -I laptop {{ ip.pc5 }}
+```
+
+`100% packet loss` 입니다. `sw3` 을 봅니다.
+
+```
+# sw3
+sw3# show port-security interface eth1
+sw3# show logging
+```
+
+```
+Port Security              : Enabled
+Port Status                : Secure-shutdown
+...
+Last Source Address:Vlan   : {{ LD }}:{{ A }}
+Security Violation Count   : 1
+```
+
+```
+%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address {{ LD }} on port eth1.
+%PM-4-ERR_DISABLE: psecure-violation error detected on eth1, putting eth1 in err-disable state
+```
+
+누가 언제 꽂았는지가 MAC 주소로 남습니다. 포트가 꺼졌으니 원래 있던 `pc3` 도 통신하지 못합니다.
+
+```bash
+# pc3
+ping -c 3 {{ ip.pc5 }}
+```
+
+```labdiagram
+kind: path
+title: 포트가 꺼지면 등록된 pc3 도 끊깁니다
+nodes: [pc3, sw3, pc5]
+cases:
+  - title: "eth1 이 err-disabled 일 때"
+    hops: [ { from: pc3, stop: sw3, label: "포트가 꺼짐" } ]
+    result: "sw3 에 들어가지도 못합니다"
+    tone: warn
+```
+
+### 3.3 꺼진 포트를 다시 켭니다 (할 일 ③)
+
+"갑자기 인터넷이 안 된다" 는 연락을 받았다고 생각하고 찾아봅니다.
+
+```
+# sw3
+sw3# show interfaces status err-disabled
+```
+
+```
+Port      Name               Status       Reason
+eth1      pc3                err-disabled psecure-violation
+```
+
+원인부터 없앱니다. 노트북을 뺍니다.
+
+```bash
+# pc3
+sudo ip link del laptop
+```
+
+그다음 포트를 껐다 켭니다. 순서를 바꾸면 켜자마자 다시 꺼집니다.
+
+```
+# sw3
+sw3# configure terminal
+sw3(config)# interface eth1
+sw3(config-if)# shutdown
+sw3(config-if)# no shutdown
+sw3(config-if)# end
+```
+
+```bash
+# pc3
+ping -c 2 {{ ip.pc5 }}
+```
+
+다시 통신됩니다.
+
+### 3.4 포트를 끄지 않고 막습니다 (할 일 ④)
+
+`restrict` 로 바꾸고, 배운 주소가 설정에 남도록 sticky 를 켭니다.
+
+```
+# sw3
+sw3# configure terminal
+sw3(config)# interface eth1
+sw3(config-if)# switchport port-security violation restrict
+sw3(config-if)# switchport port-security mac-address sticky
+sw3(config-if)# end
+```
+
+`pc3` 이 먼저 통신해서 자리를 차지하게 합니다.
+
+```bash
+# pc3
+ping -c 2 {{ ip.pc5 }}
+```
+
+```
+# sw3
+sw3# show running-config interface eth1
+```
+
+```
+interface eth1
+ description pc3
+ switchport access vlan {{ A }}
+ switchport mode access
+ switchport port-security violation restrict
+ switchport port-security mac-address sticky
+ switchport port-security mac-address sticky {{ dotted.pc3 }}
+ switchport port-security
+ spanning-tree portfast
+```
+
+치지 않은 줄이 하나 생겼습니다. `pc3` 의 MAC 주소가 저절로 설정에 적혔습니다.
+
+노트북을 다시 꽂고 두 장비로 각각 ping 을 보냅니다.
+
+```bash
+# pc3
+sudo ip link add laptop link eth1 address {{ L }} type macvlan
+sudo ip addr add {{ lip }}/{{ len }} dev laptop
+sudo ip link set laptop up
+ping -c 3 -I laptop {{ ip.pc5 }}
+ping -c 3 -I eth1 {{ ip.pc5 }}
+```
+
+노트북은 `100% packet loss`, `pc3` 은 `0% packet loss` 입니다.
+
+```
+# sw3
+sw3# show port-security
+```
+
+```
+Secure Port  MaxSecureAddr  CurrentAddr  SecurityViolation  Security Action
+                (Count)       (Count)          (Count)
+---------------------------------------------------------------------------
+       eth1              1            1                  4         Restrict
+```
+
+`SecurityViolation` 이 늘어납니다. 숫자는 보낸 프레임의 수에 따라 다릅니다. 포트는 켜져 있고 기록은 `show logging` 에 쌓입니다.
+
+노트북을 뺍니다.
+
+```bash
+# pc3
+sudo ip link del laptop
+```
+
+---
+
+## 4. 확인한다
+
+```
+# sw3
+sw3# show port-security address
+sw3# show interfaces status
+```
+
+`eth1` 이 `connected` 이고, 등록된 주소가 `pc3` 의 것 하나이며 `SecureSticky` 여야 합니다.
+
+sticky 로 배운 주소는 저장해야 스위치를 다시 켜도 남습니다.
+
+```
+# sw3
+sw3# copy running-config startup-config
+```
+
+`[OK]` 가 나오면 웹 콘솔의 [검증] 을 누릅니다.
+
+---
+
+## 5. 더 살펴보기
+
+### 5.1 책상에 IP 전화기와 PC 가 함께 있으면
+
+IP 전화기 뒤에 PC 를 꽂아 쓰는 자리는 포트 하나에서 MAC 주소가 둘 이상 보입니다. 허용하는 수를 늘려 둡니다.
+
+```
+interface eth1
+ switchport port-security maximum 2
+```
+
+```labdiagram
+kind: path
+title: 전화기를 거쳐 연결한 PC
+nodes: [PC, 전화기, 스위치]
+shapes: { PC: host, 전화기: host }
+cases:
+  - title: "maximum 2"
+    hops:
+      - { from: 전화기, to: 스위치, label: "첫째 MAC" }
+      - { from: PC, to: 스위치, label: "둘째 MAC" }
+    result: "둘 다 등록됩니다"
+    tone: ok
+```
+
+> 실무 — 자리를 옮긴 직원의 PC 가 안 될 때는 sticky 로 남은 옛 주소도 의심합니다. `no switchport port-security mac-address sticky` 뒤에 주소를 붙여 지웁니다.
+
+---
+
+## 6. 따라 하다 막히면
+
+| 화면 | 이유 | 할 일 |
+|---|---|---|
+| `Command rejected: … is a trunk port` | access port 에만 켤 수 있습니다 | 포트 이름을 다시 봅니다 |
+| 켜자마자 `err-disabled` 가 됩니다 | 노트북이 아직 연결되어 있습니다 | `pc3` 에서 `sudo ip link del laptop` 뒤에 포트를 껐다 켭니다 |
+| `Cannot find device "laptop"` | 이미 지워졌습니다 | 그대로 다음으로 넘어갑니다 |
+| `RTNETLINK answers: File exists` | `laptop` 이 이미 있습니다 | 지우고 다시 만듭니다 |
+| 등록된 주소가 `{{ LD }}` 입니다 | 노트북이 먼저 자리를 차지했습니다 | 아래 명령으로 지우고 `pc3` 에서 ping 을 보냅니다 |
+
+```
+# sw3
+sw3# configure terminal
+sw3(config)# interface eth1
+sw3(config-if)# no switchport port-security mac-address {{ LD }}
+sw3(config-if)# end
+```
+
+어디서 달라졌는지 모르겠으면 [시작 상태로 맞추기] 를 누르고 3.1 부터 다시 하면 됩니다.
+
+---
+
+## 7. 정리
+
+```labdiagram
+kind: flow
+title: 자리의 PC 가 갑자기 안 될 때
+rows:
+  - [ { shape: start, title: "show interfaces status" } ]
+  - [ { shape: decision, title: "err-disabled 인가" } ]
+  - [ { label: 예, title: "Reason 을 봅니다", lines: ["원인을 없앤 뒤", "껐다 켭니다"], tone: warn },
+      { label: 아니오, title: "show port-security", lines: ["위반 횟수를 봅니다"] } ]
+```
+
+| 확인할 것 | 명령 | 정상이라면 |
+|---|---|---|
+| 켜져 있는가 | `show port-security interface eth1` | `Enabled` 와 `Secure-up` |
+| 누가 등록됐는가 | `show port-security address` | 그 자리 PC 의 MAC 주소 |
+| 위반이 있었는가 | `show port-security` | `SecurityViolation` 이 0 |
+| 꺼진 포트가 있는가 | `show interfaces status err-disabled` | 비어 있습니다 |
+
+---
+
+## 8. 흔한 오해
+
+| 오해 | 사실 |
+|---|---|
+| Port security 는 IP 주소로 막습니다 | MAC 주소로 막습니다 |
+| 노트북을 빼면 포트가 다시 켜집니다 | 껐다 켜야 합니다 |
+| sticky 를 켜면 스위치를 다시 켜도 남습니다 | 설정을 저장해야 남습니다 |
+| `protect` 가 가장 강한 방식입니다 | 버리기만 하고 알리지 않습니다. 가장 강한 것은 `shutdown` 입니다 |
+| Port security 만 켜면 외부인을 완전히 막습니다 | MAC 주소는 바꿀 수 있습니다. 사용자 확인은 802.1X 로 합니다 |
+
+---
+
+## 다음 — 퀴즈와 검증
+
+1. **퀴즈** — 화면 위의 [퀴즈] 를 눌러 개념을 확인합니다. 틀린 문항에는 다시 읽을 교재 위치가 함께 나옵니다.
+2. **검증** — [검증] 을 누르면 `sw3` 의 port security 설정과 등록된 주소를 콘솔이 확인합니다.
+
+둘 다 몇 번이든 다시 할 수 있습니다.
+
+스위칭 코스를 모두 마쳤습니다. 케이블이 끊겨도 이어지고, 허락한 장비만 연결되는 스위치 구성을 직접 만들었습니다.

@@ -2,7 +2,7 @@
 # 노드가 SSH 를 받을 때까지 기다린다.
 #
 #  terraform 이 끝났다는 것은 "VM 을 만들었다" 는 뜻이지 "쓸 수 있다" 는 뜻이 아니다.
-#  게스트는 그때부터 부팅한다. 랩 생성 직후 [이 모듈 적용] 을 누르면 아직 sshd 가
+#  게스트는 그때부터 부팅한다. 랩 생성 직후 [시작 상태로 맞추기] 를 누르면 아직 sshd 가
 #  안 뜬 노드에서 이렇게 떨어진다:
 #
 #    fatal: [edge]: UNREACHABLE! ... connect to host 172.30.2.35 port 22: Connection refused

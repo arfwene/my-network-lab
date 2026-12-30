@@ -101,8 +101,8 @@
     put(el, t + (S.status === 'ready' ? `
       <button type="button" class="btn block primary" data-lab="term">터미널 열기</button>
       ${S.fw ? '<a class="btn block" href="/firewall" target="fw">방화벽 화면 열기</a>' : ''}
-      <button type="button" class="btn block" data-lab="start">이 모듈 적용</button>
-      <p class="note">장비를 이 모듈의 시작 상태로 맞춥니다. 처음부터 다시 하고 싶을 때도 누르세요.</p>
+      <button type="button" class="btn block" data-lab="start">시작 상태로 맞추기</button>
+      <p class="note">장비를 이 단원의 시작 상태로 맞춥니다. 처음부터 다시 하고 싶을 때도 누르세요.</p>
       <div class="row"><button type="button" class="btn" data-lab="extend">연장</button>
         <button type="button" class="btn danger" data-lab="end">실습 끝내기</button></div>` : ''), '');
   }
@@ -116,7 +116,7 @@
     const H = {
       none: ['실습 환경을 시작해 주세요', `이 코스에 필요한 가상 장비를 만듭니다. 몇 분 걸리니 그동안 교재 앞부분을 읽어 두세요. 준비되고 ${S.hours}시간 뒤 자동으로 지워지며, 더 필요하면 연장할 수 있습니다.`, '실습 시작'],
       failed: ['실습 환경을 준비하지 못했습니다', esc(S.note || '') + '. 다시 눌러도 안 되면 교육 담당자에게 알려 주세요.', '다시 시도'],
-      ready: ['장비를 이 모듈에 맞춰 주세요', '이 모듈의 시작 상태로 맞춥니다. 장비에 직접 넣은 설정은 지워집니다.', '이 모듈 적용']
+      ready: ['장비를 이 단원에 맞춰 주세요', '지금은 다른 단원의 상태입니다. 맞추면 장비에 직접 넣은 설정은 지워집니다.', '시작 상태로 맞추기']
     }[S.status];
     if (H) put(el, `<div><b>${H[0]}</b><p>${H[1]}</p></div><button type="button" class="btn primary" data-lab="start">${H[2]}</button>`, 'prep');
     else put(el, `<div class="wide"><b>${doing()}</b><p>${S.step === 2 ? '1분쯤 걸립니다.' : '몇 분 걸립니다.'} 다른 페이지로 가도 계속 진행됩니다.</p>${bar()}</div>`, 'prep');

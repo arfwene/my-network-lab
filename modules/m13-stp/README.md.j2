@@ -1,0 +1,793 @@
+<!-- 자동 생성. 원본: modules/m13-stp/README.md.j2  ·  생성: make modules -->
+<!-- 문장 규칙: docs/STYLE.md -->
+{% set A = vlans[10].id %}{% set B = vlans[20].id %}
+{% set u4 = port.sw3.sw4 %}{% set u5 = port.sw3.sw5 %}{% set x = 'eth2' %}{% set y = 'eth3' %}
+
+# STP — 스위치를 고리로 이어도 멈추지 않게
+
+> **소요 시간** {{ meta.duration }} · **랩 단계** `{{ stage }}` · **역량** {{ meta.competencies | join(', ') }}
+
+스위치 사이의 케이블이 하나뿐이면 그 케이블이 빠질 때 통신도 끊깁니다. 그래서 길을 하나 더 만듭니다.
+그런데 길이 둘이면 프레임이 고리를 돌기 시작합니다. STP 는 남는 길을 막아 두었다가 필요할 때 엽니다.
+
+## 학습 목표
+
+{% for o in meta.objectives %}
+{{ loop.index }}. {{ o }}
+{% endfor %}
+
+## 사전 지식 체크 (「스위칭 기초」 · 「VLAN 과 트렁크」 복습)
+
+먼저 떠올려 보고 답을 펴서 맞춰 보세요.
+
+- 스위치는 broadcast 프레임을 어느 포트로 내보내는가?
+- 트렁크로 나가는 프레임에는 무엇이 붙는가?
+
+<details><summary>답 보기</summary>
+
+- 들어온 포트를 뺀, 같은 VLAN 의 모든 포트로 내보냅니다.
+- VLAN 번호가 적힌 802.1Q 태그가 붙습니다.
+
+</details>
+
+---
+
+## 1. 이 단원에서 만들 것
+
+### 1.1 구성도와 포트
+
+스위치 세 대가 삼각형으로 이어져 있습니다. `sw3` 에는 PC 가, `sw4` 와 `sw5` 에는 다른 스위치가 모입니다.
+PC 를 연결하는 `sw3` 같은 스위치를 access switch, 스위치를 모으는 `sw4` · `sw5` 를 distribution switch 라고 합니다.
+
+```labdiagram
+kind: topo
+stage: {{ stage }}
+```
+
+`sw4` 와 `sw5` 사이에는 케이블이 두 개 있습니다. 아래쪽 케이블(`{{ y }}`)은 꺼 두었고 다음 「EtherChannel」에서 씁니다.
+
+마친 뒤에는 `sw4` 가 기준이 되고, `sw3` 의 `{{ u5 }}` 가 막힌 채로 기다립니다. 막힌 포트 앞에는 빨간 줄 두 개를 그립니다.
+
+```labdiagram
+kind: topo
+title: 이 단원을 마친 상태
+stage: {{ stage }}
+block: [[sw3, {{ u5 }}]]
+flows:
+  - { path: [pc3, sw3, sw4, pc5], tone: va }
+```
+
+### 1.2 할 일
+
+| # | 할 일 | 명령을 치는 곳 |
+|---|---|---|
+| ① | 지금 막혀 있는 포트를 찾습니다 | `sw3` `sw4` `sw5` |
+| ② | `sw4` 를 root bridge 로, `sw5` 를 예비로 정합니다 | `sw4` `sw5` |
+| ③ | PC 포트에 PortFast 와 BPDU Guard 를 켭니다 | `sw3` `sw4` |
+| ④ | 케이블을 끊고 다시 이어질 때까지의 시간을 잽니다 | `sw3` |
+| ⑤ | Rapid PVST+ 로 바꾸고 다시 잽니다 | 스위치 세 대 |
+
+---
+
+## 2. 개념
+
+### 2.1 고리가 생기면 프레임이 돌기 시작합니다
+
+`pc3` 이 보낸 broadcast 하나를 따라가 봅니다. 막힌 포트가 없다면 이렇게 됩니다.
+
+```labdiagram
+kind: topo
+title: STP 가 없을 때 — 한 바퀴 돌아 다시 sw3 으로
+stage: {{ stage }}
+flows:
+  - { path: [pc3, sw3, sw4, sw5, sw3], tone: warn }
+notes: ["pc3 이 broadcast 를 보냅니다", "sw3 이 sw4 로 내보냅니다", "sw4 가 sw5 로 내보냅니다", "sw5 가 sw3 으로 내보냅니다. 여기서 다시 ② 로 갑니다"]
+```
+
+시간이 지나면 이렇게 됩니다.
+
+![broadcast 가 고리를 돌며 쌓이는 과정](/static/doc/stp-storm.webp)
+
+이더넷 프레임에는 TTL 이 없어서 저절로 사라지지 않습니다. 반대 방향으로도 한 벌이 더 돌고, broadcast 가 새로 나올 때마다 늘어납니다.
+이것이 **broadcast storm** 입니다. 몇 초 만에 케이블이 가득 차고 네트워크 전체가 멈춥니다.
+
+스위치의 MAC address table 도 흔들립니다. `pc3` 의 프레임이 `sw3` 의 여러 포트로 번갈아 들어와서, 배운 포트가 계속 바뀝니다.
+
+### 2.2 Root bridge — 기준이 되는 스위치 하나
+
+**STP**(Spanning Tree Protocol)는 스위치끼리 **BPDU** 라는 작은 프레임을 2초마다 주고받습니다. 먼저 기준이 되는 스위치 하나를 뽑는데, 이것이 **root bridge** 입니다.
+
+```labdiagram
+kind: fields
+title: Bridge ID — 스위치마다 하나씩 갖는 값
+cells:
+  - { label: Priority, sub: "4096 의 배수, 기본 32768", tone: va }
+  - { label: VLAN 번호, sub: 더해서 표시, tone: soft }
+  - { label: MAC 주소, sub: 6바이트 }
+```
+
+**Bridge ID 가 가장 작은 스위치**가 root bridge 가 됩니다. 앞에서부터 견주므로 priority 가 먼저이고, 같으면 MAC 주소로 정합니다.
+
+```labdiagram
+kind: flow
+title: 두 스위치 중 누가 root bridge 가 되는가
+rows:
+  - [ { shape: decision, title: "priority 가 다른가" } ]
+  - [ { label: 예, title: "작은 쪽이 root", tone: ok },
+      { label: 아니오, title: "MAC 이 작은 쪽이 root", lines: ["보통 오래된 장비"], tone: warn } ]
+```
+
+아무것도 설정하지 않으면 모두 32768 이라 MAC 주소로 정해집니다. MAC 주소는 먼저 만든 장비가 작은 경우가 많아서, 가장 오래된 스위치가 네트워크의 중심이 되기도 합니다.
+그래서 실무에서는 중심에 있는 스위치의 priority 를 낮춰 둡니다.
+
+### 2.3 포트의 역할 — root port, designated port, 그리고 막히는 포트
+
+Root bridge 가 정해지면 나머지는 root bridge 까지 가는 길을 기준으로 정해집니다. `sw4` 가 root bridge 라면 이렇습니다.
+
+```labdiagram
+kind: topo
+title: sw4 가 root bridge 일 때
+stage: {{ stage }}
+block: [[sw3, {{ u5 }}]]
+flows:
+  - { path: [sw3, sw4], tone: ok, labels: [Root port] }
+  - { path: [sw5/{{ x }}, sw4], tone: ok, labels: [Root port] }
+notes: ["sw3 의 {{ u4 }} — root bridge 까지 가장 가까운 포트", "sw5 의 {{ x }} — root bridge 까지 가장 가까운 포트"]
+```
+
+| 역할 | 화면 표시 | 뜻 |
+|---|---|---|
+| Root port | `Root` | root bridge 까지 가장 가까운 포트. root bridge 를 뺀 스위치마다 하나씩 |
+| Designated port | `Desg` | 케이블마다 하나씩, 프레임을 맡아 보내는 포트. root bridge 의 포트는 모두 여기 속합니다 |
+| Alternate port | `Altn` | 어느 쪽도 못 된 포트. **막아 둡니다** |
+
+막힌 포트도 BPDU 는 계속 받습니다. 그래서 길이 끊기면 알아채고 열 수 있습니다.
+
+### 2.4 가깝다는 기준은 cost 입니다
+
+케이블이 빠를수록 cost 가 작습니다. root bridge 까지 지나는 케이블의 cost 를 더해서 작은 쪽을 고릅니다.
+
+| 속도 | Cost |
+|---|---|
+| 100 Mbps | 19 |
+| 1 Gbps | 4 |
+| 10 Gbps | 2 |
+
+```labdiagram
+kind: path
+title: sw3 에서 root bridge sw4 까지
+nodes: [sw3, sw5, sw4]
+cases:
+  - title: "{{ u4 }} 로 바로"
+    hops:
+      - { from: sw3, to: sw4, label: "cost 4" }
+    result: "합계 4 — root port 가 됩니다"
+    tone: ok
+  - title: "{{ u5 }} 로 나가 sw5 를 거쳐"
+    hops:
+      - { from: sw3, to: sw5, label: "cost 4" }
+      - { from: sw5, to: sw4, label: "cost 4" }
+    result: "합계 8 — 막아 둡니다"
+```
+
+`sw3` 과 `sw5` 를 잇는 케이블에서는 한쪽 포트만 막으면 됩니다. 두 스위치 모두 root bridge 까지 cost 가 4 로 같아서, 이번에는 **Bridge ID 가 작은 쪽**이 designated port 를 갖습니다.
+`sw5` 의 priority 를 더 낮게 두면 `sw3` 쪽이 막힙니다.
+
+### 2.5 포트가 열리기까지 — 30초
+
+포트를 바로 열면 BPDU 가 도착하기 전에 고리가 생길 수 있습니다. 그래서 STP 는 두 단계를 거칩니다.
+
+```labdiagram
+kind: steps
+title: 케이블을 꽂은 뒤 포트의 상태
+items:
+  - { title: Blocking }
+  - { title: Listening, tone: warn }
+  - { title: Learning, tone: warn }
+  - { title: Forwarding, tone: ok }
+span:
+  - { from: 1, to: 2, text: "15초 + 15초 = 30초" }
+```
+
+| 상태 | 화면 표시 | 하는 일 |
+|---|---|---|
+| Blocking | `BLK` | BPDU 만 받습니다 |
+| Listening | `LIS` | BPDU 를 주고받으며 역할을 정합니다 |
+| Learning | `LRN` | MAC 주소를 배우지만 프레임은 보내지 않습니다 |
+| Forwarding | `FWD` | 프레임을 보냅니다 |
+
+### 2.6 PVST+ 와 Rapid PVST+
+
+Cisco 스위치는 VLAN 마다 STP 를 따로 계산합니다. 이름 앞의 PVST 가 Per-VLAN Spanning Tree 의 약자입니다.
+계산하는 방식은 둘입니다.
+
+```labdiagram
+kind: seq
+title: Rapid PVST+ 는 기다리지 않고 물어봅니다
+actors: [sw4, sw3]
+steps:
+  - { from: sw4, to: sw3, label: "이 포트를 열어도 될까요" }
+  - { from: sw3, to: sw4, label: "다른 포트를 막았으니 여세요" }
+```
+
+| | PVST+ | Rapid PVST+ |
+|---|---|---|
+| 표준 | 802.1D | 802.1w (RSTP) |
+| 다시 이어지기까지 | 30초 ~ 50초 | 대개 1초 안 |
+| 설정 | `spanning-tree mode pvst` | `spanning-tree mode rapid-pvst` |
+| 화면 표시 | `protocol ieee` | `protocol rstp` |
+
+같은 케이블이 끊겼을 때를 나란히 놓았습니다. 30초는 8초로 줄여 보여 줍니다.
+
+![PVST+ 와 Rapid PVST+ 가 우회하는 시간](/static/doc/stp-failover.webp)
+
+지금 새로 만드는 네트워크는 Rapid PVST+ 를 씁니다. 두 방식의 차이를 3장에서 시간으로 재 봅니다.
+
+### 2.7 PC 포트에는 PortFast 와 BPDU Guard
+
+PC 를 꽂은 포트도 30초를 기다립니다. PC 는 고리를 만들지 않으므로 기다릴 이유가 없습니다. **PortFast** 를 켜면 바로 열립니다.
+
+그런데 그 자리에 누가 스위치를 가져와 꽂으면 고리가 생길 수 있습니다. 스위치는 BPDU 를 보내므로 그것으로 알아챕니다. **BPDU Guard** 는 BPDU 가 들어온 포트를 꺼 버립니다.
+
+```labdiagram
+kind: path
+title: PortFast 와 BPDU Guard 를 함께 켠 포트
+nodes: [PC, 스위치, 새 스위치]
+shapes: { PC: host, 새 스위치: switch }
+cases:
+  - title: "PC 를 꽂으면"
+    hops: [ { from: PC, to: 스위치, label: "BPDU 없음" } ]
+    result: "바로 통신합니다"
+    tone: ok
+  - title: "스위치를 꽂으면"
+    hops: [ { from: 새 스위치, stop: 스위치, label: "BPDU" } ]
+    result: "포트를 끕니다 (err-disabled)"
+    tone: warn
+```
+
+---
+
+## 3. 직접 만든다
+
+**[시작 상태로 맞추기]** 를 누르고 `sw3` `sw4` `sw5` `pc3` 터미널을 엽니다. VLAN 과 트렁크는 이미 설정되어 있습니다.
+STP 는 Cisco 스위치처럼 처음부터 켜져 있고, 아무것도 정하지 않은 상태입니다.
+
+### 3.1 막힌 포트를 찾습니다 (할 일 ①)
+
+`pc3` 에서 `pc5` 로 통신이 되는지 먼저 봅니다.
+
+```bash
+# pc3
+ping -c 2 {{ ip.pc5 }}
+```
+
+`0% packet loss` 입니다. 스위치가 고리로 이어져 있는데도 멈추지 않습니다. 어딘가 막혀 있다는 뜻입니다.
+
+`sw3` 부터 봅니다.
+
+```
+# sw3
+sw3> enable
+sw3# show spanning-tree vlan {{ A }}
+```
+
+```
+VLAN00{{ A }}
+  Spanning tree enabled protocol ieee
+  Root ID    Priority    {{ 32768 + A }}
+             Address     {{ dotted.sw3 }}
+             This bridge is the root
+             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec
+
+  Bridge ID  Priority    {{ 32768 + A }}  (priority 32768 sys-id-ext {{ A }})
+             Address     {{ dotted.sw3 }}
+             ...
+
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+eth1                Desg FWD 4         128.1    P2p
+{{ u4 }}                Desg FWD 4         128.3    P2p
+{{ u5 }}                Desg FWD 4         128.4    P2p
+```
+
+위에서부터 세 덩어리로 읽습니다.
+
+| 덩어리 | 읽는 법 |
+|---|---|
+| `Root ID` | 지금 root bridge 의 값입니다. `This bridge is the root` 가 있으면 이 스위치가 root bridge 입니다 |
+| `Bridge ID` | 이 스위치 자신의 값입니다 |
+| 맨 아래 표 | 포트마다 역할(`Role`)과 상태(`Sts`) |
+
+PC 가 붙은 `sw3` 이 root bridge 가 되어 있습니다. 세 스위치의 priority 가 모두 같고 `sw3` 의 MAC 주소가 가장 작기 때문입니다.
+`sw3` 에는 막힌 포트가 없으니 `sw4` 와 `sw5` 를 봅니다.
+
+```
+# sw4
+sw4> enable
+sw4# show spanning-tree vlan {{ A }}
+```
+
+```
+# sw5
+sw5> enable
+sw5# show spanning-tree vlan {{ A }}
+```
+
+`sw5` 의 표에 막힌 포트가 있습니다.
+
+```
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+eth1                Root FWD 4         128.1    P2p
+{{ x }}                Altn BLK 4         128.2    P2p
+```
+
+```labdiagram
+kind: topo
+title: 지금 상태 — sw3 이 root bridge
+stage: {{ stage }}
+block: [[sw5, {{ x }}]]
+flows:
+  - { path: [pc3, sw3, sw4, pc5], tone: va }
+```
+
+`sw4` 와 `sw5` 를 바로 잇는 케이블이 놀고 있습니다. 두 스위치 사이의 통신은 모두 `sw3` 을 거쳐 갑니다. PC 를 연결하는 스위치가 네트워크의 중심이 된 셈입니다.
+
+### 3.2 root bridge 를 sw4 로 정합니다 (할 일 ②)
+
+```
+# sw4
+sw4# configure terminal
+sw4(config)# spanning-tree vlan {{ A }},{{ B }} root primary
+sw4(config)# end
+```
+
+`sw4` 가 고장 났을 때 이어받을 스위치도 정해 둡니다.
+
+```
+# sw5
+sw5# configure terminal
+sw5(config)# spanning-tree vlan {{ A }},{{ B }} root secondary
+sw5(config)# end
+```
+
+두 명령은 priority 를 대신 계산해 넣습니다. `root primary` 는 24576, `root secondary` 는 28672 입니다. 설정에는 숫자로 저장되고, `show running-config` 의 앞쪽에 나옵니다.
+
+```
+# sw4
+sw4# show running-config
+```
+
+```
+spanning-tree mode pvst
+spanning-tree vlan {{ A }},{{ B }} priority 24576
+```
+
+포트가 새로 열리는 데 30초쯤 걸립니다. 잠시 기다렸다가 `sw3` 을 봅니다.
+
+```
+# sw3
+sw3# show spanning-tree vlan {{ A }}
+```
+
+```
+  Root ID    Priority    {{ 24576 + A }}
+             Address     {{ dotted.sw4 }}
+             Cost        4
+             Port        3 ({{ u4 }})
+             ...
+
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+eth1                Desg FWD 4         128.1    P2p
+{{ u4 }}                Root FWD 4         128.3    P2p
+{{ u5 }}                Altn BLK 4         128.4    P2p
+```
+
+`Root ID` 가 `sw4` 로 바뀌었고, 막힌 자리가 `sw3` 의 `{{ u5 }}` 로 옮겨 왔습니다. `LIS` 나 `LRN` 이 보이면 아직 여는 중이니 조금 뒤에 다시 칩니다.
+
+```labdiagram
+kind: topo
+title: 3.2 를 마친 상태 — sw4 가 root bridge
+stage: {{ stage }}
+block: [[sw3, {{ u5 }}]]
+flows:
+  - { path: [sw3, sw4], tone: ok }
+  - { path: [sw5/{{ x }}, sw4], tone: ok }
+notes: ["sw3 은 root bridge 로 바로 갑니다", "sw5 도 root bridge 로 바로 갑니다"]
+```
+
+VLAN 마다 root bridge 가 누구인지 한눈에 보는 명령도 있습니다.
+
+```
+# sw3
+sw3# show spanning-tree root
+```
+
+### 3.3 PC 포트에 PortFast 를 켭니다 (할 일 ③)
+
+먼저 PortFast 가 없을 때 얼마나 기다리는지 봅니다. `sw3` 의 `eth1` 을 껐다 켭니다. PC 를 뺐다 꽂은 것과 같습니다.
+
+```
+# sw3
+sw3# configure terminal
+sw3(config)# interface eth1
+sw3(config-if)# shutdown
+sw3(config-if)# no shutdown
+sw3(config-if)# end
+sw3# show spanning-tree vlan {{ A }}
+```
+
+```
+eth1                Desg LIS 4         128.1    P2p
+```
+
+포트가 켜졌는데도 `LIS` 입니다. 이 30초 동안 PC 는 통신하지 못합니다. PC 를 켜자마자 IP 주소를 받으러 가면 실패할 수 있습니다.
+
+PC 가 연결된 포트에 PortFast 를 켭니다. BPDU Guard 는 PortFast 포트 전체에 한 번에 켭니다.
+
+```
+# sw3
+sw3# configure terminal
+sw3(config)# interface range eth1-2
+sw3(config-if-range)# spanning-tree portfast
+sw3(config-if-range)# exit
+sw3(config)# spanning-tree portfast bpduguard default
+sw3(config)# end
+```
+
+```
+# sw4
+sw4# configure terminal
+sw4(config)# interface {{ port.sw4.pc5 }}
+sw4(config-if)# spanning-tree portfast
+sw4(config-if)# exit
+sw4(config)# spanning-tree portfast bpduguard default
+sw4(config)# end
+```
+
+`%Warning` 은 스위치를 연결한 포트에는 켜지 말라는 안내입니다. PC 포트이니 그대로 두면 됩니다.
+
+`eth1` 을 다시 껐다 켜 봅니다.
+
+```
+# sw3
+sw3# configure terminal
+sw3(config)# interface eth1
+sw3(config-if)# shutdown
+sw3(config-if)# no shutdown
+sw3(config-if)# end
+sw3# show spanning-tree vlan {{ A }}
+```
+
+```
+eth1                Desg FWD 4         128.1    P2p Edge
+```
+
+바로 `FWD` 입니다. 끝의 `Edge` 가 PortFast 로 동작한다는 표시입니다.
+
+#### BPDU Guard 가 동작하는지 봅니다
+
+`pc4` 를 잠깐 스위치처럼 만들어 BPDU 를 보내게 합니다. 자리에 있던 PC 를 빼고 스위치를 꽂은 상황입니다.
+`priority 0` 이라서 막지 않으면 이 장비가 root bridge 가 됩니다.
+
+```bash
+# pc4
+sudo ip link add br0 type bridge stp_state 1 priority 0
+sudo ip link set eth1 master br0
+sudo ip link set br0 up
+```
+
+몇 초 뒤 `sw3` 에서 봅니다.
+
+```
+# sw3
+sw3# show interfaces status err-disabled
+sw3# show logging
+```
+
+```
+Port      Name               Status       Reason
+eth2      pc4                err-disabled bpduguard
+```
+
+```
+%SPANTREE-2-BLOCK_BPDUGUARD: Received BPDU on port eth2 with BPDU Guard enabled. Disabling port.
+%PM-4-ERR_DISABLE: bpduguard error detected on eth2, putting eth2 in err-disable state
+```
+
+```labdiagram
+kind: topo
+title: BPDU 가 들어온 포트를 끕니다
+stage: {{ stage }}
+cut: [[pc4, sw3]]
+flows:
+  - { path: [pc4, sw3], tone: warn, labels: [BPDU] }
+```
+
+`pc4` 를 원래대로 되돌립니다.
+
+```bash
+# pc4
+sudo ip link del br0
+```
+
+err-disabled 가 된 포트는 원인을 없애도 저절로 켜지지 않습니다. 껐다 켜야 합니다.
+
+```
+# sw3
+sw3# configure terminal
+sw3(config)# interface eth2
+sw3(config-if)# shutdown
+sw3(config-if)# no shutdown
+sw3(config-if)# end
+sw3# show interfaces status
+```
+
+`eth2` 가 다시 `connected` 입니다.
+
+### 3.4 케이블을 끊고 시간을 잽니다 (할 일 ④)
+
+`pc3` 에서 ping 을 60번 보냅니다. 1초에 하나씩 나가므로 **빠진 개수가 곧 끊긴 초**입니다.
+
+```bash
+# pc3
+ping -c 60 {{ ip.pc5 }}
+```
+
+ping 이 나가는 동안 `sw3` 에서 `sw4` 로 가는 포트를 끕니다.
+
+```
+# sw3
+sw3# configure terminal
+sw3(config)# interface {{ u4 }}
+sw3(config-if)# shutdown
+sw3(config-if)# end
+sw3# show spanning-tree vlan {{ A }}
+```
+
+```
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+eth1                Desg FWD 4         128.1    P2p Edge
+{{ u5 }}                Root LIS 4         128.4    P2p
+```
+
+막혀 있던 `{{ u5 }}` 가 `Root` 가 되었지만 아직 `LIS` 입니다. 15초쯤 지나 다시 치면 `LRN`, 15초 더 지나면 `FWD` 입니다.
+
+```labdiagram
+kind: topo
+title: 30초 뒤 — 돌아가는 길
+stage: {{ stage }}
+cut: [[sw3, sw4]]
+flows:
+  - { path: [pc3, sw3, sw5/{{ x }}, sw4, pc5], tone: va }
+notes: ["pc3 이 보냅니다", "{{ u5 }} 가 열려 sw5 로 갑니다", "sw5 가 sw4 로 보냅니다", "pc5 에 도착합니다"]
+```
+
+ping 이 끝나면 맨 아래 줄을 봅니다.
+
+```
+60 packets transmitted, 30 received, +27 errors, 50% packet loss, time 60279ms
+```
+
+`transmitted` 에서 `received` 를 빼면 30 안팎입니다. 길은 저절로 이어졌지만 30초는 전화도 화상 회의도 끊기는 시간입니다.
+
+끈 포트를 다시 켭니다.
+
+```
+# sw3
+sw3# configure terminal
+sw3(config)# interface {{ u4 }}
+sw3(config-if)# no shutdown
+sw3(config-if)# end
+```
+
+원래 길로 돌아올 때도 30초쯤 끊깁니다. `show spanning-tree vlan {{ A }}` 에서 `{{ u4 }}` 가 `Root FWD` 가 될 때까지 기다립니다.
+
+### 3.5 Rapid PVST+ 로 바꾸고 다시 잽니다 (할 일 ⑤)
+
+스위치 세 대를 모두 바꿉니다. 한 대라도 남으면 그 스위치와는 옛 방식으로 동작합니다.
+
+```
+# sw3
+sw3# configure terminal
+sw3(config)# spanning-tree mode rapid-pvst
+sw3(config)# end
+```
+
+```
+# sw4
+sw4# configure terminal
+sw4(config)# spanning-tree mode rapid-pvst
+sw4(config)# end
+```
+
+```
+# sw5
+sw5# configure terminal
+sw5(config)# spanning-tree mode rapid-pvst
+sw5(config)# end
+```
+
+`sw3` 에서 방식이 바뀌었는지 봅니다. 둘째 줄이 `rstp` 여야 하고, 막힌 자리는 전과 같습니다.
+
+```
+# sw3
+sw3# show spanning-tree vlan {{ A }}
+```
+
+```
+VLAN00{{ A }}
+  Spanning tree enabled protocol rstp
+```
+
+3.4 와 똑같이 재 봅니다. 이번에는 20번이면 충분합니다.
+
+```bash
+# pc3
+ping -c 20 {{ ip.pc5 }}
+```
+
+```
+# sw3
+sw3# configure terminal
+sw3(config)# interface {{ u4 }}
+sw3(config-if)# shutdown
+sw3(config-if)# end
+```
+
+```
+20 packets transmitted, 20 received, 0% packet loss, time 19030ms
+```
+
+하나도 빠지지 않거나 하나쯤 빠집니다. `{{ u5 }}` 가 1초도 안 되어 열렸습니다.
+
+```labdiagram
+kind: path
+title: 같은 케이블을 끊었을 때 멈춘 시간
+nodes: [pc3, pc5]
+cases:
+  - title: "PVST+"
+    hops: [ { from: pc3, stop: pc5, label: "약 30초" } ]
+    tone: warn
+  - title: "Rapid PVST+"
+    hops: [ { from: pc3, to: pc5, label: "1초 안" } ]
+    tone: ok
+```
+
+끈 포트를 켜 둡니다.
+
+```
+# sw3
+sw3# configure terminal
+sw3(config)# interface {{ u4 }}
+sw3(config-if)# no shutdown
+sw3(config-if)# end
+```
+
+---
+
+## 4. 확인한다
+
+`sw3` 에서 막힌 포트만 모아 봅니다.
+
+```
+# sw3
+sw3# show spanning-tree blockedports
+```
+
+```
+Name                 Blocked Interfaces List
+-------------------- ------------------------------------
+VLAN00{{ A }}             {{ u5 }}
+VLAN00{{ B }}             {{ u5 }}
+```
+
+VLAN {{ vlans[999].id }} 줄이 함께 나올 수 있습니다. native VLAN 도 따로 계산하는데, 우리는 VLAN {{ A }} 과 {{ B }} 의 root bridge 만 정했습니다.
+
+`pc3` 에서 `pc5` 로 통신도 확인합니다.
+
+```bash
+# pc3
+ping -c 3 {{ ip.pc5 }}
+```
+
+세 스위치 모두 설정을 저장합니다.
+
+```
+# sw3
+sw3# copy running-config startup-config
+```
+
+```
+# sw4
+sw4# copy running-config startup-config
+```
+
+```
+# sw5
+sw5# copy running-config startup-config
+```
+
+`[OK]` 가 나오면 웹 콘솔의 [검증] 을 누릅니다.
+
+---
+
+## 5. 더 살펴보기
+
+### 5.1 VLAN 마다 root bridge 를 다르게 두면
+
+`sw4` 가 두 VLAN 의 root bridge 이면 `sw3` 의 `{{ u5 }}` 는 평소에 놀고 있습니다. VLAN 마다 계산을 따로 하므로 이렇게 나눌 수 있습니다.
+
+```labdiagram
+kind: topo
+title: VLAN {{ A }} 은 sw4, VLAN {{ B }} 은 sw5 가 root bridge
+stage: {{ stage }}
+flows:
+  - { path: [pc3, sw3, sw4], tone: va, labels: ["", "VLAN {{ A }}"] }
+  - { path: [pc4, sw3, sw5], tone: vb, labels: ["", "VLAN {{ B }}"] }
+```
+
+`sw4` 에는 VLAN {{ A }} 을 `root primary`, VLAN {{ B }} 을 `root secondary` 로 두고 `sw5` 는 반대로 둡니다. 두 케이블을 나눠 쓰고, 한쪽이 끊기면 나머지로 모입니다.
+
+> 실무 — VRRP 를 함께 쓴다면 VLAN 마다 root bridge 와 VRRP master 를 같은 쪽에 둡니다. 다르면 게이트웨이로 가는 프레임이 스위치 사이를 한 번 더 건넙니다.
+
+---
+
+## 6. 따라 하다 막히면
+
+| 화면 | 이유 | 할 일 |
+|---|---|---|
+| `LIS` 나 `LRN` 이 보입니다 | 포트를 여는 중입니다 | 30초 기다렸다가 다시 봅니다 |
+| `This bridge is the root` 가 `sw3` 에 있습니다 | `sw4` 의 priority 가 들어가지 않았습니다 | `sw4` 에서 `show running-config` 를 보고 3.2 를 다시 합니다 |
+| 막힌 포트가 `sw5` 에 있습니다 | `sw5` 가 secondary 가 아닙니다 | 3.2 의 `sw5` 설정을 다시 합니다 |
+| `eth2` 가 `err-disabled` 입니다 | BPDU Guard 가 껐습니다 | `pc4` 에서 `sudo ip link del br0`, 그다음 `shutdown` 과 `no shutdown` |
+| Rapid 인데 30초 끊깁니다 | `rapid-pvst` 가 아닌 스위치가 있거나 PC 포트에 PortFast 가 없습니다 | 세 스위치에서 `protocol rstp` 를 확인합니다 |
+
+어디서 달라졌는지 모르겠으면 [시작 상태로 맞추기] 를 누르고 3.1 부터 다시 하면 됩니다.
+
+---
+
+## 7. 정리
+
+```labdiagram
+kind: flow
+title: 이 포트는 열리는가 막히는가
+rows:
+  - [ { shape: decision, title: "root 까지 가장 가까운가" } ]
+  - [ { label: 예, title: "Root port", lines: ["엽니다"], tone: ok },
+      { label: 아니오, shape: decision, title: "이 케이블을 맡았는가" } ]
+  - [ { label: 예, title: "Designated port", lines: ["엽니다"], tone: ok },
+      { label: 아니오, title: "Alternate port", lines: ["막아 둡니다"], tone: warn } ]
+```
+
+| 확인할 것 | 명령 | 정상이라면 |
+|---|---|---|
+| root bridge 가 누구인가 | `show spanning-tree root` | 중심에 있는 스위치의 MAC 주소 |
+| 막힌 포트가 어디인가 | `show spanning-tree blockedports` | 구성도에서 예상한 자리 |
+| 어느 방식인가 | `show spanning-tree` 둘째 줄 | `rstp` |
+| 스위치가 끈 포트가 있는가 | `show interfaces status err-disabled` | 비어 있습니다 |
+
+---
+
+## 8. 흔한 오해
+
+| 오해 | 사실 |
+|---|---|
+| 막힌 포트는 고장입니다 | 고리를 끊으려고 막아 둔 예비 길입니다. 다른 길이 끊기면 열립니다 |
+| priority 가 클수록 root bridge 가 됩니다 | 작을수록 됩니다 |
+| 성능이 좋은 스위치가 저절로 root bridge 가 됩니다 | 정하지 않으면 MAC 주소로 정해집니다 |
+| PortFast 는 속도를 높이는 설정입니다 | 포트가 열릴 때까지 기다리는 시간을 없앱니다 |
+| 트렁크에도 PortFast 를 켜면 좋습니다 | 스위치를 이은 포트에 켜면 고리가 생길 수 있습니다 |
+
+---
+
+## 다음 — 퀴즈와 검증
+
+1. **퀴즈** — 화면 위의 [퀴즈] 를 눌러 개념을 확인합니다. 틀린 문항에는 다시 읽을 교재 위치가 함께 나옵니다.
+2. **검증** — [검증] 을 누르면 root bridge 와 막힌 포트, PC 포트의 설정을 콘솔이 확인합니다.
+
+둘 다 몇 번이든 다시 할 수 있습니다.
+
+다음 「EtherChannel」에서는 꺼 둔 케이블을 켜고, `sw4` 와 `sw5` 사이의 두 케이블을 함께 씁니다.

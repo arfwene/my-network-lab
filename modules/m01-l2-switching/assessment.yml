@@ -174,7 +174,7 @@ checks:
       host: pc1
       run: "cat /sys/class/net/eth1/operstate"
       expect: "up"
-      hint: "3.1 의 명령으로 eth1 을 보세요. UP 이 아니면 [이 모듈 적용] 을 누르세요"
+      hint: "3.1 의 명령으로 eth1 을 보세요. UP 이 아니면 [시작 상태로 맞추기] 를 누르세요"
 
     - id: same-subnet-ping
       see: "3.2"
@@ -183,7 +183,7 @@ checks:
       host: pc1
       run: "ping -c2 -W2 {{ ip.pc2 }} >/dev/null && echo REACHABLE"
       expect: "REACHABLE"
-      hint: "ip addr show eth1 로 링크와 주소를 먼저 보세요. 다르면 [이 모듈 적용] 을 누르세요"
+      hint: "ip addr show eth1 로 링크와 주소를 먼저 보세요. 다르면 [시작 상태로 맞추기] 를 누르세요"
 
     - id: switch-learned
       see: "3.3"
@@ -203,7 +203,7 @@ checks:
       host: sw1
       run: "bridge link show"
       expect_all: ["eth1", "eth2"]
-      hint: "[이 모듈 적용] 을 누르면 스위치 설정을 다시 넣습니다"
+      hint: "[시작 상태로 맞추기] 를 누르면 스위치 설정을 다시 넣습니다"
 
     - id: no-static-arp
       see: "3.4"

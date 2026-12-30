@@ -4,7 +4,7 @@
 
 usage:  python3 tools/gen-tfvars.py --lab 1 [--stage m11] [--vms m3]
 
-  --vms   이 단계까지 나오는 장비만 만든다 (없으면 전부)
+  --vms   이 범위의 장비만 만든다 (없으면 m 단계 전부). 스위칭 코스까지 켜면 m3+s1
 
 출력:   infra/terraform/envs/lab<N>/lab.auto.tfvars.json
 
@@ -19,8 +19,12 @@ import labdesign as L
 
 def main(lab_id, stage, vms=None):
     # 배선은 늘 전체다. 장비를 나중에 더 켜도 이미 있는 장비의 포트가 바뀌지 않는다.
-    keep = {n["name"] for n in L.TOPO["nodes"] if L.stage_le(n["stage"], vms or stage)}
-    nodes = [c for c in L.all_nodes(lab_id, stage) if c["node"] in keep]
+    vms = vms or stage
+    ends = [s for s in (stage, L.SWITCHING[-1]) if any(r[0] == s[0] for r in vms.split("+"))]
+    keep = {n["name"] for n in L.TOPO["nodes"] if L.reach_has(vms, n["stage"])}
+    nodes = [c for s in ends for c in L.all_nodes(lab_id, s) if c["node"] in keep]
+    bridges = [b for s in ends for b in L.all_bridges(lab_id, s)]
+    rate = {b["name"]: b["rate"] for b in bridges}
     A = L.IPAM["access"]
     data = {
         "lab_id": lab_id,
@@ -39,7 +43,7 @@ def main(lab_id, stage, vms=None):
         "mgmt_gateway": L.mgmt_gateway(lab_id),
         "bridges": [
             {"name": b["name"], "comment": f'lab{lab_id} {b["alias"]} — {b["desc"]}'}
-            for b in L.all_bridges(lab_id, stage)
+            for b in bridges
         ],
         "nodes": [
             {
@@ -60,9 +64,9 @@ def main(lab_id, stage, vms=None):
                 #   관리망만 VLAN 태그를 단다. 전 랩이 같은 브리지를 쓰고 VLAN 으로 갈린다.
                 #   태깅은 브리지가 하므로 게스트는 untagged 만 본다 — 노드 설정은 랩마다 동일하다.
                 "nics": [{"bridge": L.mgmt_bridge_name(), "mac": c["mgmt_mac"],
-                          "purpose": "mgmt", "vlan_id": L.mgmt_vlan(lab_id)}]
+                          "purpose": "mgmt", "vlan_id": L.mgmt_vlan(lab_id), "rate": None}]
                         + [{"bridge": i["bridge"], "mac": i["mac"], "purpose": i["name"],
-                            "vlan_id": None}
+                            "vlan_id": None, "rate": rate.get(i["bridge"])}
                            for i in c["lab_interfaces"]
                            if i.get("bridge") and i["active"]],
             }

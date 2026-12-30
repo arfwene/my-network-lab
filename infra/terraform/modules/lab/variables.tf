@@ -44,6 +44,7 @@ variable "nodes" {
       mac     = string
       purpose = string
       vlan_id = number # 관리망만 태그가 있다. 랩 링크는 null.
+      rate    = optional(number) # 초당 MB. 스위치 사이 링크만 묶는다.
     }))
   }))
 }

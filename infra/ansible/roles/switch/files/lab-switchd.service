@@ -1,0 +1,16 @@
+[Unit]
+Description=my-network-lab :: STP and port security
+After=lab-switch.service
+Requires=lab-switch.service
+PartOf=lab-switch.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/switchd
+ExecStopPost=/usr/local/bin/switchd --block
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

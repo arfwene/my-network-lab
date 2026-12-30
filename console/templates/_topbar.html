@@ -16,7 +16,7 @@
 <header class="top">
   <a class="brand" href="/">{{ site_name }}</a>
 
-  {# 휴대폰에서는 이름 대신 지금 보는 것을 적는다. 배우는 화면에서는 누르면 모듈 목록이 열린다. #}
+  {# 휴대폰에서는 이름 대신 지금 보는 것을 적는다. 배우는 화면에서는 누르면 단원 목록이 열린다. #}
   {% if here == 'lab' and module %}
   <button type="button" class="pick m-only" data-sheet="modules" aria-haspopup="dialog">
     <span class="no" id="pickno">{{ module.id | mno }}</span><span class="t" id="pickname">{{ module.title }}</span></button>

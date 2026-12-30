@@ -91,7 +91,7 @@ QUIET_FIRST = {
 NEXT_HINT = {
     "destroy": "   랩이 지워졌습니다. 다시 하려면 [실습 시작] 을 누르세요.",
     "deploy":  "   가상 장비가 준비됐습니다. 이어서 설정을 올립니다.",
-    "reset":   "   이 모듈의 시작 상태입니다. 터미널에서 실습을 이어 가면 됩니다.",
+    "reset":   "   이 단원의 시작 상태입니다. 터미널에서 실습을 이어 가면 됩니다.",
 }
 
 
@@ -104,32 +104,32 @@ class NotReady(RuntimeError):
         self.health = health
 
 
-# 교육생이 직접 만드는 단계 (config/site.yml). 그 단계의 [이 모듈 적용] 은
+# 교육생이 직접 만드는 단계 (config/site.yml). 그 단계의 [시작 상태로 맞추기] 는
 # 목표가 아니라 **초기 구성**을 놓는다.
 BUILD_STAGES = set(L.SITE.get("console", {}).get("build_stages") or [])
 
 
 def _prev_stage(stage):
-    if stage not in L.STAGES:          # 재시작 전이라 목록이 낡았다
+    if stage not in L.STAGES:          # 스위칭 코스는 단계마다 시작 설정을 그대로 올린다
         return stage
     i = L.STAGES.index(stage)
     return L.STAGES[i - 1] if i > 0 else stage
 
 
 def build_steps(action, lab_id, stage, module=None, vms=None):
-    """(작업 디렉토리, argv) 목록. 셸을 거치지 않는다. vms = 이 단계까지의 장비만 만든다."""
+    """(작업 디렉토리, argv) 목록. 셸을 거치지 않는다. vms = 이 범위의 장비만 만든다."""
     if action not in ACTIONS:
         raise ValueError(f"허용되지 않은 작업: {action}")
-    if stage not in L.STAGES:
+    if stage not in L.ALL_STAGES:
         raise ValueError(f"허용되지 않은 단계: {stage}")
     inv = f"inventory/lab{lab_id}"
     gen = (L.ROOT, [PY, "tools/gen-inventory.py", "--lab", str(lab_id), "--stage", stage])
-    # 직접 만드는 단계에서는 [이 모듈 적용] 이 **한 단계 앞의 설정**을 올린다.
-    #   장비·링크·주소는 이 단계 그대로 두고, 그 모듈에서 배울 것만 비운다.
+    # 직접 만드는 단계에서는 [시작 상태로 맞추기] 가 **한 단계 앞의 설정**을 올린다.
+    #   장비·링크·주소는 이 단계 그대로 두고, 그 단원에서 배울 것만 비운다.
     gen_base = (L.ROOT, [PY, "tools/gen-inventory.py", "--lab", str(lab_id),
                          "--stage", stage, "--config-stage", _prev_stage(stage)]) \
         if stage in BUILD_STAGES else gen
-    if vms is not None and vms not in L.STAGES:
+    if vms is not None and not all(r in L.ALL_STAGES for r in vms.split("+")):
         raise ValueError(f"허용되지 않은 단계: {vms}")
     gen_tf = (L.ROOT, [PY, "tools/gen-tfvars.py", "--lab", str(lab_id)] + (["--vms", vms] if vms else []))
 
@@ -157,7 +157,7 @@ def build_steps(action, lab_id, stage, module=None, vms=None):
         #
         # terraform 이 끝났다는 것은 "VM 을 만들었다" 는 뜻이지 "쓸 수 있다" 는
         # 뜻이 아니다. 게스트는 그때부터 부팅한다. 여기서 기다리지 않으면 바로
-        # 이어지는 [이 모듈 적용] 이 아직 sshd 가 안 뜬 노드에서 UNREACHABLE 로
+        # 이어지는 [시작 상태로 맞추기] 가 아직 sshd 가 안 뜬 노드에서 UNREACHABLE 로
         # 떨어진다 — 어느 노드가 걸릴지는 매번 달라서 증상이 들쭉날쭉하다.
         return [gen_tf,
                 # VM 이 들어갈 풀을 먼저 만든다. Terraform 이 pool_id 로 넣는데
@@ -189,7 +189,7 @@ def build_steps(action, lab_id, stage, module=None, vms=None):
                                      "-e", f"lab_stage={stage}"])]
     if action == "check":
         if not module:
-            raise ValueError("검사에는 모듈이 필요합니다")
+            raise ValueError("검사에는 단원이 필요합니다")
         return [(L.ROOT, [PY, "tools/run-checks.py", "--lab", str(lab_id),
                           "--module", module])]
     raise ValueError(f"허용되지 않은 작업: {action}")

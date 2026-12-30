@@ -1,0 +1,11 @@
+id: m15
+title: "Port security — 허락한 장비만 연결"
+stage: s3
+duration: "1시간 30분"
+competencies: [B3, B2]
+summary: "PC 포트에 연결할 수 있는 MAC 주소를 정하고, 다른 장비를 꽂았을 때 포트가 꺼지는 것을 봅니다."
+objectives:
+  - "포트에 연결할 수 있는 장비를 MAC 주소로 제한하는 이유를 설명할 수 있습니다"
+  - "Port security 를 켜고 허용할 MAC 주소를 등록할 수 있습니다"
+  - "shutdown, restrict, protect 가 위반했을 때 무엇을 하는지 구분할 수 있습니다"
+  - "err-disabled 가 된 포트를 찾아 다시 켤 수 있습니다"

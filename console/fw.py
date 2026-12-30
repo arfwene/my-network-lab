@@ -117,7 +117,7 @@ async def _login(lab_id):
     jar = _jar(done, jar)
     await done.text()
     if done.status not in (302, 303):
-        raise Down("방화벽에 로그인하지 못했습니다. [이 모듈 적용] 을 누른 뒤 다시 열어 주세요")
+        raise Down("방화벽에 로그인하지 못했습니다. [시작 상태로 맞추기] 를 누른 뒤 다시 열어 주세요")
     _cookie[lab_id] = jar
 
 

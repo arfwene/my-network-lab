@@ -16,7 +16,7 @@
 `write memory` 가 저장하는 곳은 둘이다. 켜질 때 각자의 주인이 읽는다.
   /etc/frr/frr.conf          라우팅과 VRRP (FRR)
   /etc/netplan/50-lab.yaml   포트의 주소와 서브인터페이스 (networkd)
-둘 다 [이 모듈 적용] 이 처음 상태로 다시 쓴다.
+둘 다 [시작 상태로 맞추기] 가 처음 상태로 다시 쓴다.
 """
 import fcntl
 import ipaddress
@@ -186,7 +186,7 @@ def save_ports(kept):
             os.fsync(f.fileno())
         os.replace(tmp, NETPLAN)
 
-    put("# router-cli 의 write memory 가 썼다. [이 모듈 적용] 을 누르면 처음 상태로 다시 쓴다.\n"
+    put("# router-cli 의 write memory 가 썼다. [시작 상태로 맞추기] 를 누르면 처음 상태로 다시 쓴다.\n"
         + yaml.safe_dump(conf, sort_keys=False, allow_unicode=True))
     try:
         sh("netplan", "generate")
@@ -708,7 +708,7 @@ def main(argv):
     try:
         cli = Cli()
     except (CliError, TypeError):
-        print("% 라우터가 아직 준비되지 않았습니다. 웹 콘솔에서 [이 모듈 적용] 을 누르세요.")
+        print("% 라우터가 아직 준비되지 않았습니다. 웹 콘솔에서 [시작 상태로 맞추기] 를 누르세요.")
         return 1
     try:
         return (0 if all([cli.execute(x) for x in argv[1::2]]) else 1) if argv else cli.loop()

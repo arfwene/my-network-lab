@@ -19,6 +19,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STAGES = [f"m{i}" for i in range(1, 12)]
+#  스위칭 코스의 단계. m 단계와 장비가 하나도 겹치지 않는 별도의 줄기다.
+SWITCHING = ["s1", "s2", "s3"]
+ALL_STAGES = SWITCHING + STAGES
 
 
 # ----------------------------------------------------------------- 설정 로딩
@@ -267,7 +270,21 @@ def reload():
 
 # ---------------------------------------------------------------- 이름 · 관리망
 def stage_le(a, b):
-    return STAGES.index(a) <= STAGES.index(b)
+    """a 까지 왔을 때 있는 것이 b 에도 있는가. 줄기가 다르면 있을 수 없다."""
+    return a[0] == b[0] and ALL_STAGES.index(a) <= ALL_STAGES.index(b)
+
+
+#  랩 하나에 켜 둘 장비의 범위. 줄기마다 하나씩 적는다: "m3" · "s1" · "m3+s1"
+def reach_has(reach, stage):
+    return any(stage_le(stage, r) for r in reach.split("+") if r)
+
+
+def reach_add(a, b):
+    top = {}
+    for r in f"{a}+{b}".split("+"):
+        if r and (r[0] not in top or stage_le(top[r[0]], r)):
+            top[r[0]] = r
+    return "+".join(top[k] for k in sorted(top))
 
 
 def bridge_name(lab_id, bridge_id):
@@ -291,6 +308,12 @@ def module_name(module_id):
 
 def stage_name(stage):
     """단계(m4)를 그 단계의 모듈 이름으로."""
+    if stage in SWITCHING:
+        for f in sorted((ROOT / "modules").glob("m*/meta.yml")):
+            m = yaml.safe_load(f.read_text(encoding="utf-8"))
+            if m["stage"] == stage:
+                return module_name(m["id"])
+        return str(stage)
     return module_name(f"m{int(str(stage)[1:]):02d}")
 
 
@@ -477,7 +500,7 @@ def _apply_vrrp(node_name, if_name, r, stage):
     # 이 노드가 **설계상** VRRP 라우터라는 표시. 단계와 무관하게 붙인다.
     #   ARP 응답을 포트 단위로 좁히는 sysctl(arp_ignore·arp_announce)은 교육생이
     #   만드는 것이 아니라 랩이 깔아 주는 바탕이다. 그런데 그 설정을 vrrp 키가
-    #   붙었는지로 판단하면, M5 의 [이 모듈 적용] 이 올리는 config_stage=m4 에서는
+    #   붙었는지로 판단하면, M5 의 [시작 상태로 맞추기] 가 올리는 config_stage=m4 에서는
     #   키가 없어 적용되지 않는다. 그러면 교육생이 3장을 다 만들어도 부모 포트가
     #   자기 MAC 으로 ARP 에 답해, 3.5 의 확인(가상 MAC)이 끝내 나오지 않는다.
     r["vrrp_router"] = True
@@ -526,6 +549,7 @@ def node_config(lab_id, node, stage="m11", config_stage=None):
             #  서브인터페이스는 설정이다. 물리 포트는 배선이다.
             "active": stage_le(ist, cs if itf.get("parent") else stage),
             "desc": itf.get("desc"),
+            "off": bool(itf.get("off_until")) and not stage_le(itf["off_until"], cs),
             **{k: v for k, v in r.items() if v is not None},
         })
 
@@ -601,7 +625,7 @@ def mgmt_iface(lab_id):
 def all_bridges(lab_id, stage="m11"):
     """이 랩이 만드는 브리지 = 랩 링크뿐. 관리망은 여기 없다."""
     return [{"id": b["id"], "name": bridge_name(lab_id, b["id"]), "alias": b["alias"],
-             "zone": b["zone"], "stage": b["stage"], "desc": b["desc"]}
+             "zone": b["zone"], "stage": b["stage"], "desc": b["desc"], "rate": b.get("rate")}
             for b in TOPO["bridges"] if stage_le(b["stage"], stage)]
 
 
@@ -664,7 +688,8 @@ def edge_routes(node):
 
 # ------------------------------------------------------------------ 다이어그램
 ZONE_LABEL = {"site-a": "Site-A · 지사", "core": "Core · 백본",
-              "site-b": "Site-B · 데이터센터", "edge": "Edge · 인터넷 경계", "mgmt": "관리망"}
+              "site-b": "Site-B · 데이터센터", "edge": "Edge · 인터넷 경계", "site-c": "Site-C · 본사",
+              "mgmt": "관리망"}
 SHAPE = {"host": ("([", "])"), "switch": ("[", "]"), "router": ("((", "))"),
          "server": ("[(", ")]"), "edge": ("{{", "}}")}
 
@@ -699,7 +724,7 @@ def mermaid(lab_id=1, stage="m11", show_bridge=True):
     #  주는데, 짐작이 빗나가 둘 다 지금 모습으로 그려졌다. mermaid 주석이라
     #  그대로 흘러가도 그림에는 영향이 없다.
     lines = [f"%% lab-stage: {stage}", "graph LR"]
-    for zone in ["site-a", "core", "site-b", "edge"]:
+    for zone in ["site-a", "core", "site-b", "edge", "site-c"]:
         if zone not in by_zone:
             continue
         lines.append(f'  subgraph z_{zone.replace("-", "_")}["{ZONE_LABEL[zone]}"]')
@@ -819,11 +844,13 @@ def doc_context(lab_id=1, stage="m11"):
 
     return {
         "lab_id": lab_id, "stage": stage,
-        # 이 모듈이 **직접 만드는 모듈**인가. [이 모듈 적용] 이 한 단계 앞의 설정을
+        # 이 모듈이 **직접 만드는 모듈**인가. [시작 상태로 맞추기] 가 한 단계 앞의 설정을
         # 올리는 단계들이다 (console.build_stages). 교재의 검증 안내가
-        # 이 값에 따라 달라진다 — 만드는 모듈에서는 [이 모듈 적용] 직후에 검사가
+        # 이 값에 따라 달라진다 — 만드는 모듈에서는 [시작 상태로 맞추기] 직후에 검사가
         # 통과하지 않는다. 그걸 통과한다고 적어 두면 교육생이 검사를 못 믿게 된다.
         "build": stage in set(SITE.get("console", {}).get("build_stages") or []),
+        #  부록의 주소표가 함께 보여 줄, 스위칭 코스의 장비
+        "switching_nodes": all_nodes(lab_id, SWITCHING[-1]),
         "nodes": nodes, "ifs": ifs, "port": port, "end": end, "ip_at": ip_at,
         "netmask": netmask,
         "ip": ip, "ipc": ipc, "mac": mac,

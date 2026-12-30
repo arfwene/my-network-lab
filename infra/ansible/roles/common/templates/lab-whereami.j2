@@ -6,7 +6,7 @@
 # 아직 안 올라간 랩에서도 주소가 있는 것처럼 보인다 — 그게 제일 나쁘다.
 #
 # 이름도 마찬가지다. eth1 같은 이름은 MAC 기준 .link 파일이 붙여 주는데,
-# 그 파일은 [이 모듈 적용] 이 올린다. 적용 전에는 커널 기본 이름(ens19 …)
+# 그 파일은 [시작 상태로 맞추기] 가 올린다. 적용 전에는 커널 기본 이름(ens19 …)
 # 그대로다. 그때 설계 이름을 찍으면 교육생이 표를 보고 그대로 따라 쳤다가
 #   $ sudo ip link set eth1 down
 #   Cannot find device "eth1"
@@ -60,7 +60,7 @@ a=$(live_addr "$dev")
    장비를 파악하는 첫 화면인데. #}
 {# 주소가 없어도 **링크가 내려가 있으면** 설정이 안 올라간 것이 아니다.
    M0 실습 4 가 `ip link set eth1 down` 을 시킨다. 그 상태에서 이 화면이
-   "설정이 안 올라간 상태입니다 — [이 모듈 적용] 을 누르면 올라갑니다" 라고
+   "설정이 안 올라간 상태입니다 — [시작 상태로 맞추기] 를 누르면 올라갑니다" 라고
    하면, 시킨 대로 한 사람이 시킨 것을 되돌리게 된다. #}
 {% if i.ipv4 is defined and i.ipv4 %}
 if [ -z "$a" ]; then
@@ -74,7 +74,7 @@ fi
    교육생이 직접 나눌 것을 미리 알려 주는 것이 된다. #}
 printf '%-10s %-8s %-20s %-14s %s\n' "$dev" \
   "$(live_state "$dev")" "${a:--}" "{{ i.peer | default('-') }}" \
-  "{{ i.desc | default(i.role | default('', true), true) }}{% if i.vlan is defined and i.vlan and stages.index(config_stage | default(lab_stage)) >= stages.index('m2') %} [VLAN {{ i.vlan }}]{% endif %}"
+  "{{ i.desc | default(i.role | default('', true), true) }}{% if i.vlan is defined and i.vlan and (lab_stage[0] == 's' or stages.index(config_stage | default(lab_stage)) >= stages.index('m2')) %} [VLAN {{ i.vlan }}]{% endif %}"
 {% endfor %}
 echo
 # 배열 길이를 세는 bash 문법(달러-중괄호-샵)은 여기서 쓸 수 없다.
@@ -83,14 +83,14 @@ echo
 if [ -n "${RENAMED[*]}" ]; then
   # 여기는 터미널이다. 굵게 표시를 쓰면 별표가 그대로 보인다.
   echo "위 표의 이름은 지금 이 장비에 실제로 있는 이름입니다 — 그대로 치면 됩니다."
-  echo "교재에 나오는 이름은 [이 모듈 적용] 뒤에 붙습니다:"
+  echo "교재에 나오는 이름은 [시작 상태로 맞추기] 뒤에 붙습니다:"
   for r in "${RENAMED[@]}"; do echo "    $r"; done
   echo "    (왼쪽이 교재의 이름, 오른쪽이 지금 이름)"
   echo
 fi
 if [ "$missing" = 1 ]; then
   echo "이 노드에 아직 주소가 없습니다 — 설정이 안 올라간 상태입니다."
-  echo "웹 콘솔에서 [이 모듈 적용] 을 누르면 올라갑니다 (1분쯤)."
+  echo "웹 콘솔에서 [시작 상태로 맞추기] 를 누르면 올라갑니다 (1분쯤)."
   echo
 elif [ "$down_no_addr" = 1 ]; then
   echo "위 표에 down 인 포트가 있습니다. 내려간 포트는 주소도 함께 사라집니다."

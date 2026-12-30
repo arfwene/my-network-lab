@@ -190,7 +190,7 @@ scp /tmp/lab.img root@<proxmox>:/var/lib/vz/template/lab/
 - 장비는 브라우저의 `[터미널]` 에서 연다. 운영 서버에 교육생용 SSH 계정은 없다.
 - 4시간이 지나면 랩을 지운다. 30분 · 10분 전에 알리고, `[연장]` 을 누르면 다시 4시간이 된다.
 - 동시에 실습하는 인원은 `[연결 설정]` 의 랩 수(기본 6)까지다. 자리가 없으면 화면에 안내가 나온다.
-- `[이 모듈 적용]` 은 장비를 그 모듈의 시작 상태로 되돌린다.
+- `[시작 상태로 맞추기]` 는 장비를 그 단원의 시작 상태로 되돌린다.
 - 랩 현황과 빌린 사람이 없는 랩은 `[계정과 랩]` 에 나온다. 지우는 것도 거기서 한다.
 - SSH 가 끊긴 장비는 Proxmox 콘솔 화면으로 들어간다. 계정과 비밀번호는 `[계정과 랩]` 의 「Proxmox 에서 장비 화면을 직접 열 때」 에 있다.
 
@@ -274,7 +274,7 @@ sudo systemctl restart my-network-lab
 
 - **재시작을 빼면 증상이 헷갈린다.** 교재·화면(Jinja)은 요청마다 다시 읽지만 **라우트와 설계(`design/*.yml`)는 프로세스 기동 시 한 번** 읽는다 → 새 버튼은 보이는데 누르면 `{"detail":"Not Found"}`.
 - 확인: `curl -s http://127.0.0.1:8080/healthz` 의 `modules` 수 = `ls -d modules/m*/ | wc -l`.
-- **Ansible 역할이 바뀐 갱신이면** 랩에 `[이 모듈 적용]` 을 한 번 더 눌러야 반영된다.
+- **Ansible 역할이 바뀐 갱신이면** 랩에 `[시작 상태로 맞추기]` 를 한 번 더 눌러야 반영된다.
 - 브라우저는 강제 새로고침(Ctrl+Shift+R).
 - `make console` 로 띄웠다면 그 창에서 Ctrl+C 후 재실행.
 
@@ -284,7 +284,7 @@ sudo systemctl restart my-network-lab
 |---|---|
 | 상태 점검 | `[관리자 → 설치]` 또는 `make doctor` |
 | 서비스 상태 · 로그 | `systemctl status my-network-lab` · `journalctl -u my-network-lab -f` |
-| 랩 초기화 | `[이 모듈 적용]` 또는 `make reset LAB=1 STAGE=m4` |
+| 랩 초기화 | `[시작 상태로 맞추기]` 또는 `make reset LAB=1 STAGE=m4` |
 | 랩 삭제 | `[관리자 → 계정과 랩]` 의 `[지우기]` 또는 `cd infra/terraform/envs/lab1 && terraform destroy` |
 | 계정 목록 | `[관리자 → 계정과 랩]` 또는 `make users` |
 
@@ -354,13 +354,13 @@ sudo rm /etc/systemd/system/my-network-lab.service && sudo systemctl daemon-relo
 | `[관리자 → 설치]` 점검 | `make doctor` |
 | `[관리망 브리지 만들기]` | `make mgmt LABS=9` |
 | `[실습 시작]` | `make deploy LAB=1` → `make config LAB=1 STAGE=m3` |
-| `[이 모듈 적용]` | `make reset LAB=1 STAGE=m3` |
+| `[시작 상태로 맞추기]` | `make reset LAB=1 STAGE=m3` |
 | `[검증]` 탭 | `python3 tools/run-checks.py --lab 1 --module m03` |
 | `[연결 확인]` | `make verify LAB=1 STAGE=m3` |
 | `[계정과 랩]` | `python3 tools/console-user.py add trainee01` |
 | 교재 · 부록 파일로 뽑기 | `make gen LAB=1` (인쇄 · 오프라인 배포용. 화면은 이 파일 없이도 나온다) |
 
-> **`make reset` 은 콘솔의 `[이 모듈 적용]` 과 한 곳에서 다르다.** 교육생이 직접 만드는 단계
+> **`make reset` 은 콘솔의 `[시작 상태로 맞추기]` 와 한 곳에서 다르다.** 교육생이 직접 만드는 단계
 > (`config/site.yml` 의 `console.build_stages`) 에서 콘솔은 **한 단계 앞의 설정**만 올려 교재 3장이
 > 채울 자리를 비워 둔다. CLI 로 같은 상태를 만들려면 인벤토리부터 그렇게 만든다:
 > `python3 tools/gen-inventory.py --lab 1 --stage m3 --config-stage m2` 후 `make reset STAGE=m3`.

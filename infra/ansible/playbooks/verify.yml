@@ -18,8 +18,19 @@
       register: link_state
       changed_when: false
       failed_when: link_state.stdout != 'up'
-      loop: "{{ lab_interfaces | selectattr('active') | selectattr('bridge_id') | list }}"
+      loop: "{{ lab_interfaces | selectattr('active') | selectattr('bridge_id') | rejectattr('off') | list }}"
       loop_control: {label: "{{ inventory_hostname }}:{{ item.name }}"}
+
+    # ---- 스위칭 코스 : 스위치를 두 대 거친 L2 통신 ----
+    - name: "[S1+] pc3 -> pc5 (스위치 두 대를 거친 같은 VLAN)"
+      # 기본 STP 는 포트를 여는 데 30초가 걸린다.
+      ansible.builtin.command: ping -c2 -W2 {{ ipv4.segments.vlan10.hosts.pc5 }}
+      register: l2
+      until: l2.rc == 0
+      retries: 20
+      delay: 3
+      changed_when: false
+      when: inventory_hostname == 'pc3' and lab_stage[0] == 's'
 
     # ---- M1 : 같은 대역 L2 통신 ----
     - name: "[M1] pc1 -> pc2 (같은 대역, L2)"

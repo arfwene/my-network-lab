@@ -11,6 +11,7 @@
   const keep = () => { try { sessionStorage.setItem(KEY, JSON.stringify(m)); } catch (e) {} };
   const page = document.body.classList.contains('termpage');   // 터미널만 있는 탭인가
   const live = new Map();                 // 터미널 id -> { x, fit, el, at, dead, quiet }
+  const under = new Map();                // 터미널 id -> 그 칸에 먼저 있던 터미널. 닫으면 되돌린다
   let es = null, lib = null;
 
   const nodes = () => window.lab?.state.nodes || [];
@@ -59,10 +60,12 @@
   function mount(sid, node, fresh) {
     const el = document.createElement('div');
     el.className = 'tty'; el.dataset.s = sid;
-    el.innerHTML = '<div class="tbar"></div><div class="tscr"></div>';
+    el.innerHTML = '<div class="tbar" draggable="true"><span></span><select aria-label="칸 옮기기"></select></div><div class="tscr"></div>';
     $('.ttys').append(el);
     el.addEventListener('focusin', () => { if (m.on !== sid) { m.on = sid; draw(); keep(); } });
-    el.firstChild.onclick = () => live.get(sid)?.x.focus();
+    el.firstChild.onclick = e => { if (e.target.tagName !== 'SELECT') live.get(sid)?.x.focus(); };
+    el.firstChild.ondragstart = e => drag(e, sid);
+    el.querySelector('select').onchange = e => place(sid, +e.target.value);
     const x = new Terminal({
       fontFamily: '"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,"D2Coding",monospace',
       fontSize: small.matches ? 12 : 13, lineHeight: 1.25, cursorBlink: true, scrollback: 5000,
@@ -136,6 +139,7 @@
       const j = await connect(tab.node), at = m.p.indexOf(sid);
       drop(sid, true);
       if (at >= 0) m.p[at] = j.s;
+      if (under.has(sid)) under.set(j.s, under.get(sid));
       m.tabs.splice(i, 0, { s: j.s, node: tab.node });
       m.on = j.s;
       mount(j.s, tab.node, true);
@@ -148,10 +152,15 @@
     t?.x.dispose(); t?.el.remove();
     live.delete(sid);
     m.tabs.splice(i, 1);
-    const at = m.p.indexOf(sid);
+    const at = m.p.indexOf(sid), was = m.on === sid;
     if (at >= 0) m.p[at] = '';
-    if (m.on === sid) m.on = (m.tabs[i] || m.tabs[i - 1] || {}).s || '';
-    if (at >= 0 && m.on && !m.p.includes(m.on)) m.p[at] = m.on;
+    if (was) m.on = (m.tabs[i] || m.tabs[i - 1] || {}).s || '';
+    if (silent || at < 0 || count() === 1) return;
+    // 빈 칸에는 그 자리에 먼저 있던 것, 없으면 가려져 있던 것을 되돌린다
+    const hidden = m.tabs.map(t => t.s).filter(s => !m.p.includes(s));
+    const back = hidden.includes(under.get(sid)) ? under.get(sid) : hidden.at(-1);
+    if (back) { m.p[at] = back; if (was) m.on = back; }
+    under.delete(sid);
   }
 
   // ------------------------------------------------------------ 분할 화면
@@ -162,10 +171,45 @@
     const has = new Set(m.tabs.map(t => t.s));
     m.p = Array.from({ length: m.n }, (_, i) => has.has(m.p[i]) && m.p.indexOf(m.p[i]) === i ? m.p[i] : '');
     last = Math.min(last, m.n - 1);
-    if (m.on && !m.p.includes(m.on)) m.p[last] = m.on;
+    if (m.on && !m.p.includes(m.on)) {    // 빈 칸부터 쓰고, 없으면 쓰던 칸에 놓는다
+      let at = m.p.indexOf('');
+      if (at < 0) { at = last; under.set(m.on, m.p[at]); }
+      m.p[at] = m.on;
+    }
     if (m.on) last = m.p.indexOf(m.on);
     return m.p;
   }
+  function place(sid, i) {                // 고른 칸으로 옮긴다. 그 칸에 있던 것과는 자리를 바꾼다
+    const from = m.p.indexOf(sid), was = m.p[i];
+    if (from === i || !live.has(sid)) return;
+    if (from >= 0) m.p[from] = was; else if (was) under.set(sid, was);
+    m.p[i] = sid;
+    m.on = sid;
+    show();
+  }
+  function drag(e, sid) {
+    if (count() === 1) return e.preventDefault();
+    e.dataTransfer.setData('text/x-term', sid);
+    e.dataTransfer.effectAllowed = 'move';
+  }
+  // 끌어온 것이 터미널일 때만 받는다. 글자를 끌어다 놓는 것은 터미널에 맡긴다.
+  const over = e => e.dataTransfer?.types.includes('text/x-term') && e.target.closest('.tty,.tcell');
+  const aim = el => box.querySelectorAll('.aim').forEach(v => v !== el && v.classList.remove('aim'));
+  $('.ttys').addEventListener('dragover', e => {
+    const el = over(e);
+    if (!el) return;
+    e.preventDefault();
+    aim(el); el.classList.add('aim');
+  }, true);
+  $('.ttys').addEventListener('dragleave', e => { if (!$('.ttys').contains(e.relatedTarget)) aim(); });
+  $('.ttys').addEventListener('drop', e => {
+    const el = over(e);
+    if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    aim();
+    place(e.dataTransfer.getData('text/x-term'), +el.dataset.i);
+  }, true);
+  document.addEventListener('dragend', () => aim());
   function split(n) {
     const seen = cells().filter(Boolean);
     m.n = n;
@@ -191,6 +235,7 @@
 
   // ------------------------------------------------------------ 그리기
   function tell(msg) { $('.ttymsg').textContent = msg; $('.ttymsg').hidden = !msg; }
+  const names = new Map();                // 터미널 id -> 탭에 적은 이름
   function draw() {
     const n = {};
     $('.ttabs').innerHTML = '';
@@ -201,8 +246,19 @@
       b.className = 'ttab' + (t.s === m.on ? ' on' : '') + (live.get(t.s)?.dead ? ' dead' : '');
       b.innerHTML = '<button type="button" role="tab"></button><button type="button" class="x">×</button>';
       b.firstChild.textContent = name;
+      names.set(t.s, name);
+      const at = count() > 1 ? m.p.indexOf(t.s) : -1;
+      if (at >= 0) b.firstChild.insertAdjacentHTML('afterbegin', `<i>${at + 1}</i>`);
+      b.draggable = true;
+      b.ondragstart = e => drag(e, t.s);
       const bar = live.get(t.s)?.el.firstChild;
-      if (bar) { bar.textContent = name; bar.parentNode.classList.toggle('on', t.s === m.on); }
+      if (bar) {
+        bar.firstChild.textContent = name;
+        bar.parentNode.classList.toggle('on', t.s === m.on);
+        const sel = bar.lastChild;        // 펼쳐 둔 목록이 닫히지 않게 바뀐 때만 고친다
+        if (sel.length !== m.n) sel.replaceChildren(...Array.from({ length: m.n }, (_, i) => new Option(`${i + 1}번 칸`, i)));
+        if (at >= 0 && +sel.value !== at) sel.value = at;
+      }
       b.firstChild.setAttribute('aria-selected', t.s === m.on);
       b.firstChild.onclick = () => { m.on = t.s; show(); };
       b.lastChild.setAttribute('aria-label', `${name} 닫기`);
@@ -238,17 +294,29 @@
     const n = count(), p = cells(), on = m.tabs.length > 0;
     $('.ttys').dataset.n = on ? n : 1;
     box.querySelectorAll('.tcell').forEach(c => c.remove());
-    const put = (el, i) => { el.style.gridArea = `${(i >> 1) + 1} / ${i % 2 + 1}`; };
+    const put = (el, i) => { el.dataset.i = i; el.style.gridArea = `${(i >> 1) + 1} / ${i % 2 + 1}`; };
     live.forEach((t, s) => { const i = p.indexOf(s); t.el.hidden = i < 0; if (i >= 0) put(t.el, i); });
+    draw();
     if (on && n > 1) p.forEach((s, i) => {
       if (s) return;
       const c = document.createElement('div');
-      c.className = 'tcell'; c.innerHTML = '<p>이 칸에 열 장비를 고르세요</p>';
+      c.className = 'tcell';
+      const have = document.createElement('div');
+      have.className = 'ttypick';
+      m.tabs.forEach(t => {
+        const b = document.createElement('button'), at = p.indexOf(t.s);
+        b.type = 'button'; b.className = 'btn';
+        b.textContent = names.get(t.s) + (at < 0 ? '' : ` · ${at + 1}번 칸`);
+        b.onclick = () => place(t.s, i);
+        have.append(b);
+      });
+      c.innerHTML = `<b>${i + 1}번 칸</b><p>열려 있는 터미널 가져오기</p><p>새로 열기</p>`;
+      c.children[1].after(have);
       c.append(picks(i)); put(c, i);
       $('.ttys').append(c);
     });
     box.querySelectorAll('.tsplit button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.n === m.n));
-    draw(); keep();
+    keep();
     if (m.open) requestAnimationFrame(() => { fitNow(); live.get(m.on)?.x.focus(); });
   }
   // 휴대폰에서는 화면을 통째로 덮는다. [뒤로] 를 누르면 터미널부터 접는다.

@@ -6,15 +6,13 @@
   let es = null;
 
   const curModule = () => $('.tabs')?.dataset.module || '';
-  const need = () => $('.tabs')?.dataset.stage || '';
 
   // ------------------------------------------------------------ 확인 모달
   //  경고 문구 + 영향 범위를 보여주고, 최종 확인 버튼을 따로 누르게 한다.
-  const up = s => (s || '').toUpperCase();
   const MODAL = {
     reset: {
-      title: () => `랩을 ${up(need())} 시작 상태로 맞출까요?`,
-      body: `<p>이 모듈의 처음 상태로 맞춥니다.</p>
+      title: '랩을 시작 상태로 맞출까요?',
+      body: `<p>이 단원의 처음 상태로 맞춥니다.</p>
         <ul><li>장비에서 직접 넣은 설정은 지워집니다</li>
         <li>퀴즈와 통과 기록은 그대로 남습니다</li></ul>`,
       ok: '맞추기'
@@ -48,9 +46,9 @@
     });
   }
 
-  // ------------------------------------------------------------ 모듈 전환
-  //  본문과 함께 왼쪽 목록·오른쪽 패널도 서버가 그 모듈로 그린 것으로 바꾼다.
-  //  하나만 바꾸면 나머지가 앞 모듈의 것을 계속 보여 준다.
+  // ------------------------------------------------------------ 단원 전환
+  //  본문과 함께 왼쪽 목록·오른쪽 패널도 서버가 그 단원으로 그린 것으로 바꾼다.
+  //  하나만 바꾸면 나머지가 앞 단원의 것을 계속 보여 준다.
   async function refreshAround(id) {
     try {
       const r = await fetch(`/learn?m=${encodeURIComponent(id)}`);
@@ -154,7 +152,7 @@
   });
 
   // ------------------------------------------------------------ 휴대폰에서 아래에서 올라오는 창
-  //  모듈 목록(.modules)과 내 랩(.side)이 넓은 화면에서는 양옆 칸이고, 좁은 화면에서는 이 창이다.
+  //  단원 목록(.modules)과 내 랩(.side)이 넓은 화면에서는 양옆 칸이고, 좁은 화면에서는 이 창이다.
   //  휴대폰의 [뒤로] 는 창부터 닫는다.
   let sheet = '', opener = null, backing = false;
   function openSheet(name, from) {
@@ -402,7 +400,7 @@
 
   // ------------------------------------------------------ 배우는 순서 접기
   //  값은 이 브라우저에 남고, <head> 의 짧은 스크립트가 그리기 전에 표시를 박는다.
-  //  왼쪽 칸은 모듈을 옮길 때 다시 그려지므로 단추가 아니라 문서에서 받는다.
+  //  왼쪽 칸은 단원을 옮길 때 다시 그려지므로 단추가 아니라 문서에서 받는다.
   document.addEventListener('click', e => {
     if (!e.target.closest('.foldbtn')) return;
     const root = document.documentElement, on = root.dataset.fold !== '1';
@@ -435,6 +433,26 @@
   addEventListener('resize', checkPcView);
   checkPcView();
 
+  // ------------------------------------------------------------ 움직이는 그림
+  //  멈추면 그 자리에 멈춘 그림을 두고, 다시 누르면 처음부터 움직인다.
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const label = b => { b.textContent = b.dataset.stop ? '처음부터 보기' : '멈추기'; };
+  const readyAnim = () => $$('.animbtn').forEach(b => {
+    if (!b.dataset.set) { b.dataset.set = '1'; if (still.matches) b.dataset.stop = '1'; label(b); }
+  });
+  let plays = 0;
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.animbtn');
+    if (!b) return;
+    const box = b.closest('.anim'), stop = !b.dataset.stop;
+    box.querySelector('source')?.remove();
+    box.querySelector('img').src = stop ? box.dataset.still : box.dataset.src + '&n=' + ++plays;
+    if (stop) b.dataset.stop = '1'; else delete b.dataset.stop;
+    label(b);
+  });
+  new MutationObserver(readyAnim).observe(document.body, { childList: true, subtree: true });
+  readyAnim();
+
   // ------------------------------------------------------------ 그림 크게 보기
   //  토폴로지 SVG 는 선이 가늘어 작게 나오면 읽을 수 없다. 원본을 복제해 띄운다 —
   //  옮기면 원래 자리가 비고, 닫을 때 되돌려 놓는 일이 남는다.
@@ -449,7 +467,7 @@
     if (dl) { if (href) dl.href = href; dl.hidden = !href; }
     lb.hidden = false;
   }
-  //  토폴로지는 단계로, 교재 구성도는 '모듈:몇 번째' 로 가리킨다.
+  //  토폴로지는 단계로, 교재 구성도는 '단원:몇 번째' 로 가리킨다.
   function diaHref(el) {
     if (el.dataset.stage) return '/topology.drawio?stage=' + encodeURIComponent(el.dataset.stage);
     if (el.dataset.dia) {
@@ -504,7 +522,7 @@
         if (!d || d.status !== 'ok') return;
         consoleBox.hidden = true;
       }
-      // 기다리는 동안 다른 모듈로 옮겨 갔으면 그 화면을 빼앗지 않는다.
+      // 기다리는 동안 다른 단원으로 옮겨 갔으면 그 화면을 빼앗지 않는다.
       if (curModule() !== mid || $('.tab.on')?.dataset.kind !== phase) return;
       await loadModule(mid, phase);
       $('#assess .verdict')?.scrollIntoView({ block: 'nearest' });

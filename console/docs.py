@@ -1,4 +1,4 @@
-"""모듈 교재를 랩별로 렌더링하고 HTML 로 바꾼다. 다이어그램은 인라인 SVG 로 치환한다."""
+"""단원 교재를 랩별로 렌더링하고 HTML 로 바꾼다. 다이어그램은 인라인 SVG 로 치환한다."""
 import re
 import struct
 import sys
@@ -38,7 +38,7 @@ def get(module_id):
 
 
 # ------------------------------------------------------------------ 부록
-#  부록은 모듈이 아니다 — 통과 게이팅도 퀴즈도 없고, 처음부터 전부 열려 있다.
+#  부록은 단원이 아니다 — 통과 게이팅도 퀴즈도 없고, 처음부터 전부 열려 있다.
 #  과정 중에는 곁에 두고 보고, 수료 후에는 현장에서 꺼내 보는 문서다.
 APX = L.ROOT / "docs/appendix"
 
@@ -82,13 +82,13 @@ def render_markdown(module, lab_id, kind="README"):
 
 
 def diagram_specs(module, lab_id):
-    """그 모듈 교재에 든 구성도 스펙을 나온 순서대로. 내려받기가 n 번째를 찾는다."""
+    """그 단원 교재에 든 구성도 스펙을 나온 순서대로. 내려받기가 n 번째를 찾는다."""
     md = render_markdown(module, lab_id) or ""
     return DIAGRAM_FENCE.findall(md)
 
 
 def captions(module, lab_id=1):
-    """구성도의 장비 아래에 적을 글자. 모듈이 시작하는 주소가 단계의 완성된 주소와 다를 때 meta.yml 에 적는다."""
+    """구성도의 장비 아래에 적을 글자. 단원이 시작하는 주소가 단계의 완성된 주소와 다를 때 meta.yml 에 적는다."""
     ctx = L.doc_context(lab_id, module["stage"])
     return {n: [Template(s).render(**ctx) for s in v]
             for n, v in (module.get("captions") or {}).items()}
@@ -104,7 +104,7 @@ def to_html(text, module=None):
 
     def swap(m):
         body = m.group(1)
-        # 그림이 스스로 밝힌 단계를 쓴다. 없으면 이 모듈의 단계로 그린다.
+        # 그림이 스스로 밝힌 단계를 쓴다. 없으면 이 단원의 단계로 그린다.
         # 예전에는 노드 수로 짐작했는데, 전체 토폴로지의 노드가 기준치에 못 미쳐
         # 어떤 그림도 "전체" 로 판정되지 않았다 — M0 의 "최종 모습" 이 M1 로 그려졌다.
         mark = STAGE_MARK.search(body)
@@ -148,11 +148,13 @@ def to_html(text, module=None):
 
 
 # 교재에 넣은 화면 그림. 크기를 미리 적어 두면 그림이 뜰 때 글이 밀리지 않고, 쪽을 나눌 때 높이도 잴 수 있다.
-IMG = re.compile(r'<img alt="([^"]*)" src="/static/doc/([\w-]+\.png)" ?/?>')
+IMG = re.compile(r'<img alt="([^"]*)" src="/static/doc/([\w-]+\.(?:png|webp))" ?/?>')
 
 
 def _sized(m):
     f = Path(__file__).resolve().parent / "static/doc" / m.group(2)
+    if f.suffix == ".webp":
+        return _moving(m.group(1), f)
     w, h = struct.unpack(">II", f.read_bytes()[16:24])
     # 세로로 긴 입력 화면은 줄여서 보여 준다. 다 보려고 여러 번 내리지 않게 한다.
     if h > w:
@@ -161,8 +163,24 @@ def _sized(m):
             f'src="/static/doc/{m.group(2)}?v={int(f.stat().st_mtime)}">')
 
 
+def _moving(alt, f):
+    """움직이는 그림(tools/anim.py). 멈추고 처음부터 다시 볼 수 있게 단추를 붙인다.
+
+    움직임을 줄이도록 설정한 사람에게는 멈춘 그림이 먼저 나온다.
+    """
+    with f.open("rb") as fh:
+        b = fh.read(30)                      # VP8X 머리말의 24~29 번째 바이트가 폭과 높이다
+    w, h = (int.from_bytes(b[i:i + 3], "little") + 1 for i in (24, 27))
+    v = int(f.stat().st_mtime)
+    src, still = (f"/static/doc/{n}?v={v}" for n in (f.name, f"{f.stem}-still.webp"))
+    return (f'<span class="anim" data-src="{src}" data-still="{still}"><picture>'
+            f'<source media="(prefers-reduced-motion: reduce)" srcset="{still}">'
+            f'<img class="shot" alt="{alt}" width="{w * 6 // 10}" height="{h * 6 // 10}" loading="lazy" src="{src}">'
+            f'</picture><button type="button" class="animbtn">멈추기</button></span>')
+
+
 # ------------------------------------------------------------------ 쪽 나누기
-#  교재 한 편을 한 화면에 다 펴면 뒤 모듈로 갈수록 끝이 보이지 않는다.
+#  교재 한 편을 한 화면에 다 펴면 뒤 단원으로 갈수록 끝이 보이지 않는다.
 #  제목(##·###·####) 앞에서만 자르고, 짧은 절은 같은 장 안에서 한 쪽으로 묶는다.
 #  교재 원본에는 쪽을 적지 않는다. 절을 더하거나 줄여도 여기서 다시 나뉜다.
 PAGE_WEIGHT = 1800          # 한 쪽의 높이(px). PC 화면 두 번 남짓 내리면 끝나는 길이다

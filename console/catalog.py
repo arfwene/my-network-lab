@@ -36,7 +36,7 @@ def course_of(module_id):
 
 
 def name(module_id):
-    """화면과 교재가 모듈을 부르는 이름. 제목에서 「 — 」 앞부분이다."""
+    """화면과 교재가 단원을 부르는 이름. 제목에서 「 — 」 앞부분이다."""
     return L.module_name(module_id)
 
 
@@ -47,9 +47,9 @@ def number(module_id):
 
 
 def missing(c, done):
-    """이 코스를 열기 전에 마쳐야 하는데 아직인 것. [모듈 id]
+    """이 코스를 열기 전에 마쳐야 하는데 아직인 것. [단원 id]
 
-    done: 통과한 모듈 id 의 집합. requires 의 코스는 그 코스의 모든 모듈로 푼다.
+    done: 통과한 단원 id 의 집합. requires 의 코스는 그 코스의 모든 단원으로 푼다.
     """
     by = {x["id"]: x["modules"] for x in courses()}
     need = []

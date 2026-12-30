@@ -69,9 +69,12 @@ def drawio(spec, title="구성도"):
         dash = ";dashed=1" if "dash" in l["cls"] else ""
         color = next((c for k, c in LINE.items() if k in l["cls"].split()), "#666666")
         end = "classic" if l["arrow"] else "none"
+        # 비스듬한 선을 직각 선으로 내보내면 꺾인다. 그 선만 그린 그대로 긋는다
+        slant = any(abs(ax - bx) > 1 and abs(ay - by) > 1 for (ax, ay), (bx, by) in zip(pts, pts[1:]))
+        style = "" if slant else "edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;"
         cells.append(
-            f'<mxCell id="{nid()}" value="" style="edgeStyle=orthogonalEdgeStyle;'
-            f'rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow={end};'
+            f'<mxCell id="{nid()}" value="" style="{style}'
+            f'rounded=1;html=1;endArrow={end};'
             f'strokeColor={color};strokeWidth=2{dash};" edge="1" parent="1">'
             f'<mxGeometry relative="1" as="geometry">'
             f'<mxPoint x="{pts[0][0]*S:.0f}" y="{pts[0][1]*S:.0f}" as="sourcePoint"/>'

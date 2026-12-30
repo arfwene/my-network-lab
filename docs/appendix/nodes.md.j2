@@ -36,6 +36,18 @@ VLAN{{ vlans[10].id }} 과 VLAN{{ vlans[20].id }} 의 IPv4 게이트웨이는 �
 {%- endfor %}
 {% endfor %}
 
+### Site-C (본사) — 스위칭 코스의 장비
+
+| 장비 | 포트 | 연결된 장비 | IPv4 |
+|---|---|---|---|
+{%- for n in switching_nodes %}
+{%- for i in n.lab_interfaces %}
+| {{ '`' ~ n.node ~ '`' if loop.first }} | `{{ i.name }}` | `{{ i.peer }}`{% if i.mode == 'trunk' %} (trunk){% elif n.node_role == 'switch' %} (VLAN{{ i.vlan }}){% endif %} | {{ '`' ~ i.ipv4 ~ '`' if i.get('ipv4') else '—' }} |
+{%- endfor %}
+{%- endfor %}
+
+이 장비들은 다른 구역과 이어져 있지 않고, 스위칭 코스의 랩에만 있습니다.
+
 스위치의 포트에는 IP 주소가 없습니다.
 
 ---

@@ -166,7 +166,7 @@ r1(config-subif)# end
 
 VLAN 10 을 받는 서브인터페이스를 만들고 주소를 줍니다 (router-on-a-stick). 확인은 `show ip interface brief` 로 합니다.
 
-### 스위치 (`sw1` · `sw2`)
+### 스위치 (`sw1` ~ `sw5`)
 
 ```
 # sw1
@@ -186,6 +186,29 @@ sw1# show running-config
 | `switchport trunk allowed vlan add 30` | 트렁크에 VLAN 을 추가합니다. `add` 를 빠뜨리면 목록이 바뀝니다 |
 | `switchport trunk native vlan 999` | 태그 없이 보낼 VLAN 을 정합니다 |
 | `copy running-config startup-config` | 설정을 저장합니다 |
+
+STP 와 EtherChannel, port security 는 `sw3` ~ `sw5` 에서 다룹니다.
+
+```
+# sw3
+sw3> enable
+sw3# show spanning-tree vlan 10
+sw3# show spanning-tree blockedports
+sw3# show etherchannel summary
+sw3# show port-security interface eth1
+sw3# show interfaces status err-disabled
+sw3# show logging
+```
+
+| 명령 | 하는 일 |
+|---|---|
+| `spanning-tree mode rapid-pvst` | 끊긴 길을 1초 안에 우회합니다. 스위치마다 칩니다 |
+| `spanning-tree vlan 10 root primary` | 그 VLAN 의 root bridge 로 만듭니다 |
+| `spanning-tree portfast` | PC 포트를 기다리지 않고 엽니다 |
+| `spanning-tree portfast bpduguard default` | PortFast 포트에 스위치를 꽂으면 끕니다 |
+| `channel-group 1 mode active` | 포트를 LACP 로 묶습니다. 양쪽 스위치에 칩니다 |
+| `switchport port-security` | 포트에 등록된 MAC 주소만 받습니다 |
+| `shutdown` + `no shutdown` | err-disabled 가 된 포트를 다시 켭니다. 원인을 먼저 없앱니다 |
 
 ## 7. 캡처 (「패킷 분석」)
 

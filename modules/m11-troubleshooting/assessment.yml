@@ -1,6 +1,6 @@
-# 「장애 진단」 평가 — 퀴즈(방법론·판단) + 검사(앞 모듈 전체 재사용)
+# 「장애 진단」 평가 — 퀴즈(방법론·판단) + 검사(앞 단원 전체 재사용)
 #
-#   검사는 **앞 모듈에서 그대로 가져온다** (PLAN 6.6).
+#   검사는 **앞 단원에서 그대로 가져온다** (PLAN 6.6).
 #   복사하지 않고 참조로 가져오는 이유: 원본 검사를 고쳤을 때 「장애 진단」 만 낡는 것을 막는다.
 quiz:
   pass_score: 100
@@ -232,7 +232,7 @@ checks:
         echo END
       expect: END
       expect_none: ["="]
-      hint: "`show ip interface brief` 로 어느 포트가 꺼졌는지 봅니다. [이 모듈 적용] 을 누르면 설계대로 켜집니다."
+      hint: "`show ip interface brief` 로 어느 포트가 꺼졌는지 봅니다. [시작 상태로 맞추기] 를 누르면 설계대로 켜집니다."
 
     - id: r5-links
       see: "3.1"
@@ -249,7 +249,7 @@ checks:
       expect_none: ["="]
       hint: |
         r5 는 BACKUP 이라 평소에 트래픽이 지나지 않습니다. 꺼져 있어도 통신은 되므로 따로 확인합니다.
-        [이 모듈 적용] 을 누르면 설계대로 켜집니다.
+        [시작 상태로 맞추기] 를 누르면 설계대로 켜집니다.
 
     - id: r3-links
       see: "3.1"
@@ -279,7 +279,7 @@ checks:
         echo END
       expect: END
       expect_none: ["="]
-      hint: "`show ip interface brief` 로 어느 포트가 꺼졌는지 봅니다. [이 모듈 적용] 을 누르면 설계대로 켜집니다."
+      hint: "`show ip interface brief` 로 어느 포트가 꺼졌는지 봅니다. [시작 상태로 맞추기] 를 누르면 설계대로 켜집니다."
 
     - id: sw2-ports
       see: "5"
@@ -288,7 +288,7 @@ checks:
       host: sw2
       run: bridge link show
       expect_all: [eth1, eth2, eth3, eth4]
-      hint: "서버 셋(web·ftp·dns)과 r4 가 이 스위치에 붙어 있습니다. 하나가 빠지면 그 서버만 통신이 안 됩니다. [이 모듈 적용] 을 누르세요."
+      hint: "서버 셋(web·ftp·dns)과 r4 가 이 스위치에 붙어 있습니다. 하나가 빠지면 그 서버만 통신이 안 됩니다. [시작 상태로 맞추기] 를 누르세요."
 
     - id: dns-reachable
       see: "5"
@@ -297,7 +297,7 @@ checks:
       host: dns
       run: ss -lnH 'sport = :53' | wc -l
       expect_regex: "^[1-9]"
-      hint: "DNS 서비스가 멈췄거나 dns 노드가 꺼져 있습니다. [이 모듈 적용] 을 누르세요."
+      hint: "DNS 서비스가 멈췄거나 dns 노드가 꺼져 있습니다. [시작 상태로 맞추기] 를 누르세요."
 
     - id: edge-links
       see: "5"
@@ -307,7 +307,7 @@ checks:
       run: "for i in vtnet1 vtnet2; do ifconfig $i | grep -q 'status: active' || echo $i=down; done; echo END"
       expect: END
       expect_none: ["="]
-      hint: "방화벽 화면의 Interfaces → Overview 에서 어느 포트가 꺼졌는지 봅니다. [이 모듈 적용] 을 누르면 설계대로 켜집니다."
+      hint: "방화벽 화면의 Interfaces → Overview 에서 어느 포트가 꺼졌는지 봅니다. [시작 상태로 맞추기] 를 누르면 설계대로 켜집니다."
 
     - id: r1-primary-mtu
       see: "3.5"

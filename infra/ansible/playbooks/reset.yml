@@ -24,6 +24,20 @@
       # 돌려주므로 ansible-core 2.19 부터 거부당한다 — 길이로 비교한다.
       when: node_role == 'switch' and (bridge_name_local | default('', true) | length) > 0
 
+    - name: 스위치에서 묶은 포트(po1 …)를 푼다
+      ansible.builtin.shell: |
+        for i in $(ls /sys/class/net | grep -E '^po[0-9]+$'); do ip link del "$i" || true; done
+      changed_when: true
+      failed_when: false
+      when: node_role == 'switch'
+
+    - name: PC 에 만든 가상 장비 제거 (「STP」의 br0, 「Port security」의 laptop)
+      ansible.builtin.shell: |
+        for i in laptop br0; do ip link del "$i" 2>/dev/null || true; done
+      changed_when: true
+      failed_when: false
+      when: node_role == 'host'
+
     - name: 손으로 등록한 ARP/NDP 항목 제거
       # 손으로 넣은 정적 ARP 가 남으면 초기화가 무의미하다.
       ansible.builtin.shell: |
@@ -96,7 +110,7 @@
     #  뒤에 오는 site.yml 은 파일이 바뀔 때만 적용한다(handler). 그런데 초기화가
     #  지우는 것은 파일이 아니라 그 파일이 만들어 둔 결과다 — 주소·브리지·규칙.
     #  그래서 파일은 그대로인데 장비는 비어 있고, site.yml 은 "바뀐 것 없음" 이라며
-    #  지나간다. 실제로 [이 모듈 적용] 을 두 번 누르면 pc1 의 eth1 이 주소를 잃고
+    #  지나간다. 실제로 [시작 상태로 맞추기] 를 두 번 누르면 pc1 의 eth1 이 주소를 잃고
     #  ping 이 "Network is unreachable" 로 죽었다. 한 번은 되고 두 번째부터 깨지는
     #  초기화는 "1분 안에 되돌아온다" 는 이 랩의 약속을 지키지 못한다.
     #

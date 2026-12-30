@@ -11,7 +11,7 @@
 
   {% if resume %}
   <a class="resume" href="/learn?m={{ resume.module.id }}">
-    <div><small>{{ '첫 모듈' if resume.fresh else '이어서 학습' }} · {{ resume.course.title }}</small>
+    <div><small>{{ '첫 단원' if resume.fresh else '이어서 학습' }} · {{ resume.course.title }}</small>
       <b>{{ resume.module.title }}</b>
       {% if resume.reading %}<span class="pbar" aria-hidden="true"><i style="width:{{ (resume.reading.no * 100 / resume.reading.total) | round }}%"></i></span>
       <span class="at">{{ resume.reading.total }}쪽 중 {{ resume.reading.no }}쪽</span>{% endif %}</div>
@@ -27,7 +27,7 @@
       <b>{{ t.title }}</b>
       <span class="sum">{{ t.summary }}</span>
       <span class="names">{% for c in t.courses if c.modules %}<i>{{ c.title }}</i>{% endfor %}</span>
-      <span class="foot">{% if t.closed %}준비 중입니다{% elif t.total %}<span class="pbar" aria-hidden="true"><i style="width:{{ (t.done * 100 / t.total) | round }}%"></i></span>{{ t.total }}개 모듈 중 {{ t.done }}개 완료{% endif %}</span>
+      <span class="foot">{% if t.closed %}준비 중입니다{% elif t.total %}<span class="pbar" aria-hidden="true"><i style="width:{{ (t.done * 100 / t.total) | round }}%"></i></span>{{ t.total }}개 단원 중 {{ t.done }}개 완료{% endif %}</span>
     {% if t.closed %}</div>{% else %}</a>{% endif %}</li>
     {% endfor %}
   </ul>
@@ -46,7 +46,7 @@
           <span class="foot">{% if not c.modules %}준비 중입니다
             {% elif c.done == c.total %}<span class="badge ok">완료</span>
             {% elif not c.open %}먼저 배울 것: {{ c.need_text }}
-            {% else %}<span class="pbar" aria-hidden="true"><i style="width:{{ (c.done * 100 / c.total) | round }}%"></i></span>{{ c.total }}개 모듈 중 {{ c.done }}개 완료{% endif %}</span></span>
+            {% else %}<span class="pbar" aria-hidden="true"><i style="width:{{ (c.done * 100 / c.total) | round }}%"></i></span>{{ c.total }}개 단원 중 {{ c.done }}개 완료{% endif %}</span></span>
       {% if c.modules %}</a>{% else %}</div>{% endif %}
     </li>
     {% endfor %}
@@ -67,11 +67,11 @@
            {% if m.unlocked %}href="/learn?m={{ m.id }}"{% else %}aria-disabled="true"{% endif %}>
       <span class="no">{{ '✓' if m.progress.complete else m.id | mno }}</span>
       <span class="body"><b>{{ m.title }}</b><span class="sum">{{ m.summary }}</span>
-        <span class="at">{{ m.duration }}{% if m.progress.complete %} · 통과{% elif m.reading %} · {{ m.reading.total }}쪽 중 {{ m.reading.no }}쪽{% endif %}{% if not m.unlocked %} · 앞 모듈을 마치면 열립니다{% endif %}</span></span>
+        <span class="at">{{ m.duration }}{% if m.progress.complete %} · 통과{% elif m.reading %} · {{ m.reading.total }}쪽 중 {{ m.reading.no }}쪽{% endif %}{% if not m.unlocked %} · 앞 단원을 마치면 열립니다{% endif %}</span></span>
       {% if course.next == m.id %}<span class="btn primary">{{ '이어서 하기' if m.reading else '시작하기' }}</span>{% endif %}
     </a></li>
     {% endfor %}
   </ol>
 {% endif %}
-{% if is_admin %}<p class="legend">관리자에게는 준비 중인 분야를 뺀 모든 모듈이 열려 있습니다.</p>{% endif %}
+{% if is_admin %}<p class="legend">관리자에게는 준비 중인 분야를 뺀 모든 단원이 열려 있습니다.</p>{% endif %}
 {% endblock %}

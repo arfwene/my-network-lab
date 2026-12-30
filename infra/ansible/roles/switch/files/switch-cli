@@ -8,10 +8,13 @@ running-config 를 고치고, 그 내용대로 브리지의 VLAN 과 포트를 �
   switch-cli -c 'show vlan brief'  한 줄만 실행한다
   switch-cli --boot                startup-config 로 브리지를 만든다 (lab-switch.service)
 
+STP 와 port security 는 switchd 가 이 설정을 읽어 맡는다. EtherChannel 은 리눅스의 bonding 이다.
+
 설정은 두 파일이고 형식이 같다.
   /run/lab-switch/running-config   지금 설정. 재부팅하면 사라진다
   /etc/lab-switch/startup-config   켜질 때 읽는 설정. `write memory` 가 여기 저장한다
 """
+import contextlib
 import fcntl
 import json
 import os
@@ -27,7 +30,11 @@ BR = "br0"
 RUN = os.environ.get("LAB_SWITCH_RUN", "/run/lab-switch")
 ETC = os.environ.get("LAB_SWITCH_ETC", "/etc/lab-switch")
 RUNNING, STARTUP = f"{RUN}/running-config", f"{ETC}/startup-config"
+STATUS, ERRDIS, LOG = f"{RUN}/status.json", f"{RUN}/errdisabled.json", f"{RUN}/log"
 AGING = 300
+#  LACP 와 BPDU 의 목적지 주소. 리눅스 브리지는 LACP 를 통과시키지 않아서, 랩의 케이블을 지나는 동안만
+#  목적지를 바꿔 보내고 받을 때 되돌린다.
+BPDU_MAC, LACP_MAC, LACP_VIA = "01:80:c2:00:00:00", "01:80:c2:00:00:02", "01:80:c2:00:00:12"
 ALL = frozenset(range(1, 4095))
 
 
@@ -59,8 +66,20 @@ def vlan_text(vs):
 
 def port_name(text):
     """eth1. Cisco 식 이름(Gi0/1)으로 적어도 같은 번호의 포트로 읽는다."""
+    m = re.fullmatch(r"(?:po|port-channel)([1-8])", text.lower())
+    if m:
+        return f"po{m[1]}"
     m = re.fullmatch(r"(?:e|eth|ethernet|fa|fastethernet|gi|gigabitethernet)(?:\d+/)*(\d+)", text.lower())
     return f"eth{int(m[1])}" if m else None
+
+
+def order(n):
+    return n[:2] == "po", int(re.sub(r"\D", "", n))
+
+
+def shown(n):
+    """화면에 적는 이름. 묶은 포트는 Cisco 처럼 Po1 로 적는다."""
+    return "Po" + n[2:] if n[:2] == "po" else n
 
 
 def port_range(text):
@@ -69,7 +88,7 @@ def port_range(text):
         first, _, last = part.partition("-")
         a = port_name(first)
         b = port_name(last if not last.isdigit() else "eth" + last) if last else a
-        if not a or not b or int(a[3:]) > int(b[3:]):
+        if not a or not b or "po" in (a[:2], b[:2]) or int(a[3:]) > int(b[3:]):
             return None
         out += [f"eth{n}" for n in range(int(a[3:]), int(b[3:]) + 1)]
     return out
@@ -97,11 +116,6 @@ def js(*argv):
     return json.loads(sh(*argv) or "[]")
 
 
-def ports():
-    """이 장비의 스위치 포트. 관리망(mgmt0)은 스위치 포트가 아니다."""
-    return sorted((n for n in os.listdir("/sys/class/net") if re.fullmatch(r"eth\d+", n)), key=lambda n: int(n[3:]))
-
-
 def links():
     return {d["ifname"]: d for d in js("ip", "-j", "-s", "link", "show")}
 
@@ -111,9 +125,56 @@ def fdb():
     for e in js("bridge", "-j", "fdb", "show", "br", BR):
         if e.get("state") == "permanent" or "self" in e.get("flags", []) or e.get("master") not in (None, BR):
             continue
-        if re.fullmatch(r"eth\d+", e.get("ifname", "")):
-            out.append((e.get("vlan", 1), e["mac"], e["ifname"]))
+        if re.fullmatch(r"(eth|po)\d+", e.get("ifname", "")) and e.get("vlan"):
+            out.append((e["vlan"], e["mac"], e["ifname"], "STATIC" if e.get("state") == "static" else "DYNAMIC"))
     return sorted(set(out))
+
+
+@contextlib.contextmanager
+def locked():
+    """명령창을 둘 열거나 switchd 와 함께 고쳐도 서로 덮어쓰지 않는다."""
+    with open(f"{RUN}/lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        yield
+
+
+def load(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, ValueError):
+        return default
+
+
+def errdisabled():
+    """{포트: 이유}. 문제가 생겨 스위치가 스스로 끈 포트."""
+    return load(ERRDIS, {})
+
+
+def attr(n, name):
+    try:
+        with open(f"/sys/class/net/{n}/{name}", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def pvid(n):
+    return next((v["vlan"] for d in js("bridge", "-j", "vlan", "show", "dev", n) for v in d["vlans"] if "PVID" in v.get("flags", [])), 1)
+
+
+def bundled(cfg, po):
+    """묶음에 실제로 들어간 포트. LACP 는 상대도 동의해야 들어간다."""
+    out = []
+    for n in cfg.members(po):
+        if attr(n, "master/ifindex") != attr(po, "ifindex") or attr(n, "carrier") != "1":
+            continue
+        if cfg.ports[n].bundle != "on":
+            state = int(attr(n, "bonding_slave/ad_partner_oper_port_state") or 0)
+            if state & 0x38 != 0x38 or attr(n, "bonding_slave/ad_aggregator_id") != attr(po, "bonding/ad_aggregator"):
+                continue
+        out.append(n)
+    return out
 
 
 # ------------------------------------------------------------------ 설정
@@ -121,14 +182,34 @@ class Port:
     def __init__(self):
         self.desc, self.mode, self.access = "", None, 1
         self.native, self.allowed, self.down = 1, ALL, False
+        self.group, self.bundle = None, None                    # channel-group 번호와 방식
+        self.portfast, self.guard = False, None                 # guard: None 이면 전체 설정을 따른다
+        self.cost, self.vcost, self.prio = None, {}, 128
+        self.psec, self.maximum, self.violation, self.sticky = False, 1, "shutdown", False
+        self.macs, self.stuck = [], []
+
+    @property
+    def vlan_part(self):
+        return self.mode, self.access, self.native, self.allowed
 
 
 class Config:
     def __init__(self):
         self.host, self.vlans, self.ports, self.aging = "Switch", {1: "default"}, {}, AGING
+        self.stp, self.prio, self.guard = None, {}, False       # stp: None · pvst · rapid-pvst
 
     def port(self, name):
         return self.ports.setdefault(name, Port())
+
+    def members(self, po):
+        """묶기로 설정한 포트. VLAN 설정이 묶음과 다르면 빠진다."""
+        g = int(po[2:])
+        return [n for n, p in self.ports.items() if p.group == g and p.vlan_part == self.ports[po].vlan_part]
+
+    def l2(self):
+        """프레임이 드나드는 포트. 묶인 포트 대신 묶음 하나가 들어간다."""
+        return {n: p for n, p in sorted(self.ports.items(), key=lambda i: order(i[0]))
+                if not p.group and (n[:2] != "po" or any(x.group == int(n[2:]) for x in self.ports.values()))}
 
     def vlan_name(self, v):
         return self.vlans.get(v) or f"VLAN{v:04d}"
@@ -139,14 +220,20 @@ class Config:
             o += [f"hostname {self.host}", "!"]
             if self.aging != AGING:
                 o += [f"mac address-table aging-time {self.aging}", "!"]
+            if self.stp:
+                o += [f"spanning-tree mode {self.stp}"]
+                o += ["spanning-tree portfast bpduguard default"] if self.guard else []
+                for v in sorted(set(self.prio.values())):
+                    o += [f"spanning-tree vlan {vlan_text(k for k in self.prio if self.prio[k] == v)} priority {v}"]
+                o += ["!"]
             for v in sorted(self.vlans):
                 if v != 1:
                     o += [f"vlan {v}"] + ([f" name {self.vlans[v]}"] if self.vlans[v] else []) + ["!"]
-        for n in sorted(self.ports, key=lambda n: int(n[3:])):
+        for n in sorted(self.ports, key=lambda n: (n[:2] != "po", order(n))):
             if only and n != only:
                 continue
             p = self.ports[n]
-            o.append(f"interface {n}")
+            o.append(f"interface {'Port-channel' + n[2:] if n[:2] == 'po' else n}")
             if p.desc:
                 o.append(f" description {p.desc}")
             if p.access != 1:
@@ -157,6 +244,27 @@ class Config:
                 o.append(f" switchport trunk allowed vlan {vlan_text(p.allowed)}")
             if p.mode:
                 o.append(f" switchport mode {p.mode}")
+            if p.maximum != 1:
+                o.append(f" switchport port-security maximum {p.maximum}")
+            if p.violation != "shutdown":
+                o.append(f" switchport port-security violation {p.violation}")
+            if p.sticky:
+                o.append(" switchport port-security mac-address sticky")
+            o += [f" switchport port-security mac-address sticky {dotted(m)}" for m in p.stuck]
+            o += [f" switchport port-security mac-address {dotted(m)}" for m in p.macs]
+            if p.psec:
+                o.append(" switchport port-security")
+            if p.group:
+                o.append(f" channel-group {p.group} mode {p.bundle}")
+            if p.portfast:
+                o.append(" spanning-tree portfast")
+            if p.guard is not None:
+                o.append(f" spanning-tree bpduguard {'enable' if p.guard else 'disable'}")
+            if p.cost:
+                o.append(f" spanning-tree cost {p.cost}")
+            o += [f" spanning-tree vlan {v} cost {p.vcost[v]}" for v in sorted(p.vcost)]
+            if p.prio != 128:
+                o.append(f" spanning-tree port-priority {p.prio}")
             if p.down:
                 o.append(" shutdown")
             o.append("!")
@@ -170,6 +278,9 @@ class Config:
 
     def apply(self):
         """브리지를 이 설정과 같게 만든다. 이미 같은 것은 건드리지 않아 통신이 끊기지 않는다."""
+        off, l2 = errdisabled(), self.l2()
+        self.bundle()
+        self.filters(l2)
         have = {}
         for d in js("bridge", "-j", "vlan", "show"):
             for v in d.get("vlans", []):
@@ -177,7 +288,7 @@ class Config:
                 for n in range(v["vlan"], v.get("vlanEnd", v["vlan"]) + 1):
                     have.setdefault(d["ifname"], {})[n] = "PVID" in f and "Egress Untagged" in f
         lk = links()
-        for n, p in self.ports.items():
+        for n, p in l2.items():
             if n not in lk:
                 continue
             want, now = self.carried(p), have.get(n, {})
@@ -187,10 +298,75 @@ class Config:
             for v, untagged in want.items():
                 if now.get(v) != untagged:
                     sh("bridge", "vlan", "add", "dev", n, "vid", str(v), *(["pvid", "untagged"] if untagged else []))
-            up = "UP" in lk[n]["flags"]
-            if up == p.down:
-                sh("ip", "link", "set", n, "down" if p.down else "up")
+                    if self.stp:                             # STP 가 열어 줄 때까지 막아 둔다
+                        sh("bridge", "vlan", "set", "dev", n, "vid", str(v), "state", "4")
+        for n, p in self.ports.items():
+            down = p.down or n in off or p.group and self.ports[f"po{p.group}"].down
+            if n in lk and ("UP" in lk[n]["flags"]) == bool(down):
+                sh("ip", "link", "set", n, "down" if down else "up")
         sh("ip", "link", "set", BR, "type", "bridge", "ageing_time", str(self.aging * 100))
+
+
+    def bundle(self):
+        """channel-group 대로 포트를 묶고 푼다."""
+        have = {n for n in os.listdir("/sys/class/net") if re.fullmatch(r"po\d+", n)}
+        want = {n for n in self.l2() if n[:2] == "po"}
+        for po in want:
+            lacp = {p.bundle for p in self.ports.values() if p.group == int(po[2:])} != {"on"}
+            if po in have and attr(po, "bonding/mode").startswith("802.3ad") != lacp:
+                sh("ip", "link", "del", po)
+                have.discard(po)
+            if po not in have:
+                sh("modprobe", "bonding", "max_bonds=0", check=False)
+                sh("ip", "link", "add", po, "type", "bond", "miimon", "100", "xmit_hash_policy", "layer2+3",
+                   "mode", *(["802.3ad", "lacp_rate", "fast"] if lacp else ["balance-xor"]))
+        for po in have - want:
+            sh("ip", "link", "del", po)
+        for n, p in self.ports.items():
+            if n[:2] == "po":
+                continue
+            po = f"po{p.group}" if p.group else None
+            home = po if po and n in self.members(po) else None if po else BR
+            at = os.path.basename(os.path.realpath(f"/sys/class/net/{n}/master")) if attr(n, "master/ifindex") else None
+            if at == home:
+                continue
+            sh("ip", "link", "set", n, "down")
+            if at:
+                sh("ip", "link", "set", n, "nomaster")
+            if home == po and po:
+                sh("ethtool", "-s", n, "speed", "1000", "duplex", "full", check=False)      # LACP 가 속도를 본다
+            if home:
+                sh("ip", "link", "set", n, "master", home)
+        for po in want:
+            if not attr(po, "master/ifindex"):
+                sh("ip", "link", "set", po, "master", BR)
+            active = any(p.bundle == "active" for p in self.ports.values() if p.group == int(po[2:]))
+            if attr(po, "bonding/mode").startswith("802.3ad") and attr(po, "bonding/lacp_active").endswith("0") == active:
+                sh("ip", "link", "set", po, "down")
+                sh("ip", "link", "set", po, "type", "bond", "lacp_active", "on" if active else "off")
+
+    def filters(self, l2):
+        """BPDU 와 LACP 가 브리지를 타고 옆 스위치로 새지 않게 한다. 이 둘은 케이블 한 가닥에서 끝난다."""
+        if not self.stp:
+            return
+
+        def rule(n, way, pref, mac, *action):
+            sh("tc", "filter", "replace", "dev", n, way, "pref", str(pref), "handle", "1", "protocol", "all",
+               "flower", "dst_mac", mac, "action", *action)
+
+        def swap(mac):
+            return "pedit", "ex", "munge", "eth", "dst", "set", mac, "pipe", "action", "pass"
+        for n, p in self.ports.items():
+            if n[:2] == "po" and n not in l2:
+                continue
+            sh("tc", "qdisc", "add", "dev", n, "clsact", check=False)
+            if p.group:
+                rule(n, "ingress", 2, LACP_VIA, *swap(LACP_MAC))
+                rule(n, "egress", 2, LACP_MAC, *swap(LACP_VIA))
+                sh("tc", "filter", "del", "dev", n, "ingress", "pref", "1", check=False)
+            else:
+                rule(n, "ingress", 1, BPDU_MAC, "drop")
+                rule(n, "ingress", 2, LACP_VIA, "drop")
 
 
 def read_config(path):
@@ -221,21 +397,24 @@ def boot():
     # 이름을 바꾸는 중일 수 있어 포트가 나타나기를 기다린다. 없는 채로 끝내면
     # 포트 없는 스위치가 정상인 것처럼 남는다.
     end = time.time() + 30
-    while miss := [n for n in cfg.ports if not os.path.exists(f"/sys/class/net/{n}")]:
+    while miss := [n for n in cfg.ports if n[:2] != "po" and not os.path.exists(f"/sys/class/net/{n}")]:
         if time.time() > end:
             raise CliError(f"스위치 포트를 찾지 못했다: {' '.join(miss)}\n"
                            "  다시 시도하려면: systemctl restart lab-switch")
         time.sleep(0.5)
-    sh("ip", "link", "del", BR, check=False)
+    for n in [BR] + [n for n in os.listdir("/sys/class/net") if re.fullmatch(r"po\d+", n)]:
+        sh("ip", "link", "del", n, check=False)
+    os.makedirs(RUN, exist_ok=True)
+    for f in (ERRDIS, LOG, STATUS):
+        if os.path.exists(f):
+            os.remove(f)
     sh("ip", "link", "add", "name", BR, "type", "bridge")
     sh("ip", "link", "set", BR, "type", "bridge", "vlan_filtering", "1", "vlan_default_pvid", "0")
     sh("ip", "link", "set", BR, "up")
-    for n in cfg.ports:
-        sh("ip", "link", "set", n, "master", BR)
     cfg.apply()
-    got = set(os.listdir(f"/sys/class/net/{BR}/brif"))
-    if got != set(cfg.ports):
-        raise CliError(f"{BR} 에 포트가 {len(got)}/{len(cfg.ports)} 개만 꽂혔다")
+    got, want = set(os.listdir(f"/sys/class/net/{BR}/brif")), set(cfg.l2())
+    if got != want:
+        raise CliError(f"{BR} 에 포트가 {len(got)}/{len(want)} 개만 꽂혔다")
     write_file(RUNNING, cfg.text())
 
 
@@ -255,7 +434,16 @@ show mac address-table interface <IF>
 show mac address-table vlan <VLAN>
 show mac address-table address <MAC>
 show mac address-table aging-time
+show etherchannel summary
+show interfaces status err-disabled
+show logging
+show port-security
+show port-security address
+show port-security interface <IF>
 show spanning-tree
+show spanning-tree blockedports
+show spanning-tree root
+show spanning-tree vlan <VLAN>
 show version
 show vlan
 show vlan brief
@@ -301,9 +489,48 @@ mac address-table aging-time <SECS>
 no mac address-table aging-time
 no vlan <VLANS>
 vlan <VLANS>
+interface port-channel <GROUP>
+no interface port-channel <GROUP>
+no spanning-tree portfast bpduguard default
+no spanning-tree vlan <VLANS>
+no spanning-tree vlan <VLANS> priority
+spanning-tree mode pvst
+spanning-tree mode rapid-pvst
+spanning-tree portfast bpduguard default
+spanning-tree vlan <VLANS> priority <PRIO>
+spanning-tree vlan <VLANS> root primary
+spanning-tree vlan <VLANS> root secondary
 """,
     "if": """
+channel-group <GROUP> mode active
+channel-group <GROUP> mode on
+channel-group <GROUP> mode passive
 description <LINE>
+no channel-group
+no spanning-tree bpduguard
+no spanning-tree cost
+no spanning-tree port-priority
+no spanning-tree portfast
+no spanning-tree vlan <VLANS> cost
+no switchport port-security
+no switchport port-security mac-address <MAC>
+no switchport port-security mac-address sticky
+no switchport port-security maximum
+no switchport port-security violation
+spanning-tree bpduguard disable
+spanning-tree bpduguard enable
+spanning-tree cost <COST>
+spanning-tree port-priority <PPRIO>
+spanning-tree portfast
+spanning-tree vlan <VLANS> cost <COST>
+switchport port-security
+switchport port-security mac-address <MAC>
+switchport port-security mac-address sticky
+switchport port-security mac-address sticky <MAC>
+switchport port-security maximum <MAX>
+switchport port-security violation protect
+switchport port-security violation restrict
+switchport port-security violation shutdown
 no description
 no shutdown
 no switchport access vlan
@@ -335,7 +562,7 @@ HELP = {
     "address-table": "MAC 주소 테이블", "aging-time": "쓰지 않는 MAC 주소를 지우는 시간", "all": "모든 VLAN",
     "allowed": "trunk 로 보낼 VLAN", "brief": "한 줄씩 줄여서 봅니다", "clear": "배운 내용을 지웁니다",
     "configure": "설정 모드로 들어갑니다", "copy": "설정을 저장합니다", "description": "포트에 설명을 적습니다",
-    "disable": "user 모드로 돌아갑니다", "dot1q": "802.1Q 태그", "dynamic": "스스로 배운 항목",
+    "dot1q": "802.1Q 태그", "dynamic": "스스로 배운 항목",
     "enable": "privileged 모드로 들어갑니다", "encapsulation": "태그 방식", "end": "설정 모드를 끝냅니다",
     "except": "적은 VLAN 을 뺀 나머지", "exit": "한 단계 나갑니다", "hostname": "장비 이름을 정합니다",
     "linux": "리눅스 셸로 나갑니다", "id": "VLAN 번호로 찾습니다", "interface": "포트", "interfaces": "포트의 상태", "ip": "IP 정보",
@@ -348,9 +575,22 @@ HELP = {
     "spanning-tree": "STP 상태", "startup-config": "저장된 설정", "status": "포트마다 한 줄씩 봅니다",
     "switchport": "포트의 VLAN 설정", "terminal": "터미널", "trunk": "trunk 포트", "version": "장비 정보",
     "vlan": "VLAN", "write": "설정을 저장합니다",
+    "active": "LACP 로 먼저 제안합니다", "passive": "LACP 제안을 받으면 묶습니다", "on": "협상하지 않고 묶습니다",
+    "blockedports": "STP 가 막은 포트", "bpduguard": "BPDU 가 들어오면 포트를 끕니다", "channel-group": "포트를 묶습니다",
+    "cost": "이 포트의 cost", "default": "portfast 포트 모두에 켭니다", "err-disabled": "스위치가 스스로 끈 포트",
+    "etherchannel": "묶은 포트", "logging": "스위치가 남긴 기록", "mac-address": "허용할 MAC 주소", "maximum": "허용할 MAC 주소의 수",
+    "port-channel": "묶은 포트", "port-priority": "cost 가 같을 때 견주는 값", "port-security": "연결할 수 있는 장비를 제한합니다",
+    "portfast": "PC 를 연결한 포트를 바로 엽니다", "primary": "root bridge 로 만듭니다", "priority": "작을수록 root bridge 가 됩니다",
+    "protect": "버리기만 합니다", "pvst": "802.1D. 약 30초 걸립니다", "rapid-pvst": "802.1w. 1초 안팎입니다",
+    "restrict": "버리고 기록을 남깁니다", "root": "root bridge", "secondary": "root bridge 의 예비로 만듭니다",
+    "sticky": "배운 MAC 주소를 설정에 적습니다", "summary": "한 줄씩 줄여서 봅니다", "violation": "허용하지 않은 장비가 보이면 할 일",
+    "disable": "user 모드로 돌아갑니다",
 }
 HELP_AT = {("mode", "access"): "PC 나 서버를 연결하는 포트", ("mode", "trunk"): "여러 VLAN 을 태그로 구분하는 포트",
-           ("no", "shutdown"): "포트를 켭니다"}
+           ("no", "shutdown"): "포트를 켭니다", ("bpduguard", "enable"): "켭니다", ("bpduguard", "disable"): "끕니다",
+           ("mode", "on"): "협상하지 않고 묶습니다", ("violation", "shutdown"): "포트를 끕니다",
+           ("spanning-tree", "mode"): "계산 방식을 고릅니다", ("spanning-tree", "vlan"): "VLAN 마다 정합니다",
+           ("<GROUP>", "mode"): "묶는 방식을 고릅니다", ("port-security", "interface"): "포트 하나만 봅니다"}
 
 
 def number(lo, hi):
@@ -364,6 +604,11 @@ KIND = {
     "<RANGE>": ("ethN-N", "포트 범위. 예: eth1-2", port_range),
     "<MAC>": ("H.H.H", "MAC 주소. 예: 5254.0011.0001", colon),
     "<SECS>": ("<10-1000000>", "초", number(10, 1000000)),
+    "<GROUP>": ("<1-8>", "묶음 번호", number(1, 8)),
+    "<PRIO>": ("<0-61440>", "4096 의 배수", number(0, 61440)),
+    "<PPRIO>": ("<0-240>", "16 의 배수", number(0, 240)),
+    "<COST>": ("<1-65535>", "cost", number(1, 65535)),
+    "<MAX>": ("<1-132>", "MAC 주소의 수", number(1, 132)),
     "<NUM>": ("<0-512>", "줄 수", number(0, 512)),
     "<WORD>": ("WORD", "이름", lambda t: t if re.fullmatch(r"[\w.-]{1,32}", t) else None),
     "<LINE>": ("LINE", "설명", lambda t: t.strip()[:200] or None),
@@ -490,12 +735,17 @@ class Cli:
             return self.edit(cmd, a)
         if os.geteuid():
             raise CliError("% 관리자 권한이 필요합니다: sudo switch-cli")
-        with open(f"{RUN}/lock", "w") as lk:         # 창을 둘 열어도 서로 덮어쓰지 않는다
-            fcntl.flock(lk, fcntl.LOCK_EX)
+        with locked():
             self.cfg = read_config(RUNNING)
             self.edit(cmd, a)
             write_file(RUNNING, self.cfg.text())
             self.cfg.apply()
+            os.utime(RUNNING)                        # 포트를 다 고친 뒤에 switchd 가 한 번 더 보게 한다
+        if self.cfg.stp or any(p.psec for p in self.cfg.ports.values()):
+            #  여러 줄을 붙여 넣어도 shutdown 과 no shutdown 을 switchd 가 하나씩 보게 한다
+            want, end = os.stat(RUNNING).st_mtime_ns, time.monotonic() + 1.5
+            while load(STATUS, {}).get("seen", 0) < want and time.monotonic() < end:
+                time.sleep(.02)
 
     def edit(self, cmd, a):
         c = self.cfg
@@ -514,10 +764,16 @@ class Cli:
             c.aging = a[0]
         elif cmd == "no mac address-table aging-time":
             c.aging = AGING
-        elif cmd in ("interface <IF>", "interface range <RANGE>"):
-            names = a[0] if isinstance(a[0], list) else [a[0]]
-            if not self.loading and (bad := [n for n in names if n not in c.ports]):
-                raise CliError(f"% 이 스위치에 없는 포트입니다: {', '.join(bad)} (있는 포트: {', '.join(c.ports)})")
+        elif cmd == "no interface port-channel <GROUP>":
+            for n in [n for n, p in c.ports.items() if p.group == a[0]]:
+                c.ports[n].group = None
+            c.ports.pop(f"po{a[0]}", None)
+        elif cmd.startswith(("spanning-tree", "no spanning-tree")) and self.global_stp(cmd, a):
+            pass
+        elif cmd in ("interface <IF>", "interface range <RANGE>", "interface port-channel <GROUP>"):
+            names = a[0] if isinstance(a[0], list) else [f"po{a[0]}" if isinstance(a[0], int) else a[0]]
+            if not self.loading and (bad := [n for n in names if n not in c.ports and n[:2] != "po"]):
+                raise CliError(f"% 이 스위치에 없는 포트입니다: {', '.join(bad)} (있는 포트: {', '.join(n for n in c.ports if n[:2] != 'po')})")
             for n in names:
                 c.port(n)
             self.mode, self.sel = "if", names
@@ -530,9 +786,41 @@ class Cli:
                 c.vlans[v] = a[0] if a else ""
         else:
             for n in self.sel:
-                self.edit_port(c.port(n), cmd, a)
+                self.edit_port(c.port(n), cmd, a, n)
+                if n[:2] == "po" and cmd.replace("no ", "").startswith("switchport") and "port-security" not in cmd:
+                    for p in c.ports.values():       # 묶음의 VLAN 설정은 묶인 포트에도 적힌다
+                        if p.group == int(n[2:]) and not self.loading:
+                            p.mode, p.access, p.native, p.allowed = c.ports[n].vlan_part
 
-    def edit_port(self, p, cmd, a):
+    def global_stp(self, cmd, a):
+        """전체에 적용하는 STP 설정. 포트의 설정이면 False."""
+        c = self.cfg
+        if cmd.startswith("spanning-tree mode"):
+            c.stp = cmd.split()[-1]
+        elif cmd.endswith("bpduguard default"):
+            c.guard = not cmd.startswith("no")
+        elif cmd == "no spanning-tree vlan <VLANS>":
+            raise CliError("% 이 랩에서는 STP 를 끌 수 없습니다. 루프가 생기면 다른 사람의 랩까지 느려집니다.")
+        elif cmd.endswith("priority") and "vlan" in cmd:
+            for v in a[0]:
+                c.prio.pop(v, None)
+        elif cmd == "spanning-tree vlan <VLANS> priority <PRIO>":
+            if a[1] % 4096:
+                raise CliError("% Bridge Priority must be in increments of 4096.\n% Allowed values are:\n"
+                               "  0     4096  8192  12288 16384 20480 24576 28672\n  32768 36864 40960 45056 49152 53248 57344 61440")
+            c.prio.update({v: a[1] for v in a[0]})
+        elif " root " in cmd:
+            for v in a[0]:
+                t = load(STATUS, {}).get("stp", {}).get(str(v))
+                low = t["root"][0] - v if t and t["root"] != t["me"] else 32768
+                c.prio[v] = 28672 if cmd.endswith("secondary") else 24576 if low > 24576 else max(low - 4096, 0)
+        else:
+            return False
+        if not c.stp:
+            raise CliError("% 이 스위치는 STP 를 쓰지 않습니다. 스위치를 하나만 쓰는 랩입니다.")
+        return True
+
+    def edit_port(self, p, cmd, a, n):
         c = self.cfg
         if cmd == "description <LINE>":
             p.desc = a[0]
@@ -540,6 +828,15 @@ class Cli:
             p.desc = ""
         elif cmd in ("shutdown", "no shutdown"):
             p.down = cmd == "shutdown"
+            if p.down and not self.loading and n in (off := errdisabled()):
+                off.pop(n)                           # 껐다 켜면 err-disabled 가 풀린다
+                write_file(ERRDIS, json.dumps(off))
+        elif "channel-group" in cmd:
+            self.edit_group(p, cmd, a, n)
+        elif "spanning-tree" in cmd:
+            self.edit_stp(p, cmd, a, n)
+        elif "port-security" in cmd:
+            self.edit_security(p, cmd, a, n)
         elif cmd in ("switchport mode access", "switchport mode trunk"):
             p.mode = cmd.split()[-1]
         elif cmd == "no switchport mode":
@@ -561,6 +858,79 @@ class Cli:
                                    "except": lambda: ALL - a[0], "none": set,
                                    "vlan": lambda: a[0] if a else ALL, "all": lambda: ALL}[how]())
 
+    def edit_group(self, p, cmd, a, n):
+        c = self.cfg
+        if n[:2] == "po":
+            raise CliError("% 묶을 포트에서 칩니다. 예: interface range eth2-3")
+        if cmd == "no channel-group":
+            p.group = p.bundle = None
+            return
+        if p.psec:
+            raise CliError(f"% Command rejected: {n} 에 port security 가 켜져 있습니다.")
+        how, po = cmd.split()[-1], f"po{a[0]}"
+        if any(x.group == a[0] and (x.bundle == "on") != (how == "on") for m, x in c.ports.items()
+               if m not in (self.sel if not self.loading else [n])):
+            raise CliError("% 묶음 하나 안에서 LACP(active · passive)와 on 을 섞을 수 없습니다.")
+        if po not in c.ports:
+            self.say(f"Creating a port-channel interface Port-channel {a[0]}\n")
+            x = c.port(po)
+            x.mode, x.access, x.native, x.allowed = p.vlan_part
+        elif not self.loading and p.vlan_part != c.ports[po].vlan_part:
+            self.say(f"% {n} 의 VLAN 설정이 Po{a[0]} 과 달라 묶이지 않습니다. show running-config 로 견주어 보세요.")
+        p.group, p.bundle = a[0], how
+
+    def edit_stp(self, p, cmd, a, n):
+        if not self.cfg.stp:
+            raise CliError("% 이 스위치는 STP 를 쓰지 않습니다. 스위치를 하나만 쓰는 랩입니다.")
+        on = not cmd.startswith("no")
+        if cmd.endswith("portfast"):
+            p.portfast = on
+            if on and p.mode == "trunk":
+                self.say(f"%Warning: {n} 은 trunk port 라 portfast 가 적용되지 않습니다. PC 를 연결한 포트에만 씁니다.")
+            elif on:
+                self.say("%Warning: portfast should only be enabled on ports connected to a single\n"
+                         f" host. 스위치를 연결하면 잠시 루프가 생길 수 있습니다. ({n})")
+        elif "bpduguard" in cmd:
+            p.guard = {"enable": True, "disable": False}.get(cmd.split()[-1])
+        elif "port-priority" in cmd:
+            if on and a[0] % 16:
+                raise CliError("% Port Priority must be in increments of 16.")
+            p.prio = a[0] if on else 128
+        elif "vlan" in cmd:
+            for v in a[0]:
+                p.vcost.pop(v, None)
+                if on:
+                    p.vcost[v] = a[1]
+        else:
+            p.cost = a[0] if on else None
+
+    def edit_security(self, p, cmd, a, n):
+        on = not cmd.startswith("no")
+        if cmd.endswith("switchport port-security"):
+            if on and p.mode != "access":
+                raise CliError(f"Command rejected: {n} is {'a trunk' if p.mode else 'a dynamic'} port.\n"
+                               "% port security 는 access port 에 켭니다. 먼저 switchport mode access 를 치세요.")
+            p.psec = on
+        elif "maximum" in cmd:
+            if on and a[0] < len(p.macs) + len(p.stuck):
+                raise CliError("% 이미 등록한 MAC 주소보다 적게 정할 수 없습니다.")
+            p.maximum = a[0] if on else 1
+        elif "violation" in cmd:
+            p.violation = cmd.split()[-1] if on else "shutdown"
+        elif "sticky" in cmd:
+            if a and a[0] not in p.stuck:
+                p.stuck.append(a[0])
+            elif not a:
+                p.sticky = on
+                p.stuck = p.stuck if on else []
+        elif not on:
+            p.macs = [m for m in p.macs if m != a[0]]
+            p.stuck = [m for m in p.stuck if m != a[0]]
+        elif a[0] not in p.macs:
+            if len(p.macs) + len(p.stuck) >= p.maximum:
+                raise CliError(f"% 등록할 수 있는 수({p.maximum})를 넘습니다. 먼저 maximum 을 늘리세요.")
+            p.macs.append(a[0])
+
     # -------------------------------------------------------------- 조회와 실행
     def do_exec(self, cmd, a):
         if cmd in ("exit", "logout", "quit"):
@@ -580,13 +950,14 @@ class Cli:
             self.root()
             if sys.stdin.isatty() and input("Proceed with reload? [confirm] ").strip().lower() not in ("", "y", "yes"):
                 return
-            boot()
+            sh("systemctl", "restart", "lab-switch")
             self.cfg = read_config(RUNNING)
             self.mode = "user"
         elif cmd == "clear mac address-table dynamic":
             self.root()
-            for v, mac, port in fdb():
-                sh("bridge", "fdb", "del", mac, "dev", port, "master", "vlan", str(v), check=False)
+            for v, mac, port, kind in fdb():
+                if kind == "DYNAMIC":
+                    sh("bridge", "fdb", "del", mac, "dev", port, "master", "vlan", str(v), check=False)
         elif cmd == "linux":
             shell("스위치")
         elif cmd == "lab-whereami":
@@ -601,14 +972,14 @@ class Cli:
 
     def known(self, n):
         if n not in self.cfg.ports:
-            raise CliError(f"% 이 스위치에 없는 포트입니다: {n} (있는 포트: {', '.join(self.cfg.ports)})")
+            raise CliError(f"% 이 스위치에 없는 포트입니다: {n} (있는 포트: {', '.join(map(shown, self.cfg.ports))})")
         return n
 
     def show(self, cmd, a):
         c, say = self.cfg, self.say
-        names = sorted(c.ports, key=lambda n: int(n[3:]))
+        names = sorted(c.ports, key=order)
         for x in a:
-            if isinstance(x, str) and x.startswith("eth"):
+            if isinstance(x, str) and re.fullmatch(r"(eth|po)\d+", x):
                 names = [self.known(x)]
         if cmd.startswith("show running-config"):
             t = c.text(names[0] if a else None)
@@ -621,10 +992,11 @@ class Cli:
                 raise CliError(f"VLAN id {a[0]} not found in current VLAN database")
             say("\nVLAN Name                             Status    Ports")
             say("---- -------------------------------- --------- -------------------------------")
+            l2 = c.l2()
             for v in sorted(c.vlans):
                 if a and v != a[0]:
                     continue
-                ps = [n for n in names if (c.ports[n].mode != "trunk" and c.ports[n].access == v)
+                ps = [shown(n) for n in l2 if (c.ports[n].mode != "trunk" and c.ports[n].access == v)
                       or (a and v in c.carried(c.ports[n]))]
                 for i in range(0, max(len(ps), 1), 4):
                     head = f"{v:<4} {c.vlan_name(v):<32} active   " if i == 0 else " " * 47
@@ -636,11 +1008,21 @@ class Cli:
             rows = [r for r in fdb() if not a or a[0] in r]
             say("          Mac Address Table\n-------------------------------------------\n")
             say("Vlan    Mac Address       Type        Ports\n----    -----------       --------    -----")
-            for v, mac, port in rows:
-                say(f"{v:>4}    {dotted(mac)}    DYNAMIC     {port}")
+            for v, mac, port, kind in rows:
+                say(f"{v:>4}    {dotted(mac)}    {kind:<11} {shown(port)}")
             say(f"Total Mac Addresses for this criterion: {len(rows)}")
-        elif cmd == "show spanning-tree":
-            say("\nNo spanning tree instance exists.\n")
+        elif cmd.startswith("show spanning-tree"):
+            self.show_stp(cmd, a)
+        elif cmd == "show etherchannel summary":
+            self.show_bundles(names)
+        elif cmd.startswith("show port-security"):
+            self.show_security(cmd, names, bool(a))
+        elif cmd == "show logging":
+            try:
+                with open(LOG, encoding="utf-8") as f:
+                    say("".join(f.readlines()[-50:]).rstrip())
+            except FileNotFoundError:
+                say("남은 기록이 없습니다.")
         elif cmd == "show version":
             up = float(open("/proc/uptime").read().split()[0])
             say(f"{c.host} · Linux {os.uname().release} 의 브리지로 동작하는 랩 스위치\n"
@@ -649,39 +1031,139 @@ class Cli:
         else:
             self.show_ports(cmd, names, links())
 
-    def show_ports(self, cmd, names, lk):
+    def show_stp(self, cmd, a):
         c, say = self.cfg, self.say
+        trees = {int(v): t for v, t in load(STATUS, {}).get("stp", {}).items() if not a or int(v) == a[0]}
+        if not c.stp or not trees:
+            say(f"\nSpanning tree instance(s) for vlan {a[0]} does not exist.\n" if a else "\nNo spanning tree instance exists.\n")
+        elif cmd.endswith("root"):
+            say("\n                                        Root    Hello Max Fwd\n"
+                "Vlan                   Root ID          Cost    Time  Age Dly  Root Port\n"
+                "---------------- -------------------- --------- ----- --- ---  ------------")
+            for v, t in trees.items():
+                say(f"VLAN{v:04d}         {t['root'][0]:>5} {dotted(t['root'][1])} {t['cost']:>9}    2   20  15  {shown(t['via']) if t['via'] else ''}".rstrip())
+            say()
+        elif cmd.endswith("blockedports"):
+            say("\nName                 Blocked Interfaces List\n-------------------- ------------------------------------")
+            total = 0
+            for v, t in trees.items():
+                ps = [shown(n) for n, x in t["legs"].items() if x["role"] in ("altn", "back")]
+                total += len(ps)
+                if ps:
+                    say(f"{f'VLAN{v:04d}':<20} {', '.join(ps)}")
+            say(f"\nNumber of blocked ports (segments) in the system : {total}\n")
+        else:
+            for v, t in trees.items():
+                top, me = t["root"] == t["me"], t["me"]
+                say(f"\nVLAN{v:04d}\n  Spanning tree enabled protocol {'rstp' if c.stp == 'rapid-pvst' else 'ieee'}\n"
+                    f"  Root ID    Priority    {t['root'][0]}\n             Address     {dotted(t['root'][1])}")
+                if top:
+                    say("             This bridge is the root")
+                else:
+                    say(f"             Cost        {t['cost']}\n             Port        {t['legs'][t['via']]['num']} ({shown(t['via'])})")
+                times = "             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec"
+                say(f"{times}\n\n  Bridge ID  Priority    {me[0]}  (priority {t['prio']} sys-id-ext {v})\n"
+                    f"             Address     {dotted(me[1])}\n{times}\n             Aging Time  {c.aging} sec\n\n"
+                    "Interface           Role Sts Cost      Prio.Nbr Type\n"
+                    "------------------- ---- --- --------- -------- --------------------------------")
+                for n, x in t["legs"].items():
+                    nbr = f"{x['prio']}.{x['num']}"
+                    say(f"{shown(n):<19} {(x['role'] or 'desg').capitalize():<4} {x['state']} {x['cost']:<9} {nbr:<8} "
+                        f"P2p{' Edge' if x['edge'] else ''}")
+            say()
+
+    def show_bundles(self, names):
+        c, say = self.cfg, self.say
+        say("Flags:  D - down        P - bundled in port-channel\n        s - suspended   U - in use\n        S - Layer2\n")
+        pos = [n for n in names if n[:2] == "po"]
+        say(f"Number of channel-groups in use: {len(pos)}\nNumber of aggregators:           {len(pos)}\n\n"
+            "Group  Port-channel  Protocol    Ports\n------+-------------+-----------+-----------------------------------------------")
+        lk = links()
+        for po in pos:
+            ms, ok = [n for n in names if c.ports[n].group == int(po[2:])], bundled(c, po)
+            flag = [f"{n}({'P' if n in ok else 's' if 'LOWER_UP' in lk.get(n, {'flags': []})['flags'] else 'D'})" for n in ms]
+            how = "-" if not ms or c.ports[ms[0]].bundle == "on" else "LACP"
+            say(f"{po[2:]:<6} {shown(po) + ('(SU)' if ok else '(SD)'):<13} {how:<11} {'  '.join(flag)}")
+        say()
+
+    def show_security(self, cmd, names, one):
+        c, say, off = self.cfg, self.say, errdisabled()
+        got = load(STATUS, {}).get("secure", {})
+        on = [n for n in names if c.ports[n].psec]
+        if cmd.endswith("address"):
+            say("               Secure Mac Address Table\n" + "-" * 61 + "\nVlan    Mac Address       Type                 Ports\n"
+                "----    -----------       ----                 -----")
+            for n in on:
+                for m, kind in got.get(n, {}).get("macs", {}).items():
+                    say(f"{c.ports[n].access:>4}    {dotted(m)}    {kind:<20} {n}")
+            say("-" * 61)
+        elif one:
+            n, p = names[0], c.ports[names[0]]
+            g = got.get(n, {"macs": {}, "count": 0, "last": None})
+            up = "LOWER_UP" in links().get(n, {"flags": []})["flags"]
+            state = "Secure-shutdown" if off.get(n) == "psecure-violation" else "Secure-up" if p.psec and up else "Secure-down"
+            last = f"{dotted(g['last'])}:{p.access}" if g["last"] else "0000.0000.0000:0"
+            say(f"Port Security              : {'Enabled' if p.psec else 'Disabled'}\nPort Status                : {state}\n"
+                f"Violation Mode             : {p.violation.capitalize()}\nMaximum MAC Addresses      : {p.maximum}\n"
+                f"Total MAC Addresses        : {len(g['macs'])}\nConfigured MAC Addresses   : {len(p.macs)}\n"
+                f"Sticky MAC Addresses       : {len(p.stuck)}\nLast Source Address:Vlan   : {last}\n"
+                f"Security Violation Count   : {g['count']}\n")
+        else:
+            say("Secure Port  MaxSecureAddr  CurrentAddr  SecurityViolation  Security Action\n"
+                "                (Count)       (Count)          (Count)\n" + "-" * 75)
+            for n in on:
+                g = got.get(n, {"macs": {}, "count": 0})
+                say(f"{n:>11}  {c.ports[n].maximum:>13}  {len(g['macs']):>11}  {g['count']:>17}  {c.ports[n].violation.capitalize():>15}")
+            say("-" * 75)
+
+    def show_ports(self, cmd, names, lk):
+        c, say, off = self.cfg, self.say, errdisabled()
 
         def state(n):
             d = lk.get(n, {"flags": []})
+            if n in off:
+                return "err-disabled"
+            if n[:2] == "po" and "UP" in d["flags"] and not bundled(c, n):
+                return "notconnect"
             return "disabled" if "UP" not in d["flags"] else "connected" if "LOWER_UP" in d["flags"] else "notconnect"
 
-        if cmd.endswith("status"):
+        if cmd.endswith("err-disabled"):
+            say("\nPort      Name               Status       Reason")
+            for n in names:
+                if n in off:
+                    say(f"{shown(n):<9} {c.ports[n].desc[:18]:<18} {'err-disabled':<12} {off[n]}")
+            say()
+        elif cmd.endswith("status"):
             say("\nPort      Name               Status       Vlan       Duplex  Speed Type")
             for n in names:
                 p = c.ports[n]
-                say(f"{n:<9} {p.desc[:18]:<18} {state(n):<12} "
+                say(f"{shown(n):<9} {p.desc[:18]:<18} {state(n):<12} "
                     f"{'trunk' if p.mode == 'trunk' else p.access:<10} {'auto':>6} {'auto':>6} Ethernet")
             say()
         elif cmd.endswith("trunk"):
-            ts = [n for n in names if c.ports[n].mode == "trunk" and state(n) == "connected"]
+            ts = [n for n in names if not c.ports[n].group and c.ports[n].mode == "trunk" and state(n) == "connected"]
             if not ts:
                 return
             say("\nPort        Mode             Encapsulation  Status        Native vlan")
             for n in ts:
-                say(f"{n:<11} {'on':<16} {'802.1q':<14} {'trunking':<13} {c.ports[n].native}")
+                say(f"{shown(n):<11} {'on':<16} {'802.1q':<14} {'trunking':<13} {c.ports[n].native}")
             say("\nPort        Vlans allowed on trunk")
             for n in ts:
-                say(f"{n:<11} {vlan_text(c.ports[n].allowed)}")
+                say(f"{shown(n):<11} {vlan_text(c.ports[n].allowed)}")
             say("\nPort        Vlans allowed and active in management domain")
             for n in ts:
-                say(f"{n:<11} {vlan_text(c.carried(c.ports[n]))}")
+                say(f"{shown(n):<11} {vlan_text(c.carried(c.ports[n]))}")
+            if c.stp:
+                trees = load(STATUS, {}).get("stp", {})
+                say("\nPort        Vlans in spanning tree forwarding state and not pruned")
+                for n in ts:
+                    say(f"{shown(n):<11} {vlan_text(int(v) for v, t in trees.items() if t['legs'].get(n, {}).get('state') == 'FWD')}")
             say()
         elif cmd.endswith("switchport"):
             for n in names:
                 p, oper = c.ports[n], "trunk" if c.ports[n].mode == "trunk" else "static access"
                 lost = "" if p.access in c.vlans else "Inactive"
-                say(f"Name: {n}\nSwitchport: Enabled\n"
+                say(f"Name: {shown(n)}\nSwitchport: Enabled\n"
                     f"Administrative Mode: {'dynamic auto' if not p.mode else oper}\n"
                     f"Operational Mode: {oper if state(n) == 'connected' else 'down'}\n"
                     f"Access Mode VLAN: {p.access} ({lost or c.vlan_name(p.access)})\n"
@@ -692,8 +1174,8 @@ class Cli:
             say("Interface              IP-Address      OK? Method Status                Protocol")
             for n in names:
                 s = state(n)
-                say(f"{n:<22} {'unassigned':<15} YES unset  "
-                    f"{'administratively down' if s == 'disabled' else 'up' if s == 'connected' else 'down':<21} "
+                say(f"{shown(n):<22} {'unassigned':<15} YES unset  "
+                    f"{'administratively down' if s == 'disabled' else 'down' if s == 'err-disabled' else 'up' if s == 'connected' else 'down':<21} "
                     f"{'up' if s == 'connected' else 'down'}")
         else:
             for n in names:
@@ -701,7 +1183,7 @@ class Cli:
                 if not d:
                     continue
                 rx, tx = d["stats64"]["rx"], d["stats64"]["tx"]
-                say(f"{n} is {'administratively down' if s == 'disabled' else 'up' if s == 'connected' else 'down'}, "
+                say(f"{shown(n)} is {'administratively down' if s == 'disabled' else 'down' if s == 'err-disabled' else 'up' if s == 'connected' else 'down'}, "
                     f"line protocol is {'up' if s == 'connected' else 'down'} ({s})\n"
                     f"  Hardware is Ethernet, address is {dotted(d['address'])}")
                 if c.ports[n].desc:
@@ -725,14 +1207,14 @@ class Cli:
         except CliError as e:
             self.fail(e, line, shift)
         except FileNotFoundError as e:
-            self.say(f"% 스위치가 아직 준비되지 않았습니다 ({e.filename}). 웹 콘솔에서 [이 모듈 적용] 을 누르세요.")
+            self.say(f"% 스위치가 아직 준비되지 않았습니다 ({e.filename}). 웹 콘솔에서 [시작 상태로 맞추기] 를 누르세요.")
         return False
 
     def loop(self):
         try:
             self.cfg = read_config(RUNNING)
         except FileNotFoundError:
-            print("% 스위치가 아직 준비되지 않았습니다. 웹 콘솔에서 [이 모듈 적용] 을 누르세요.")
+            print("% 스위치가 아직 준비되지 않았습니다. 웹 콘솔에서 [시작 상태로 맞추기] 를 누르세요.")
             return 1
         ed = self.ed = Editor(self)
         while not self.over:

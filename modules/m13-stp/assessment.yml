@@ -1,0 +1,229 @@
+# 「STP」 평가 — 퀴즈(개념) + 검사(만든 설정이 스위치에 들어갔는가)
+quiz:
+  pass_score: 100
+  questions:
+    - id: q1
+      see: "2.1"
+      type: single
+      text: "스위치 세 대를 고리로 이었는데 STP 가 꺼져 있습니다. broadcast 프레임 하나를 보내면 어떻게 되나요?"
+      choices:
+        - "한 바퀴 돌면 처음 보낸 스위치가 버립니다"
+        - "TTL 이 0 이 될 때까지 돌다가 사라집니다"
+        - "사라지지 않고 스위치 사이를 계속 돕니다"
+        - "MAC 주소를 배운 뒤부터는 돌지 않습니다"
+      answer: [2]
+      explain: |
+        이더넷 프레임에는 TTL 이 없습니다. broadcast 는 배울 목적지도 없어서 모든 포트로 계속 나갑니다.
+
+    - id: q2
+      see: "2.2"
+      type: single
+      text: |
+        세 스위치의 값이 이렇습니다. root bridge 는 어느 스위치인가요?
+        `A: 32768 / 0011.2233.0001` · `B: 28672 / 0099.2233.0001` · `C: 32768 / 0001.2233.0001`
+      choices:
+        - "A"
+        - "B"
+        - "C"
+        - "A 와 C 둘 다"
+      answer: [1]
+      explain: |
+        priority 를 먼저 견줍니다. B 가 가장 작으므로 MAC 주소는 보지 않습니다.
+
+    - id: q3
+      see: "2.2"
+      type: single
+      text: "새 스위치를 네트워크에 추가했더니 얼마 뒤 모든 통신이 그 스위치를 거쳐 갑니다. 기존 스위치의 STP 는 설정한 적이 없습니다. 이유로 알맞은 것은?"
+      choices:
+        - "새 스위치의 MAC 주소가 가장 작아서"
+        - "새 스위치의 포트 수가 가장 많아서"
+        - "새 스위치가 가장 나중에 켜져서"
+        - "새 스위치의 속도가 가장 빨라서"
+      answer: [0]
+      explain: |
+        priority 가 모두 기본값이면 MAC 주소로 정합니다. 중심에 둘 스위치의 priority 를 낮춰 두면 막을 수 있습니다.
+
+    - id: q4
+      see: "2.3"
+      type: multi
+      text: "root bridge 를 뺀 나머지 스위치에 대해 맞는 말을 **모두** 고르세요."
+      choices:
+        - "root port 가 하나씩 있습니다"
+        - "root port 는 cost 가 가장 작은 포트입니다"
+        - "alternate port 는 BPDU 도 받지 않습니다"
+        - "designated port 는 프레임을 보내지 않습니다"
+      answer: [0, 1]
+      explain: |
+        alternate port 는 프레임은 막지만 BPDU 는 계속 받습니다. designated port 는 그 케이블로 프레임을 보내는 포트입니다.
+
+    - id: q5
+      see: "2.4"
+      type: short
+      text: |
+        스위치 X 에서 root bridge 까지 길이 둘입니다. 하나는 1 Gbps 케이블 두 개, 다른 하나는 100 Mbps 케이블 한 개를 지납니다.
+        X 가 고르는 길의 cost 합계는 얼마인가요? (숫자만)
+      answer: ["8"]
+      explain: |
+        1 Gbps 두 개는 4 + 4 = 8, 100 Mbps 한 개는 19 입니다. 지나는 케이블 수가 많아도 합계가 작은 쪽을 고릅니다.
+
+    - id: q6
+      see: "2.5"
+      type: single
+      text: "PVST+ 로 동작하는 스위치의 포트가 `LRN` 입니다. 이 포트가 지금 하는 일은 무엇인가요?"
+      choices:
+        - "프레임을 보내면서 MAC 주소도 배웁니다"
+        - "MAC 주소를 배우고 프레임은 보내지 않습니다"
+        - "BPDU 만 받고 MAC 주소는 배우지 않습니다"
+        - "BPDU 도 받지 않고 꺼져 있습니다"
+      answer: [1]
+      explain: |
+        Learning 은 여는 중의 두 번째 단계입니다. 미리 MAC 주소를 배워 두면 열린 뒤에 flooding 이 줄어듭니다.
+
+    - id: q7
+      see: "3.4"
+      type: single
+      text: |
+        `ping -c 60` 을 보내는 동안 스위치 사이 케이블이 빠졌습니다. 결과가 `60 packets transmitted, 29 received` 입니다.
+        이 스위치들은 어떤 방식으로 동작하고 있을까요?
+      choices:
+        - "PVST+"
+        - "Rapid PVST+"
+        - "STP 를 끈 상태"
+        - "이 결과로는 알 수 없습니다"
+      answer: [0]
+      explain: |
+        1초에 하나씩 보냈으니 31초쯤 끊겼습니다. Listening 15초와 Learning 15초를 기다린 시간입니다.
+        STP 를 껐다면 고리 때문에 케이블이 빠지기 전부터 통신이 되지 않습니다.
+
+    - id: q8
+      see: "2.7"
+      type: single
+      text: "PortFast 를 켜야 하는 포트는 어디인가요?"
+      choices:
+        - "다른 스위치로 가는 트렁크"
+        - "root bridge 로 가는 root port"
+        - "회의실 자리의 PC 가 연결된 access port"
+        - "평소에 막혀 있는 alternate port"
+      answer: [2]
+      explain: |
+        PC 는 고리를 만들지 않으므로 기다릴 필요가 없습니다. 스위치를 이은 포트에 켜면 고리가 생길 수 있습니다.
+
+    - id: q9
+      see: "3.3"
+      type: single
+      text: "직원이 자리에 작은 스위치를 가져와 꽂자 그 자리의 통신이 끊겼습니다. 스위치를 빼고 PC 를 다시 꽂아도 안 됩니다. 할 일은?"
+      choices:
+        - "PC 를 껐다 켜서 주소를 새로 받게 합니다"
+        - "포트가 열릴 때까지 30초를 기다립니다"
+        - "PC 에 다른 IP 주소를 넣어 봅니다"
+        - "스위치에서 그 포트를 껐다가 다시 켭니다"
+      answer: [3]
+      explain: |
+        BPDU Guard 가 포트를 err-disabled 로 만들었습니다. 원인을 없앤 뒤 포트를 껐다 켜야 풀립니다.
+
+    - id: q10
+      see: "3.1"
+      type: short
+      text: |
+        아래는 어느 스위치의 `show spanning-tree` 입니다. 프레임을 막고 있는 포트의 이름을 적으세요.
+        ```
+        eth1    Root FWD 4    128.1
+        eth2    Desg FWD 4    128.2
+        eth3    Altn BLK 4    128.3
+        ```
+      answer: ["eth3"]
+      explain: |
+        `Sts` 가 `BLK` 인 포트입니다. 역할은 `Altn`(alternate port)입니다.
+
+checks:
+  required: true
+  items:
+    - id: root-sw4
+      see: "3.2"
+      kind: state
+      title: "sw4 가 VLAN {{ vlans[10].id }} 과 {{ vlans[20].id }} 의 root bridge 인가"
+      host: sw4
+      run: "sudo switch-cli -c 'show spanning-tree vlan {{ vlans[10].id }}' -c 'show spanning-tree vlan {{ vlans[20].id }}' | grep -c 'This bridge is the root'"
+      expect: "2"
+      hint: "`sw4` 에서 `spanning-tree vlan {{ vlans[10].id }},{{ vlans[20].id }} root primary` 를 칩니다."
+
+    - id: secondary-sw5
+      see: "3.2"
+      kind: config
+      title: "sw5 가 root bridge 의 예비로 설정되어 있는가"
+      host: sw5
+      run: "sudo switch-cli -c 'show running-config'"
+      expect: "spanning-tree vlan {{ vlans[10].id }},{{ vlans[20].id }} priority 28672"
+      hint: "`sw5` 에서 `spanning-tree vlan {{ vlans[10].id }},{{ vlans[20].id }} root secondary` 를 칩니다."
+
+    - id: blocked-sw3
+      see: "3.5"
+      kind: state
+      title: "sw3 의 {{ port.sw3.sw5 }} 가 막힌 채 기다리고 있는가"
+      host: sw3
+      run: "sudo switch-cli -c 'show spanning-tree vlan {{ vlans[10].id }}' | grep '^{{ port.sw3.sw5 }} '"
+      expect: "Altn BLK"
+      hint: "`Root` 로 나오면 {{ port.sw3.sw4 }} 가 꺼져 있습니다. 3.5 의 마지막 단계처럼 `no shutdown` 합니다."
+
+    - id: rapid-sw3
+      see: "3.5"
+      kind: config
+      title: "sw3 이 Rapid PVST+ 로 동작하는가"
+      host: sw3
+      run: "sudo switch-cli -c 'show spanning-tree vlan {{ vlans[10].id }}'"
+      expect: "protocol rstp"
+      hint: "`spanning-tree mode rapid-pvst` 는 세 스위치에 모두 칩니다."
+
+    - id: rapid-sw4
+      see: "3.5"
+      kind: config
+      title: "sw4 가 Rapid PVST+ 로 동작하는가"
+      host: sw4
+      run: "sudo switch-cli -c 'show spanning-tree vlan {{ vlans[10].id }}'"
+      expect: "protocol rstp"
+      hint: "`spanning-tree mode rapid-pvst` 는 세 스위치에 모두 칩니다."
+
+    - id: rapid-sw5
+      see: "3.5"
+      kind: config
+      title: "sw5 가 Rapid PVST+ 로 동작하는가"
+      host: sw5
+      run: "sudo switch-cli -c 'show spanning-tree vlan {{ vlans[10].id }}'"
+      expect: "protocol rstp"
+      hint: "`spanning-tree mode rapid-pvst` 는 세 스위치에 모두 칩니다."
+
+    - id: portfast
+      see: "3.3"
+      kind: config
+      title: "sw3 의 PC 포트에 PortFast 와 BPDU Guard 가 켜져 있는가"
+      host: sw3
+      run: "sudo switch-cli -c 'show running-config' | grep -E '^ ?spanning-tree portfast' | sort | uniq -c"
+      expect_all: ["2  spanning-tree portfast", "1 spanning-tree portfast bpduguard default"]
+      hint: "eth1 과 eth2 에 `spanning-tree portfast`, 전체 설정에 `spanning-tree portfast bpduguard default` 가 있어야 합니다."
+
+    - id: no-errdisabled
+      see: "3.3"
+      kind: state
+      title: "sw3 의 eth2 가 다시 켜져 있는가"
+      host: sw3
+      run: "sudo switch-cli -c 'show interfaces status' | grep '^eth2 '"
+      expect: " connected"
+      hint: "`err-disabled` 라면 pc4 의 br0 을 지우고 `shutdown`, `no shutdown` 합니다."
+
+    - id: reach
+      see: "4"
+      kind: connectivity
+      title: "pc3 → pc5 통신이 되는가"
+      host: pc3
+      run: "ping -c2 -W2 {{ ip.pc5 }} >/dev/null && echo REACHABLE"
+      expect: "REACHABLE"
+      hint: "`sw3` 에서 `show spanning-tree vlan {{ vlans[10].id }}` 를 보고 `Root` 포트가 `FWD` 인지 확인합니다."
+
+    - id: saved
+      see: "4"
+      kind: config
+      title: "sw3 의 설정을 저장했는가"
+      host: sw3
+      run: "sudo cat /etc/lab-switch/startup-config"
+      expect: "spanning-tree mode rapid-pvst"
+      hint: "`copy running-config startup-config` 를 치고 `[OK]` 가 나오는지 봅니다."

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-모듈 검사 실행기 — "설정이 들어갔는가 / 의도한 대로 통신이 되는가" 를 확인한다.
+단원 검사 실행기 — "설정이 들어갔는가 / 의도한 대로 통신이 되는가" 를 확인한다.
 
   python3 tools/run-checks.py --lab 1 --module m01
 
@@ -38,7 +38,7 @@ def module_dir(module_id):
         if d.is_dir() and f.exists():
             if yaml.safe_load(f.read_text(encoding="utf-8"))["id"] == module_id:
                 return d
-    raise SystemExit(f"없는 모듈: {module_id}")
+    raise SystemExit(f"없는 단원: {module_id}")
 
 
 def _read_spec(module_id):
@@ -50,15 +50,15 @@ def _read_spec(module_id):
 
 
 def _included(module_id, block):
-    """앞 모듈의 검사를 그대로 가져온다.
+    """앞 단원의 검사를 그대로 가져온다.
 
-    마무리 모듈(M11)이 "앞 모듈 전체를 한 번에" 확인하는 방식이다.
+    마무리 단원(M11)이 "앞 단원 전체를 한 번에" 확인하는 방식이다.
     검사를 복사해 두면 원본이 고쳐졌을 때 M11 만 낡아 버리므로 참조로 가져온다.
 
-      · id 는 `<출처>.<원래 id>` 로 바꾼다 — 모듈이 다르면 같은 id 가 있을 수 있다
+      · id 는 `<출처>.<원래 id>` 로 바꾼다 — 단원이 다르면 같은 id 가 있을 수 있다
         (m03·m04 의 cross-site-http)
       · 제목 앞에 출처를 붙인다. 모아 놓고 보면 **어느 계층이 깨졌는지**가 바로 보여야 한다
-      · 가져온 모듈의 include 는 따라가지 않는다 (한 단계만) — 순환을 만들 여지를 없앤다
+      · 가져온 단원의 include 는 따라가지 않는다 (한 단계만) — 순환을 만들 여지를 없앤다
     """
     out = []
     for inc in block.get("include") or []:
@@ -99,7 +99,7 @@ def load_checks(module_id, lab_id):
     items = uniq
     if not items:
         return meta, []
-    # 가져온 검사도 **이 모듈의 단계**로 치환한다.
+    # 가져온 검사도 **이 단원의 단계**로 치환한다.
     # 원래 단계로 치환하면 그때 아직 살아 있지 않던 인터페이스가 빠져 주소를 못 찾는다.
     ctx = L.doc_context(lab_id, meta["stage"])
     out = []

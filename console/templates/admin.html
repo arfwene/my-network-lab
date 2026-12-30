@@ -31,7 +31,7 @@
       <label>종류
         <select name="role">
           <option value="user">사용자 — 순서대로 학습</option>
-          <option value="admin">관리자 — 모든 모듈 + 계정 · 랩 관리</option>
+          <option value="admin">관리자 — 모든 단원 + 계정 · 랩 관리</option>
         </select>
       </label>
       <label>비밀번호<input name="password" type="password" autocomplete="new-password"
@@ -46,7 +46,7 @@
     <p class="note">교재에서 [실습 시작] 을 누르면 만들어지고 {{ hours | round | int }}시간 뒤 지워집니다. 동시에 {{ slots }}명까지 쓸 수 있고, 인원은 <a href="/admin/settings">연결 설정</a> 에서 바꿉니다.</p>
     {% if leases or leftovers %}
     <table class="users">
-      <thead><tr><th>랩</th><th>사용자</th><th>모듈</th><th>상태</th><th>남은 시간</th><th>작업</th></tr></thead>
+      <thead><tr><th>랩</th><th>사용자</th><th>단원</th><th>상태</th><th>남은 시간</th><th>작업</th></tr></thead>
       <tbody>
       {% for x in leases %}
         <tr><td>lab{{ x.lab_id }}</td><td>{% if x.username %}<b>{{ x.username }}</b>{% else %}-{% endif %}</td><td>{{ x.module | mname or '-' }}</td>

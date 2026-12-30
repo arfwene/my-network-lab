@@ -30,7 +30,7 @@
 
 | Step | | 상태 |
 |---|---|---|
-| 9 | AWS 이식 실제 구현 + M11 확장 모듈 | 선택 · 보류 |
+| 9 | AWS 이식 실제 구현 + M11 확장 단원 | 선택 · 보류 |
 | 10 | DNS · 웹 · FTP 서버는 미리 설정 | 예정 |
 | 10-1 | 방화벽 VLAN 실습 — OPNsense 의 VLAN 인터페이스(Parent + VLAN tag)로 게이트웨이를 맡고 VLAN 사이를 규칙으로 통제. `edge` 까지 가는 트렁크 링크를 `design/topology.yml` 에 더해야 한다 | 예정 |
 | 11 | SIEM 코스 (`modules/catalog.yml` 의 `detection`) — Wazuh | 예정 |

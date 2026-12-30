@@ -1,0 +1,152 @@
+# 「Port security」 평가 — 퀴즈(개념) + 검사(sw3 의 eth1 이 pc3 만 받는가)
+quiz:
+  pass_score: 100
+  questions:
+    - id: q1
+      see: "2.1"
+      type: single
+      text: "Port security 는 들어온 프레임의 무엇을 보고 허용할지 정하나요?"
+      choices:
+        - "출발지 MAC 주소"
+        - "목적지 MAC 주소"
+        - "출발지 IP 주소"
+        - "목적지 포트 번호"
+      answer: [0]
+      explain: |
+        포트에 등록된 MAC 주소가 보낸 프레임만 받습니다.
+
+    - id: q2
+      see: "2.1"
+      type: single
+      text: "`switchport port-security` 한 줄만 켠 포트에 PC 가 연결되어 있습니다. 허브를 꽂아 PC 를 한 대 더 연결하면 어떻게 되나요?"
+      choices:
+        - "두 대 모두 통신합니다"
+        - "새 PC 만 통신하지 못하고 기존 PC 는 됩니다"
+        - "포트가 꺼져 두 대 모두 통신하지 못합니다"
+        - "기존 PC 가 빠지고 새 PC 가 등록됩니다"
+      answer: [2]
+      explain: |
+        기본값은 한 대까지 허용이고, 위반하면 shutdown 입니다. 포트가 err-disabled 가 됩니다.
+
+    - id: q3
+      see: "2.3"
+      type: single
+      text: "등록된 PC 의 통신은 유지하면서, 위반한 장비가 있었다는 기록은 남기려고 합니다. 어느 방식인가요?"
+      choices:
+        - "`shutdown`"
+        - "`restrict`"
+        - "`protect`"
+        - "`sticky`"
+      answer: [1]
+      explain: |
+        protect 도 포트를 끄지 않지만 기록이 없습니다. sticky 는 MAC 주소를 등록하는 방법입니다.
+
+    - id: q4
+      see: "2.2"
+      type: single
+      text: "sticky 로 MAC 주소를 배웠는데 스위치를 다시 켜니 등록된 주소가 없습니다. 빠뜨린 일은?"
+      choices:
+        - "PC 를 먼저 켜는 것"
+        - "`maximum` 을 늘리는 것"
+        - "포트를 trunk 로 바꾸는 것"
+        - "설정을 저장하는 것"
+      answer: [3]
+      explain: |
+        sticky 는 running-config 에 적습니다. `copy running-config startup-config` 로 저장해야 남습니다.
+
+    - id: q5
+      see: "3.3"
+      type: single
+      text: "포트가 `psecure-violation` 으로 꺼졌습니다. 다시 쓰려면 어떤 순서로 해야 하나요?"
+      choices:
+        - "위반한 장비를 빼고, 포트를 껐다 켭니다"
+        - "포트를 껐다 켜고, 위반한 장비를 뺍니다"
+        - "PC 를 껐다 켜고, 30초를 기다립니다"
+        - "MAC address table 을 지우고, 기다립니다"
+      answer: [0]
+      explain: |
+        원인이 남아 있으면 켜자마자 다시 꺼집니다.
+
+    - id: q6
+      see: "3.2"
+      type: short
+      text: |
+        스위치의 기록이 이렇습니다. 허락 없이 연결한 장비의 MAC 주소를 적으세요.
+        `%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address 0011.22aa.bb01 on port eth7.`
+      answer: ["0011.22aa.bb01", "00:11:22:aa:bb:01", "00-11-22-aa-bb-01"]
+      explain: |
+        `caused by MAC address` 뒤에 나옵니다. 어느 포트인지도 함께 적혀 있습니다.
+
+    - id: q7
+      see: "5.1"
+      type: single
+      text: "IP 전화기 뒤에 PC 를 연결해 쓰는 자리입니다. 가장 알맞은 설정은?"
+      choices:
+        - "`switchport mode trunk`"
+        - "`switchport port-security maximum 2`"
+        - "`switchport port-security violation protect`"
+        - "`no switchport port-security`"
+      answer: [1]
+      explain: |
+        포트 하나에서 MAC 주소가 둘 보이는 것이 정상인 자리입니다. 허용하는 수를 그만큼 늘립니다.
+
+    - id: q8
+      see: "2.4"
+      type: single
+      text: "Port security 를 켰는데도 막지 못하는 경우는?"
+      choices:
+        - "등록되지 않은 노트북을 그대로 꽂은 경우"
+        - "허브로 PC 를 여러 대 연결한 경우"
+        - "가짜 MAC 주소를 수없이 보내는 경우"
+        - "등록된 PC 의 MAC 주소로 바꿔 꽂은 경우"
+      answer: [3]
+      explain: |
+        스위치에는 등록된 장비로 보입니다. 사용자를 확인해야 하는 곳은 802.1X 를 씁니다.
+
+checks:
+  required: true
+  items:
+    - id: enabled
+      see: "3.1"
+      kind: config
+      title: "sw3 의 eth1 에 port security 가 켜져 있는가"
+      host: sw3
+      run: "sudo switch-cli -c 'show port-security interface eth1'"
+      expect_all: ["Port Security              : Enabled", "Secure-up"]
+      hint: "`Secure-shutdown` 이면 노트북을 빼고 `shutdown`, `no shutdown` 합니다 (3.3)."
+
+    - id: restrict
+      see: "3.4"
+      kind: config
+      title: "위반해도 포트를 끄지 않고 기록하는가"
+      host: sw3
+      run: "sudo switch-cli -c 'show port-security interface eth1'"
+      expect: "Violation Mode             : Restrict"
+      hint: "`interface eth1` 에서 `switchport port-security violation restrict` 를 칩니다."
+
+    - id: sticky-pc3
+      see: "3.4"
+      kind: state
+      title: "pc3 의 MAC 주소가 sticky 로 등록되어 있는가"
+      host: sw3
+      run: "sudo switch-cli -c 'show port-security address' | grep SecureSticky"
+      expect: "{{ dotted.pc3 }}"
+      hint: "sticky 를 켠 뒤 `pc3` 에서 ping 을 보냅니다. 노트북의 주소가 등록되어 있으면 6장의 명령으로 지웁니다."
+
+    - id: reach
+      see: "4"
+      kind: connectivity
+      title: "pc3 → pc5 통신이 되는가"
+      host: pc3
+      run: "ping -c2 -W2 -I eth1 {{ ip.pc5 }} >/dev/null && echo REACHABLE"
+      expect: "REACHABLE"
+      hint: "`sw3` 에서 `show interfaces status` 를 보고 eth1 이 `connected` 인지 확인합니다."
+
+    - id: saved
+      see: "4"
+      kind: config
+      title: "배운 MAC 주소를 저장했는가"
+      host: sw3
+      run: "sudo cat /etc/lab-switch/startup-config"
+      expect: "switchport port-security mac-address sticky {{ dotted.pc3 }}"
+      hint: "`copy running-config startup-config` 를 치고 `[OK]` 가 나오는지 봅니다."

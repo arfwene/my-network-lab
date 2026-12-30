@@ -13,7 +13,7 @@ VENV := console/.venv
 # 웹 콘솔(jobs.py)도 같은 규칙으로 고르므로, CLI 와 콘솔이 같은 ansible 을 쓴다.
 APB := $(shell test -x $(VENV)/bin/ansible-playbook && echo $(CURDIR)/$(VENV)/bin/ansible-playbook || echo ansible-playbook)
 
-.PHONY: help doctor check gen docs modules appendix diagrams opsvm mgmt ipam deploy config verify \
+.PHONY: help doctor check check-stp gen docs modules appendix diagrams opsvm mgmt ipam deploy config verify \
         reset console console-setup service pack users clean \
         mgmt-net mgmt-net-dry policy uninstall uninstall-check
 
@@ -32,7 +32,7 @@ help:
 	@echo "make config LAB=1 STAGE=m1   Ansible 설정 적용"
 	@echo "make verify LAB=1 STAGE=m1   단계별 도달성 검증"
 	@echo "make reset  LAB=1 STAGE=m1   랩 초기화"
-	@echo "make modules                 모듈 교재 렌더링 (dist/modules/)"
+	@echo "make modules                 단원 교재 렌더링 (dist/modules/)"
 	@echo "make diagrams                구성도 draw.io 파일 (dist/diagrams/)"
 	@echo "make appendix                부록 렌더링 (dist/appendix/)"
 	@echo "make mgmt-net                운영 서버를 관리망에 연결 (1회. NIC 부착 + VLAN 설정)"
@@ -57,6 +57,10 @@ check:
 	@$(PY) tools/check-diagram.py
 	@$(PY) tools/check-style.py
 
+# 스위치의 STP 를 고쳤을 때 돌린다. 가상 스위치를 이어 루프가 나지 않는지 본다
+check-stp:
+	@$(PY) tools/check-stp.py
+
 gen: check
 	@mkdir -p dist
 	@$(PY) tools/gen-tfvars.py    --lab $(LAB)
@@ -75,9 +79,9 @@ modules:
 # 손으로 맞출 것이 없다 — 열어서 손보거나 PNG/PDF 로 내보낼 때 쓴다.
 diagrams:
 	@mkdir -p dist/diagrams
-	@for s in $$($(PY) -c "import sys;sys.path.insert(0,'tools');import labdesign as L;print(' '.join(L.STAGES))"); do \
+	@for s in $$($(PY) -c "import sys;sys.path.insert(0,'tools');import labdesign as L;print(' '.join(L.ALL_STAGES))"); do \
 		$(PY) tools/topodrawio.py $$s > dist/diagrams/lab-topology-$$s.drawio; done
-	@echo "generated dist/diagrams/lab-topology-m*.drawio"
+	@echo "generated dist/diagrams/lab-topology-*.drawio"
 
 appendix:
 	@$(PY) tools/render-appendix.py --lab $(LAB)

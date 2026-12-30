@@ -562,7 +562,7 @@ def check(cfg=None):
     # --- 콘솔 서버 자신이 랩 관리망에 닿는가 ------------------------------
     #  Terraform 은 Proxmox API 로 VM 을 만들지만, Ansible 은 각 랩 관리망으로 직접 붙는다.
     #  콘솔을 관리망 밖(사무실 노트북 등)에서 돌리면 VM 생성은 되는데
-    #  [이 모듈 적용]부터 전부 실패한다. 그 사실을 미리 알려 준다.
+    #  [시작 상태로 맞추기]부터 전부 실패한다. 그 사실을 미리 알려 준다.
     cs.append(_mgmt_reach())
 
     return _wrap(cfg, cs, t0)
@@ -987,7 +987,7 @@ def preflight(lab_id, cfg=None):
         else:
             c_mg.set("ok", f"{mgb} (VLAN-aware) · 이 랩 = VLAN {vlan}")
 
-        want = [b["name"] for b in L.all_bridges(lab_id, "m11")]
+        want = [b["name"] for s in ("m11", L.SWITCHING[-1]) for b in L.all_bridges(lab_id, s)]
         taken = []
         for name in want:
             i = by_name.get(name)
