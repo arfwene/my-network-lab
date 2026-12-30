@@ -583,11 +583,30 @@ table.users td b,table.users td strong{color:var(--ink)}
 .histpick .who-now b{color:var(--ink)}
 
 /* ==================================================== 배우는 화면 */
+/* 진도 막대 — 단원 하나가 한 칸, 코스마다 띄운다 */
+.steps-bar{display:flex;gap:6px;width:100%;margin:5px 0}
+.steps-bar>span{display:flex;gap:2px;min-width:0}
+.steps-bar i{flex:1;height:8px;border-radius:2px;background:var(--line)}
+.steps-bar .done,.steps-key .done{background:var(--ok)}
+.steps-bar .doing,.steps-key .doing{background:color-mix(in srgb,var(--accent) 55%,var(--panel))}
+.steps-key{white-space:nowrap}
+.steps-key i{display:inline-block;width:10px;height:8px;border-radius:2px;background:var(--line);margin:0 4px 0 8px}
+.prog a{display:block;min-width:210px;color:inherit;text-decoration:none}
+.prog a:hover .n{text-decoration:underline;text-underline-offset:3px}
+.prog .n{font-size:13px;font-variant-numeric:tabular-nums}
+.prog.big .steps-bar i{height:12px}
+.prog.big .muted{font-size:12px;color:var(--muted)}
+.bycourse{list-style:none;margin:18px 0 22px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 32px}
+.bycourse li{display:grid;grid-template-columns:110px 1fr 40px;gap:12px;align-items:center;font-size:14px}
+.bycourse .pbar{margin:0;height:6px}
+.bycourse .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
+.steps-key i:first-child{margin-left:0}
+.ahead{margin:0 0 16px;padding:10px 14px;border-radius:var(--r-md);background:var(--sunken);font-size:14px;line-height:22px;word-break:keep-all}
+.course .before{display:block;margin-top:4px}
+
 /* 왼쪽 — 어디까지 왔고 지금 어디인지 */
-.modpick>summary{list-style:none;display:flex;justify-content:space-between;align-items:baseline;
-  font-weight:600;color:var(--ink);font-size:14px;cursor:default}
-.modpick>summary::-webkit-details-marker{display:none}
-.modpick .count{font-weight:400;font-size:13px;color:var(--body)}
+.modules .mcourse{display:flex;font-weight:600;justify-content:space-between;margin:18px 0 4px;padding:0 8px;color:var(--ink);font-size:13px}
+.modules .mcourse .count{font-weight:400;color:var(--muted)}
 .pbar{height:4px;border-radius:4px;background:var(--sunken);margin:10px 0 14px;overflow:hidden}
 .pbar i{display:block;height:100%;background:var(--ok)}
 .mod{width:100%;text-align:left;background:none;border:0;border-radius:var(--r-sm);
@@ -600,8 +619,6 @@ table.users td b,table.users td strong{color:var(--ink)}
 .mod:hover:not(:disabled){background:var(--sunken);color:var(--ink)}
 .mod.on{background:var(--sunken);color:var(--ink)}
 .mod.on .t{font-weight:600}
-.mod.locked{color:var(--faint);cursor:not-allowed}
-.mod.locked .no{color:var(--faint)}
 
 /* 가운데 — 제목과 세 단계 */
 .content{scroll-padding-top:72px;padding-bottom:0}
@@ -812,7 +829,6 @@ ol.quiz .q::before{content:counter(q) ".";position:absolute;left:0;top:28px;font
 .doc>h2:first-child{margin-top:8px;border-top:0;padding-top:0}
 
 .mod .t{word-break:keep-all;overflow-wrap:break-word}
-.modules .legend{display:block;word-break:keep-all}
 
 /* ---- 교재 쪽 넘기기 ---- */
 .content.deep .module-head .lead{display:none}
@@ -835,8 +851,6 @@ ol.quiz .q::before{content:counter(q) ".";position:absolute;left:0;top:28px;font
 .pager .btn small{font-size:13px;line-height:18px;max-width:100%;overflow:hidden;text-overflow:ellipsis;
   white-space:nowrap;opacity:.8}
 .toc li.sub a{padding-left:26px}
-.mod .at{display:block;font-size:12px;line-height:18px;font-weight:400;color:var(--muted)}
-.mod .at[hidden]{display:none}
 .resumed .see{margin-left:4px}
 /* 준비 안내는 첫 쪽에서만 길게 말하고, 다음 쪽부터는 한 줄로 줄인다. */
 .content.deep .prep{padding-top:10px;padding-bottom:10px}
@@ -857,7 +871,6 @@ main.home>*{max-width:1080px;margin-left:auto;margin-right:auto}
 .trail a{color:var(--body);text-decoration:none}
 .trail a:hover{color:var(--ink);text-decoration:underline}
 .trail a+a::before{content:"›";display:inline-block;margin:0 8px;color:var(--muted)}
-.modules .trail{font-size:13px;margin-bottom:8px}
 svg.dia.art{max-width:100%;height:auto;margin:0}
 .home .pbar{margin:0}
 .home .at,.home .foot{font-size:13px;line-height:20px;color:var(--body)}
@@ -901,7 +914,7 @@ a.track:hover,a.course:hover,.resume:hover{border-color:var(--muted);box-shadow:
 .course .foot{margin-top:auto;padding-top:14px}
 .course .foot .pbar{display:block;margin-bottom:6px}
 .course.soon{background:none;border-style:dashed}
-.course.soon .pic,.course.locked .pic{opacity:.45}
+.course.soon .pic{opacity:.45}
 
 .mods{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden}
 .mods li+li{border-top:1px solid var(--line)}
@@ -914,8 +927,6 @@ a.track:hover,a.course:hover,.resume:hover{border-color:var(--muted);box-shadow:
 .mods .body{flex:1;min-width:0}
 .mods b{font-size:17px;line-height:26px;color:var(--ink)}
 .mods .at{display:block;margin-top:4px}
-.mods .locked{cursor:not-allowed}
-.mods .locked :is(b,.no){color:var(--muted)}
 .home .flash{margin-bottom:16px}
 
 /* ==================================================== 실습 랩 · 터미널 */
@@ -1112,8 +1123,7 @@ a.track:hover,a.course:hover,.resume:hover{border-color:var(--muted);box-shadow:
     margin:0 -16px 8px;padding:12px 12px 8px 16px;background:var(--panel)}
   .sheet-top b{font-size:18px;line-height:26px;color:var(--ink)}
   .sheet-top .btn{height:40px;border-color:transparent}
-  .study .modpick>summary{pointer-events:none}
-  .study .modpick>summary>span:first-child{display:none}
+  .study .modules .mcourse{font-size:15px}
   .study .mod{min-height:52px;padding:10px 8px;font-size:16px;line-height:24px;align-items:center}
   .study .mod .no{font-size:14px;line-height:24px}
   .side .actions .btn.block,.modal .btn{height:48px;font-size:15px}
@@ -1166,8 +1176,6 @@ a.track:hover,a.course:hover,.resume:hover{border-color:var(--muted);box-shadow:
   .mods a{padding:16px;gap:14px;flex-wrap:wrap}
   .mods .body{flex:1 1 0;min-width:220px}
   .mods .btn.primary{flex:1 1 100%}
-  .study .modules .trail{display:none}
-  .study .modules .btn.block{height:48px;margin-top:16px}
 
   /* 카드 화면 — 이력 · 계정 · 설정 */
   main.admin{padding:16px 12px 32px;gap:12px}

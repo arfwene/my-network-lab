@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_progress.html" as pg %}
 {% block title %}제출 이력 · {{ site_name }}{% endblock %}
 {% block body %}
 {% include "_topbar.html" %}
@@ -9,7 +10,7 @@
      화면 어디에도 없으면 엉뚱한 사람의 기록을 자기 것으로 읽는다. #}
   <form class="histpick" method="get" action="/history">
     {% if is_admin %}
-    <label>교육생
+    <label>계정
       <select name="who" onchange="this.form.submit()">
         <option value="">{{ user.name | default(user.username) }} (나)</option>
         {% for p in people %}
@@ -32,6 +33,13 @@
 
   <section class="card">
     <h3>진도 <small>{{ target }}</small></h3>
+    {% if not module_filter %}
+    <div class="prog big"><span class="n"><b>{{ prog.done }}</b> / {{ prog.total }} 단원 통과</span>{{ pg.bar(prog) }}
+      <span class="muted">{{ pg.key() }}{% if prog.at %} · 마지막 학습 {{ prog.last }}, {{ prog.at | ago }}{% endif %}</span></div>
+    <ul class="bycourse">
+      {% for c in prog.courses %}<li><span>{{ c.title }}</span><span class="pbar" aria-hidden="true"><i style="width:{{ (c.done * 100 / c.total) | round }}%"></i></span><span class="n">{{ c.done }} / {{ c.total }}</span></li>{% endfor %}
+    </ul>
+    {% endif %}
     <table class="users">
       <thead><tr><th>단원</th><th>퀴즈</th><th>검증</th><th>최고 점수</th><th>시도</th><th>통과 시각</th></tr></thead>
       <tbody>

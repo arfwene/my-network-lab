@@ -112,9 +112,6 @@
     put($('#prevpage'), ps[i - 1]);
     put($('#nextpage'), ps[i + 1]);
     ['#lastpage', '#gonext'].forEach(s => { if ($(s)) $(s).hidden = i + 1 < n; });
-    const at = $('.mod.on:not(.done) .at');
-    // 관리자가 보는 목록은 교육생의 진도다. 관리자가 넘긴 쪽으로 바꾸지 않는다.
-    if (at && !$('.modules .legend')) { at.textContent = `${n}쪽 중 ${i + 1}쪽`; at.hidden = false; }
     buildToc();
   }
 
@@ -193,6 +190,7 @@
     const html = await r.text();
     if (mine !== turn) return;
     $('#module').innerHTML = html;
+    $$('.mod').forEach(x => x.classList.toggle('on', x.dataset.module === id));
     if ($('#pickname')) {
       $('#pickno').textContent = $('.tabs').dataset.no;
       $('#pickname').textContent = $('.module-head h2').textContent;

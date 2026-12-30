@@ -1,0 +1,7 @@
+{# 진도 막대. 단원 하나가 한 칸이고 코스마다 사이를 띄운다. p 는 assess.overview() #}
+{% macro bar(p) %}
+<span class="steps-bar" role="img" aria-label="{{ p.total }}개 단원 중 {{ p.done }}개 통과">
+  {%- for c in p.courses %}<span style="flex:{{ c.total }}">{% for u in c.units %}<i class="{{ u.state }}" title="{{ c.title }} · {{ u.name }} — {{ {'done': '통과', 'doing': '시작함', 'none': '시작 전'}[u.state] }}"></i>{% endfor %}</span>{% endfor -%}
+</span>
+{% endmacro %}
+{% macro key() %}<span class="steps-key"><i class="done"></i>통과 <i class="doing"></i>시작함 <i></i>시작 전</span>{% endmacro %}

@@ -287,9 +287,9 @@ def quiz_answers_md(module, lab_id):
     return "\n".join(out)
 
 
-def module_state(username, module):
-    """단원 하나의 진행 상태. 통과 조건은 퀴즈와 검증 둘뿐이다."""
-    pr = db.get_progress(username, module["id"]) or {}
+def module_state(username, module, pr=None):
+    """단원 하나의 진행 상태. 통과 조건은 퀴즈와 검증 둘뿐이다. pr 은 이미 읽어 둔 progress 행이다."""
+    pr = (db.get_progress(username, module["id"]) if pr is None else pr) or {}
     need_quiz, need_checks = has_quiz(module), has_checks(module)
     quiz_ok = bool(pr.get("quiz_passed")) or not need_quiz
     checks_ok = bool(pr.get("checks_passed")) or not need_checks
@@ -304,20 +304,37 @@ def module_state(username, module):
     }
 
 
-def unlocked_modules(username, is_admin=False):
-    """코스가 열려 있으면 그 안에서 앞 단원을 통과할 때마다 다음 단원이 열린다.
+def open_modules():
+    """볼 수 있는 단원 id. 통과 여부와 상관없이 모두 열려 있다.
 
-    한 번 통과한 단원은 늘 열려 있다. 관리자는 전부 열려 있다.
-    닫아 둔 분야(catalog.yml 의 closed)는 관리자를 포함해 아무도 열 수 없다.
+    닫아 둔 분야(catalog.yml 의 closed)만 관리자를 포함해 아무도 열 수 없다.
     """
-    done = {m["id"] for m in docs.modules() if module_state(username, m)["complete"]}
-    out = {}
+    return {m for c in catalog.courses() if not c["closed"] for m in c["modules"]}
+
+
+def overview(username):
+    """한 사람의 진도를 코스별로 모은다. 관리자 화면과 이력이 쓴다.
+
+    단원의 state: done 통과 · doing 열어 봤거나 하는 중 · none 아직
+    """
+    rows, seen = db.get_progress(username), db.get_reading(username)
+    mods, courses = {m["id"]: m for m in docs.modules()}, []
     for c in catalog.courses():
-        prev = not catalog.missing(c, done)
-        for m in c["modules"]:
-            out[m] = not c["closed"] and (is_admin or prev or m in done)
-            prev = prev and m in done
-    return out
+        if c["closed"] or not c["modules"]:
+            continue
+        units = []
+        for i in c["modules"]:
+            st = module_state(username, mods[i], rows.get(i) or {})
+            state = "done" if st["complete"] else "doing" if i in rows or i in seen else "none"
+            units.append({"id": i, "name": catalog.name(i), "state": state})
+        courses.append({"id": c["id"], "title": c["title"], "units": units, "total": len(units),
+                        "done": sum(u["state"] == "done" for u in units)})
+    units = [u for c in courses for u in c["units"]]
+    # 마지막에 한 일 — 교재를 넘겼거나, 퀴즈나 검증을 냈거나
+    acts = [(r["updated_at"][:19], i) for t in (rows, seen) for i, r in t.items()]
+    at, last = max(acts, default=(None, None))
+    return {"courses": courses, "total": len(units), "done": sum(u["state"] == "done" for u in units),
+            "at": at, "last": catalog.name(last) if last else ""}
 
 
 def sync_progress(username, lab_id, module, quiz=None, checks=None):

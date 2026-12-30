@@ -372,9 +372,9 @@ def publish_guard():
 
 
 # =============================================================================
-# 6. 진도 게이팅 — 통과할 수 없는 단원이 없는가
+# 6. 진도 — 통과할 수 없는 단원이 없는가
 # =============================================================================
-def progress_gating():
+def progress_rules():
     """통과 조건은 퀴즈와 검증 둘이다. 둘 다 없는 단원은 아무것도 안 해도 넘어간다.
 
     퀴즈 문항과 검사의 `see` 는 화면이 「교재 2.3 다시 보기」로 쓰는 절 번호다.
@@ -409,7 +409,7 @@ def progress_gating():
             for cid in (inc.get("only") or []) + (inc.get("exclude") or []):
                 if cid not in items.get(inc["from"], set()):
                     err(f"{mid} 가 {inc['from']} 에 없는 검사 {cid} 를 가져온다")
-    # 코스 — 모든 단원이 한 코스에만 들어 있고, 순환 없이 열 수 있는가
+    # 코스 — 모든 단원이 한 코스에만 들어 있고, 배우는 순서가 돌지 않는가
     cat = _y.safe_load((L.ROOT / "modules/catalog.yml").read_text(encoding="utf-8"))
     cs = [c for t in cat["tracks"] for c in t["courses"]]
     placed = [m for c in cs for m in c["modules"]]
@@ -430,11 +430,11 @@ def progress_gating():
                 done |= set(c["modules"])
                 moved = True
     for m in sorted(ids - done):
-        err(f"catalog.yml — {m} 은 무엇을 통과해도 열리지 않는다 (requires 가 서로 물려 있다)")
-    ok(f"진도 게이팅 확인 (코스 {len([c for c in cs if c['modules']])}개 · 단원 {len(mods)}개 · 교재 절 번호 대조)")
+        err(f"catalog.yml — {m} 의 코스는 requires 가 서로 물려 있어 먼저 배울 순서가 정해지지 않는다")
+    ok(f"진도 확인 (코스 {len([c for c in cs if c['modules']])}개 · 단원 {len(mods)}개 · 교재 절 번호 대조)")
 
 
-progress_gating()
+progress_rules()
 
 # 접속 주소는 --publish 여부와 무관하게 늘 본다 — 틀리면 아무도 랩에 못 들어온다.
 access_hosts()

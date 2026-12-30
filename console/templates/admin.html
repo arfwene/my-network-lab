@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_progress.html" as pg %}
 {% block title %}계정과 랩 · {{ site_name }}{% endblock %}
 {% block body %}
 {% include "_topbar.html" %}
@@ -30,8 +31,8 @@
       <label>이름<input name="name" placeholder="표시 이름"></label>
       <label>종류
         <select name="role">
-          <option value="user">사용자 — 순서대로 학습</option>
-          <option value="admin">관리자 — 모든 단원 + 계정 · 랩 관리</option>
+          <option value="user">사용자 — 학습과 실습</option>
+          <option value="admin">관리자 — 학습 + 계정 · 랩 관리</option>
         </select>
       </label>
       <label>비밀번호<input name="password" type="password" autocomplete="new-password"
@@ -70,16 +71,20 @@
 
   <section class="card">
     <h3>계정 <small>{{ users | length }}개</small></h3>
+    <p class="note">진도 막대는 한 칸이 단원 하나입니다. 누르면 단원별 진도와 제출 이력이 나옵니다. {{ pg.key() }}</p>
     <table class="users">
       <thead><tr>
-        <th>아이디</th><th>이름</th><th>종류</th><th>상태</th>
+        <th>계정</th><th>진도</th><th>종류</th><th>상태</th>
         <th>마지막 로그인</th><th>작업</th>
       </tr></thead>
       <tbody>
       {% for u in users %}
         <tr class="{{ 'off' if u.disabled }}">
-          <td><b>{{ u.username }}</b></td>
-          <td>{{ u.name }}</td>
+          <td><b>{{ u.username }}</b>{% if u.name and u.name != u.username %}<br><span class="muted">{{ u.name }}</span>{% endif %}</td>
+          <td class="prog"><a href="/history?who={{ u.username }}" title="단원별 진도와 제출 이력 보기">
+            <span class="n"><b>{{ u.prog.done }}</b> / {{ u.prog.total }} 단원</span>
+            {{ pg.bar(u.prog) }}
+            <span class="muted">{% if u.prog.at %}{{ u.prog.last }} · {{ u.prog.at | ago }}{% else %}아직 시작하지 않았습니다{% endif %}</span></a></td>
           <td><span class="badge {{ u.role }}">{{ role_label[u.role] }}</span></td>
           <td>
             {% if u.disabled %}<span class="badge off">차단</span>

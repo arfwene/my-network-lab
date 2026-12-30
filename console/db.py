@@ -80,14 +80,7 @@ CREATE TABLE IF NOT EXISTS attempts (
 CREATE INDEX IF NOT EXISTS attempts_user_idx
     ON attempts(username, module_id, created_at DESC);
 
--- 단원 안에서 어디까지 열어 봤는가. 교재 -> 퀴즈 -> 검증 순서를 지키게 한다.
-CREATE TABLE IF NOT EXISTS tab_seen (
-    username  TEXT NOT NULL COLLATE NOCASE,
-    module_id TEXT NOT NULL,
-    kind      TEXT NOT NULL,
-    seen_at   TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (username, module_id, kind)
-);
+DROP TABLE IF EXISTS tab_seen;
 
 -- 교재를 어느 쪽까지 읽었는가. 다시 들어오면 그 쪽을 편다.
 --   page 는 그 쪽 첫 제목의 id 다. 교재가 바뀌어 없어졌으면 no(몇 번째)로 찾는다.
@@ -101,7 +94,7 @@ CREATE TABLE IF NOT EXISTS reading (
     PRIMARY KEY (username, module_id)
 );
 
--- 단원 통과 현황. 다음 단원으로 넘어갈 수 있는지 판단에 쓴다.
+-- 단원 통과 현황. 완료 표시와 진도 막대에 쓴다.
 CREATE TABLE IF NOT EXISTS progress (
     username     TEXT    NOT NULL COLLATE NOCASE,
     module_id    TEXT    NOT NULL,
@@ -159,7 +152,7 @@ def missing_tables(con):
 # 사용자 한 명이 남기는 것 전부. username 을 키로 쓰는 표를 여기 모아 둔다.
 #   새 표를 만들면서 여기에 안 넣으면, 지운 사람의 흔적이 남아 **같은 이름으로
 #   다시 만들었을 때 옛 진도가 그대로 살아난다.**
-USER_OWNED = ("progress", "attempts", "tab_seen", "reading", "login_attempts")
+USER_OWNED = ("progress", "attempts", "reading", "login_attempts")
 
 
 def init():
@@ -295,20 +288,7 @@ def drop_lease(lab_id):
         con.execute("DELETE FROM leases WHERE lab_id=?", (lab_id,))
 
 
-# ============================================================ 탭 열람 순서
-# 배우는 순서 = 탭 순서. 교재를 따라 하며 만들고, 개념을 확인하고(퀴즈),
-# 마지막에 랩에 만든 것을 기계가 본다(검증).
-TAB_ORDER = ["README", "quiz", "verify"]
-
-
-def mark_tab_seen(username, module_id, kind):
-    if kind not in TAB_ORDER:
-        return
-    with connect() as con:
-        con.execute("INSERT OR IGNORE INTO tab_seen (username, module_id, kind) "
-                    "VALUES (?,?,?)", (username, module_id, kind))
-
-
+# ============================================================ 읽던 자리
 def save_reading(username, module_id, page, no, total):
     with connect() as con:
         con.execute("INSERT OR REPLACE INTO reading (username, module_id, page, no, total) "
@@ -321,28 +301,6 @@ def get_reading(username):
         return {r["module_id"]: dict(r) for r in con.execute(
             "SELECT * FROM reading WHERE username=? COLLATE NOCASE "
             "ORDER BY updated_at DESC", (username or "",))}
-
-
-def tabs_seen(username, module_id):
-    with connect() as con:
-        rows = con.execute("SELECT kind FROM tab_seen WHERE username=? COLLATE NOCASE "
-                           "AND module_id=?", (username, module_id)).fetchall()
-    return {r["kind"] for r in rows}
-
-
-def tab_allowed(username, module_id, kind, is_admin=False):
-    """이 탭을 열 수 있는가. 앞 탭을 봐야 다음 탭이 열린다.
-
-    관리자는 제한하지 않는다 — 교재를 만들고 검토하는 사람이다.
-    'answers' 는 별도 권한으로 이미 막혀 있으므로 여기서는 다루지 않는다.
-    """
-    if is_admin or kind not in TAB_ORDER:
-        return True
-    idx = TAB_ORDER.index(kind)
-    if idx == 0:
-        return True
-    seen = tabs_seen(username, module_id)
-    return all(k in seen for k in TAB_ORDER[:idx])
 
 
 # ============================================================ 랩 콘솔 비밀번호

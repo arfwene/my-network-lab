@@ -2,8 +2,8 @@
 인증 · 권한.
 
 계정 종류
-  admin : 모든 단원 + 계정 · 랩 관리 + 해설 열람
-  user  : 순서대로 열리는 단원
+  admin : 학습 + 계정 · 랩 관리 + 해설 열람
+  user  : 학습과 실습
 
 실습 랩은 누구나 같은 방법으로 빌려 쓴다 (labs.py).
 
@@ -27,7 +27,7 @@ _LOGIN = (L.SITE.get("console") or {}).get("login") or {}
 MAX_ATTEMPTS = int(_LOGIN.get("max_attempts", 5))
 LOCKOUT_MINUTES = int(_LOGIN.get("lockout_minutes", 5))
 
-CAPABILITIES = {"user": set(), "admin": {"lab.all", "user.manage", "module.answers"}}
+CAPABILITIES = {"user": set(), "admin": {"user.manage", "module.answers"}}
 ROLE_LABEL = {"admin": "관리자", "user": "사용자"}
 
 # ---------------------------------------------------------------------- 계정 이름

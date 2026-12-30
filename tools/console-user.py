@@ -12,8 +12,8 @@
   python3 tools/console-user.py list
 
 계정 종류
-  admin : 모든 단원 + 계정·랩 관리 + 해설 열람
-  user  : 순서대로 열리는 단원
+  admin : 학습 + 계정·랩 관리 + 해설 열람
+  user  : 학습과 실습
 """
 import argparse
 import getpass

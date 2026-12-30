@@ -19,6 +19,7 @@ import subprocess
 import json
 import re
 import sys
+from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -116,6 +117,18 @@ tpl.env.globals["asset"] = lambda f: f"/static/{f}?v={int((HERE / 'static' / f).
 tpl.env.globals["art"] = catalog.art
 # 단원 id(m00)는 안에서만 쓴다. 화면에는 코스 안의 순서나 이름으로 보여 준다.
 tpl.env.filters["mno"] = lambda s: catalog.number(s) if s else ""
+
+
+def _ago(ts):
+    """DB 에 적힌 UTC 시각을 「3시간 전」 처럼."""
+    if not ts:
+        return ""
+    s = time.time() - datetime.fromisoformat(ts).replace(tzinfo=timezone.utc).timestamp()
+    return ("방금" if s < 60 else f"{int(s // 60)}분 전" if s < 3600 else
+            f"{int(s // 3600)}시간 전" if s < 86400 else f"{int(s // 86400)}일 전")
+
+
+tpl.env.filters["ago"] = _ago
 tpl.env.filters["mname"] = lambda s: catalog.name(s) if s else ""
 
 
@@ -240,18 +253,13 @@ def nav_ctx(user, here):
 
 def base_ctx(request, user):
     mods = docs.modules()
-    is_admin = auth.can(user, "lab.all")
-    unlocked = assess.unlocked_modules(user["username"], is_admin)
     reading = db.get_reading(user["username"])
     return {
         **nav_ctx(user, "lab"),
         "request": request, "user": user,
-        "modules": [{**m, "unlocked": unlocked.get(m["id"], False),
-                     "progress": assess.module_state(user["username"], m),
+        "modules": [{**m, "progress": assess.module_state(user["username"], m),
                      "reading": reading.get(m["id"])}
                     for m in mods],
-        "unlocked": unlocked,
-        "is_admin": is_admin,
         "site_name": L.SITE["site"]["name"],
         "health": pve.last(),          # 마지막 점검 결과. 화면은 즉시 뜨고 JS 가 갱신한다
         "pve": pve.public(),
@@ -332,26 +340,38 @@ def _course_view(c, ctx):
     by = {m["id"]: m for m in ctx["modules"]}
     mods = [by[m] for m in c["modules"]]
     done = {m["id"] for m in ctx["modules"] if m["progress"]["complete"]}
-    need = catalog.missing(c, done)
-    # 코스 하나가 통째로 남았으면 코스 이름으로, 아니면 단원 이름으로 알려 준다.
-    names = []
-    for x in catalog.courses():
-        left = [m for m in x["modules"] if m in need]
-        if left:
-            names.append(f"「{x['title']}」" if len(left) == len(x["modules"])
-                         else " · ".join(f"「{by[m]['title']}」" for m in left))
-    nxt = next((m["id"] for m in mods if m["unlocked"] and not m["progress"]["complete"]), None)
+    nxt = next((m["id"] for m in mods if not m["progress"]["complete"]), None)
     return {**c, "mods": mods, "total": len(mods),
             "done": sum(m["progress"]["complete"] for m in mods),
-            "open": any(m["unlocked"] for m in mods), "next": nxt,
-            "need_text": ", ".join(names)}
+            "next": nxt, "before": _names(catalog.missing(c, done))}
+
+
+def _names(ids):
+    """단원들을 화면에 적을 이름으로. 코스가 통째로 들어 있으면 코스 이름 하나로 줄인다."""
+    out = []
+    for c in catalog.courses():
+        hit = [m for m in c["modules"] if m in ids]
+        out += [c["title"]] if hit and len(hit) == len(c["modules"]) else [catalog.name(m) for m in hit]
+    return ", ".join(f"「{x}」" for x in out)
+
+
+def _before(username, module):
+    """이 단원보다 먼저 배우면 좋은데 아직 마치지 않은 것. 알려 주기만 하고 막지 않는다."""
+    rows = db.get_progress(username)
+    done = {m["id"] for m in docs.modules()
+            if assess.module_state(username, m, rows.get(m["id"]) or {})["complete"]}
+    if module["id"] in done:
+        return ""
+    c = catalog.course_of(module["id"])
+    ahead = c["modules"][:c["modules"].index(module["id"])]
+    return _names(set(catalog.missing(c, done)) | {m for m in ahead if m not in done})
 
 
 def _resume(ctx):
     """첫 화면의 「이어서 학습」. 마지막에 보던 단원, 없으면 다음에 할 단원."""
     by = {m["id"]: m for m in ctx["modules"]}
-    left = [by[m] for c in catalog.courses() for m in c["modules"]
-            if by[m]["unlocked"] and not by[m]["progress"]["complete"]]
+    left = [by[m] for c in catalog.courses() if not c["closed"] for m in c["modules"]
+            if not by[m]["progress"]["complete"]]
     if not left:
         return None
     seen = db.get_reading(ctx["user"]["username"])
@@ -413,20 +433,19 @@ async def index(request: Request, m: str | None = None):
         return redir
     lab_id = my_lab(user)
     ctx = base_ctx(request, user)
-    module = docs.get(m) if m and ctx["unlocked"].get(m) else None
+    module = docs.get(m) if m in assess.open_modules() else None
     if not module:
         r = _resume(ctx)
         if not r:
             return RedirectResponse("/", status_code=303)
         module = docs.get(r["module"]["id"])
     ctx["module"] = module
-    db.mark_tab_seen(user["username"], module["id"], "README")
     ctx.update(_pages_ctx(module, lab_id, user))
     ctx["topology_svg"] = topology_svg.render(module["stage"], captions=docs.captions(module, lab_id or 1))
     ctx["kind"] = "README"
     ctx.update(_assess_ctx(user, lab_id, module))
-    ctx.update(_tab_ctx(user, module))
     ctx["course"] = _course_view(ctx["course"], ctx)
+    ctx["menu"] = [_course_view(c, ctx) for c in catalog.courses() if c["modules"] and not c["closed"]]
     return tpl.TemplateResponse(request, "index.html", ctx)
 
 
@@ -461,8 +480,7 @@ async def save_page(request: Request, module_id: str, page: str = Form(...),
     user, redir = require(request)
     if redir:
         return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
-    unlocked = assess.unlocked_modules(user["username"], auth.can(user, "lab.all"))
-    if not docs.get(module_id) or not unlocked.get(module_id):
+    if not docs.get(module_id) or module_id not in assess.open_modules():
         return JSONResponse({"error": "열려 있지 않은 단원"}, status_code=404)
     if len(page) > 300 or not 1 <= no <= total <= 500:
         return JSONResponse({"error": "잘못된 쪽"}, status_code=400)
@@ -478,26 +496,12 @@ async def module_view(request: Request, module_id: str,
         return redir
     lab_id = my_lab(user)
     module = docs.get(module_id)
-    if not module:
+    if not module or module_id not in assess.open_modules():
         return HTMLResponse("없는 단원", status_code=404)
     if kind == "answers" and not auth.can_see_answers(user):
         return HTMLResponse('<div class="notice">해설은 관리자만 볼 수 있습니다.</div>',
                             status_code=403)
-    is_admin = auth.can(user, "lab.all")
-    # 교재 → 퀴즈 → 검증. 화면에서 막는 것만으로는 부족하다(URL 로 건너뛸 수 있다).
-    if not db.tab_allowed(user["username"], module_id, kind, is_admin):
-        label = {"README": "교재", "quiz": "퀴즈", "verify": "검증"}
-        prev = db.TAB_ORDER[max(0, db.TAB_ORDER.index(kind) - 1)] if kind in db.TAB_ORDER else "README"
-        return HTMLResponse(
-            f'<div class="notice"><b>{label.get(prev, prev)}</b> 를 먼저 보세요. '
-            f'교재 → 퀴즈 → 검증 순서로 진행합니다.</div>',
-            status_code=403)
-    db.mark_tab_seen(user["username"], module_id, kind)
     ctx = base_ctx(request, user)
-    if not ctx["unlocked"].get(module_id, False):
-        return HTMLResponse(
-            '<div class="notice">앞 단원을 통과해야 열립니다. '
-            '앞 단원의 퀴즈와 검증을 마쳐 주세요.</div>', status_code=403)
     ctx["module"] = module
     ctx["kind"] = kind
     # 퀴즈·검증 탭은 마크다운이 아니라 폼이다.
@@ -506,19 +510,12 @@ async def module_view(request: Request, module_id: str,
     else:
         ctx["module_html"] = "" if kind in ("quiz", "verify") else _module_html(module, lab_id, user, kind)
     ctx.update(_assess_ctx(user, lab_id, module))
-    ctx.update(_tab_ctx(user, module))
     return tpl.TemplateResponse(request, "_module.html", ctx)
-
-
-def _tab_ctx(user, module):
-    """탭 잠금 상태. 화면이 왜 잠겼는지 말해 줄 수 있어야 한다."""
-    is_admin = auth.can(user, "lab.all")
-    return {"tab_allowed": {k: db.tab_allowed(user["username"], module["id"], k, is_admin)
-                            for k in db.TAB_ORDER}}
 
 
 def _assess_ctx(user, lab_id, module):
     course = catalog.course_of(module["id"])
+    at = db.get_reading(user["username"]).get(module["id"])
     rest = course["modules"][course["modules"].index(module["id"]) + 1:]
     return {
         "course": course,
@@ -526,6 +523,10 @@ def _assess_ctx(user, lab_id, module):
         "has_checks": assess.has_checks(module),
         "check_items": assess.check_items(module, lab_id or 1),
         "mstate": assess.module_state(user["username"], module),
+        "before": _before(user["username"], module),
+        "read_all": bool(at) and at["no"] >= at["total"],
+        "course_left": _names({m for m in course["modules"]
+                               if not assess.module_state(user["username"], docs.get(m))["complete"]}),
         "last_quiz": db.latest_attempt(user["username"], module["id"], "quiz"),
         "last_checks": db.latest_attempt(user["username"], module["id"], "checks"),
         "next_module": docs.get(rest[0]) if rest else None,      # 이 코스의 다음 단원
@@ -539,7 +540,7 @@ async def submit(request: Request, module_id: str):
     if redir:
         return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
     module = docs.get(module_id)
-    if not module:
+    if not module or module_id not in assess.open_modules():
         return JSONResponse({"error": "없는 단원"}, status_code=404)
     lab_id = my_lab(user)
     form = await request.form()
@@ -597,17 +598,16 @@ async def history(request: Request, who: str = "", module: str = ""):
         if not auth.can(user, "user.manage"):
             return HTMLResponse("본인 이력만 볼 수 있습니다.", status_code=403)
         target = who
-    mods = {m["id"]: m for m in docs.modules()}
+    mods = {i: docs.get(i) for c in catalog.courses() if not c["closed"] for i in c["modules"]}
     if module and module not in mods:
         module = ""
     is_admin = auth.can(user, "user.manage")
-    # 관리자는 교육생만 고르면 된다. 다른 관리자의 이력은 이 화면의 용도가 아니다.
-    people = [u for u in db.list_users() if u["role"] != "admin"] if is_admin else []
+    people = [u for u in db.list_users() if u["username"] != user["username"]] if is_admin else []
     return tpl.TemplateResponse(request, "history.html", {
         **nav_ctx(user, "history"),
         "user": user, "target": target, "module_filter": module,
         "attempts": db.list_attempts(target, module or None, 200),
-        "progress": db.get_progress(target),
+        "progress": db.get_progress(target), "prog": assess.overview(target),
         "modules": mods,
         "is_admin": is_admin, "people": people,
         "health": pve.last(),
@@ -781,8 +781,7 @@ async def lab_op(request: Request, op: str, module: str = Form("")):
     try:
         if op == "start":
             mod = docs.get(module)
-            if not mod or not assess.unlocked_modules(
-                    user["username"], auth.can(user, "lab.all")).get(module):
+            if not mod or module not in assess.open_modules():
                 return JSONResponse({"error": "열려 있지 않은 단원입니다"}, status_code=404)
             await labs.start(runner, user, mod)
         elif op == "extend":
@@ -1152,7 +1151,7 @@ async def admin_page(request: Request, msg: str = "", err: str = "", once: str =
         return redir
     return tpl.TemplateResponse(request, "admin.html", {
         **nav_ctx(user, "users"),
-        "user": user, "users": db.list_users(), "msg": msg, "err": err,
+        "user": user, "users": [{**u, "prog": assess.overview(u["username"])} for u in db.list_users()], "msg": msg, "err": err,
         "secret": once_take(once),
         "health": pve.last(),
         "slots": len(labs.slots()), "leftovers": labs.leftovers(),
