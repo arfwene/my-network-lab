@@ -994,7 +994,41 @@ def _stacks(spec, S):
     return S
 
 
-KINDS = {"path": _path, "ports": _ports, "topo": _topo, "stacks": _stacks, "nest": _nest, "zones": _zones, "fields": _fields, "seq": _seq, "steps": _steps,
+# 층 이름. 위에서부터 그린다.
+OSI = [(7, "Application"), (6, "Presentation"), (5, "Session"), (4, "Transport"),
+       (3, "Network"), (2, "Data Link"), (1, "Physical")]
+
+
+def _reach(spec, S):
+    """명령마다 L1 ~ L7 중 어디를 확인하는가. 기둥 하나가 명령 하나다.
+
+    to · say   L1 부터 to 까지 ✓ 로 채우고 맨 위 칸에 say 를 적는다.
+    cells      층마다 보이는 것이 다르면 { 3: 내 IP } 처럼 칸을 따로 적는다.
+    """
+    cols, H, GAP, LW = spec["columns"], 34, 4, 104
+    head = LH * max(len(_lines(c["title"])) for c in cols)
+    top = PAD + head + 8
+    for i, (no, name) in enumerate(OSI):
+        y = top + i * (H + GAP) + 21
+        S.text(PAD, y, f"L{no}", cls="t b", size=FS_SM)
+        S.text(PAD + 22, y, name, cls="t m", size=FS_SM)
+    x = PAD + LW
+    for c in cols:
+        names = _lines(c["title"])
+        cells = c.get("cells") or {n: "✓" if n < c["to"] else c["say"] for n in range(1, c["to"] + 1)}
+        w = max([54] + [_tw(t, FS_SM) + 2 for t in names] + [_tw(t, FS_SM) + 8 for t in cells.values()])
+        for j, t in enumerate(names):
+            S.text(x + w / 2, PAD + 12 + head - LH * (len(names) - j), t, cls="t b", anchor="middle", size=FS_SM)
+        for i, (no, _) in enumerate(OSI):
+            y = top + i * (H + GAP)
+            S.box(x, y, w, H, tone="ok" if no in cells else "soft", rx=6)
+            if no in cells:
+                S.text(x + w / 2, y + 21, cells[no], cls="t b", anchor="middle", size=FS_SM)
+        x += w + GAP
+    return S
+
+
+KINDS = {"reach": _reach, "path": _path, "ports": _ports, "topo": _topo, "stacks": _stacks, "nest": _nest, "zones": _zones, "fields": _fields, "seq": _seq, "steps": _steps,
          "branch": _branch, "mini": _mini, "spans": _spans, "checks": _checks,
          "flow": _flow}
 

@@ -45,21 +45,21 @@ quiz:
         실습을 끝내고 다시 시작하면 장비가 새로 만들어져 다시 접속할 수 있습니다.
 
     - id: q4
-      see: "5"
+      see: "5.1"
       type: multi
       text: "다음 중 상대 장비까지 가는지, 즉 **L3 까지만** 확인하는 도구를 모두 고르세요."
       choices:
         - "ping"
-        - "telnet <ip> 80"
+        - "nc -vz <ip> 80"
         - "traceroute"
         - "curl -v"
       answer: [0, 2]
       explain: |
         ping 과 traceroute 는 상대 장비까지 가는지만 봅니다.
-        telnet 은 포트가 열려 있는지(L4), curl 은 프로그램이 응답하는지(L7)까지 확인합니다.
+        nc 는 포트가 열려 있는지(L4), curl 은 프로그램이 응답하는지(L7)까지 확인합니다.
 
     - id: q5
-      see: "5"
+      see: "5.3"
       type: short
       text: "실제로 패킷이 오갔는지 눈으로 확인할 때 쓰는 명령은? (명령 이름만)"
       answer: ["tcpdump", "tcp dump", "tcpdump 명령"]

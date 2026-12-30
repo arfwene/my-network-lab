@@ -24,7 +24,7 @@ rows:
 
 ---
 
-## 1. PC 와 서버에서 쓰는 명령 일곱 개
+## 1. PC 와 서버에서 쓰는 명령 여덟 개
 
 | 무엇을 볼 때 | 명령 | 정상이면 |
 |---|---|---|
@@ -33,6 +33,7 @@ rows:
 | ARP 표 | `ip neigh` | 상대 IP 옆에 올바른 MAC |
 | 상대까지 가는가 | `ping -c 3 {{ ip.web }}` | `3 received` |
 | 어디를 거쳐 가는가 | `traceroute -n {{ ip.web }}` | {{ gw.vlan10 }} → {{ p2p['r1-r2'].addresses.r2 }} → {{ p2p['r2-r4'].addresses.r4 }} → {{ ip.web }} |
+| 포트가 열려 있는가 | `nc -vz {{ ip.web }} 80` | `succeeded!` |
 | 웹 서버 응답 | `curl -i http://{{ ip.web }}/health` | `200` |
 | 이름 → IP | `dig +short @{{ ip.dns }} web.{{ dns.zone }}` | `{{ ip.web }}` |
 
